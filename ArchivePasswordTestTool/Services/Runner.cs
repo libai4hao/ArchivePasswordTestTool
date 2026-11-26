@@ -360,11 +360,15 @@ namespace ArchivePasswordTestTool
                         archiveContext,
                         submitted =>
                         {
-                            testProgressBar.Value = Math.Min(submitted, testProgressBar.MaxValue);
-                            ConsoleTitle.ShowProgress(
-                                Resources.TestingPasswordProgress,
-                                testProgressBar.Value,
-                                testProgressBar.MaxValue);
+                            // 提交批次回调的频率取决于 hashcat 的热循环，没必要每次都动 UI
+                            if (TryAcquireUiRefresh())
+                            {
+                                testProgressBar.Value = Math.Min(submitted, testProgressBar.MaxValue);
+                                ConsoleTitle.ShowProgress(
+                                    Resources.TestingPasswordProgress,
+                                    testProgressBar.Value,
+                                    testProgressBar.MaxValue);
+                            }
                         });
 
                     // 字典确实耗尽且没找到时才拉满；失败/找到时保持真实进度
@@ -415,9 +419,18 @@ namespace ArchivePasswordTestTool
                         workerCount,
                         onTested: acked =>
                         {
-                            Interlocked.Add(ref testedCount, acked);
-                            testProgressBar.Increment(acked);
-                            ConsoleTitle.ShowProgress(Resources.TestingPasswordProgress, testProgressBar.Value, testProgressBar.MaxValue);
+                            long tested = Interlocked.Add(ref testedCount, acked);
+
+                            // 每个 worker 每批 ACK 一次，大字典下就是每秒几百次回调：
+                            // 计数照收，进度条与标题按 50ms 节流，否则 Spectre 内部锁同样被挤爆
+                            if (TryAcquireUiRefresh())
+                            {
+                                testProgressBar.Value = Math.Min(tested, testProgressBar.MaxValue);
+                                ConsoleTitle.ShowProgress(
+                                    Resources.TestingPasswordProgress,
+                                    testProgressBar.Value,
+                                    testProgressBar.MaxValue);
+                            }
                         },
                         onFound: password =>
                         {

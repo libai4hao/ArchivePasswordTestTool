@@ -29,8 +29,12 @@ namespace ArchivePasswordTestTool
         private readonly List<string?> Passwords;
 
         // 当前一轮的待测序列（在线密码可能插在最前），消费时按 Cursor 推进；
-        // 无在线密码时与 Passwords 是同一个实例（只读）
-        private List<string?> Pending = [];
+        // 无在线密码时与 Passwords 是同一个实例（只读）。
+        // volatile：Pop 在锁外读快照，Reset 在锁内换实例，需要保证读到的是完整引用
+        private volatile List<string?> Pending = [];
+
+        // 已消费数。Pop 用 Interlocked 推进（热路径，32 线程争锁的开销比 KDF 更稳）；
+        // Reset / Dispose / PopBatch 都在锁内改写或原子推进
         private int Cursor;
 
         /// <summary>当前一轮的唯一密码数（含在线密码），Reset 后更新</summary>
@@ -122,7 +126,7 @@ namespace ArchivePasswordTestTool
                 if (string.IsNullOrEmpty(onlinePassword))
                 {
                     Pending = Passwords;
-                    Cursor = 0;
+                    Interlocked.Exchange(ref Cursor, 0);
                     Count = Passwords.Count;
                     return;
                 }
@@ -141,7 +145,7 @@ namespace ArchivePasswordTestTool
                 }
 
                 Pending = pending;
-                Cursor = 0;
+                Interlocked.Exchange(ref Cursor, 0);
                 Count = pending.Count;
             }
         }
@@ -154,13 +158,15 @@ namespace ArchivePasswordTestTool
         {
             lock (SyncRoot)
             {
-                int count = Math.Min(maxCount, Pending.Count - Cursor);
+                int count = Math.Max(0, Math.Min(maxCount, Pending.Count - Cursor));
 
                 for (int i = 0; i < count; i++)
                 {
-                    destination.Add(Pending[Cursor]!);
-                    Cursor++;
+                    destination.Add(Pending[Cursor + i]!);
                 }
+
+                // 与 Pop 共用同一游标：两处都走原子推进，混用时才不会丢计数
+                Interlocked.Add(ref Cursor, count);
 
                 return count;
             }
@@ -171,10 +177,13 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public string? Pop()
         {
-            lock (SyncRoot)
-            {
-                return Cursor < Pending.Count ? Pending[Cursor++] : null;
-            }
+            // 一次原子取号，不取锁：进程内并行模式下每测一个密码都要 Pop 一次，
+            // 32 线程挤同一把锁纯属白烧。序列引用只会在批处理边界（Reset/Dispose）变，
+            // 期间 Pending.Count 不变，超界返回 null 即可
+            List<string?> pending = Pending;
+            int index = Interlocked.Increment(ref Cursor) - 1;
+
+            return (uint)index < (uint)pending.Count ? pending[index] : null;
         }
 
         public void Dispose()
@@ -191,7 +200,7 @@ namespace ArchivePasswordTestTool
                     Pending.Clear();
                 }
 
-                Cursor = 0;
+                Interlocked.Exchange(ref Cursor, 0);
                 Count = 0;
             }
         }
