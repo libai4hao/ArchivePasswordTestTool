@@ -44,10 +44,18 @@ namespace ArchivePasswordTestTool
         private static bool sharedConsole;
 
         /// <summary>
-        /// 环境不支持改标题（无控制台窗口等）时置位，之后所有调用直接返回。
-        /// 不必每次都去撞同一个失败。
+        /// 最近一次真正写进标题的百分比与阶段标签。只由 <see cref="Apply(string, bool, int, string?)"/>
+        /// 在锁内更新，供 <see cref="ShowProgress"/> 做无锁快路径比较（-1 表示还没写过）。
         /// </summary>
-        private static bool unavailable;
+        private static int appliedPercent = -1;
+
+        private static string? appliedLabel;
+
+        /// <summary>
+        /// 环境不支持改标题（无控制台窗口等）时置位，之后所有调用直接返回。
+        /// 不必每次都去撞同一个失败。volatile：热路径在锁外先看一眼。
+        /// </summary>
+        private static volatile bool unavailable;
 
         /// <summary>写入「程序名 + 版本」。启动时调用一次。</summary>
         public static void Initialize()
@@ -106,7 +114,8 @@ namespace ArchivePasswordTestTool
         /// <param name="maxValue">总量；非正数时忽略本次调用</param>
         public static void ShowProgress(string label, double value, double maxValue)
         {
-            if (!(maxValue > 0) || double.IsNaN(value))
+            // 没有控制台窗口（CLI、多进程 worker）时连百分比都不必算
+            if (unavailable || !(maxValue > 0) || double.IsNaN(value))
             {
                 return;
             }
@@ -122,7 +131,16 @@ namespace ArchivePasswordTestTool
             }
 
             int percent = (int)(fraction * 100);
-            Apply($"{Product} · {label} {percent}%");
+
+            // 无锁快路径：同一阶段、同一百分比已经写进标题了，这次连字符串都不用拼。
+            // 热路径上（单进程测密、GPU 提交批次、多进程 ACK）绝大多数调用在这里返回：
+            // 旧实现每次都先插值出一个标题再取全局锁比较，数万次/秒的分配与锁竞争都花在这上面。
+            if (percent == Volatile.Read(ref appliedPercent) && ReferenceEquals(label, appliedLabel))
+            {
+                return;
+            }
+
+            Apply($"{Product} · {label} {percent}%", percent: percent, label: label);
         }
 
         /// <summary>测试结束：已找到密码。用 force 保证不被节流掉，否则标题可能停在「95%」。</summary>
@@ -137,7 +155,7 @@ namespace ArchivePasswordTestTool
             Apply($"{Product} · {Resources.TitlePasswordNotFound}", force: true);
         }
 
-        private static void Apply(string title, bool force = false)
+        private static void Apply(string title, bool force = false, int percent = -1, string? label = null)
         {
             lock (Gate)
             {
@@ -172,6 +190,10 @@ namespace ArchivePasswordTestTool
 
                     Console.Title = title;
                     applied = title;
+
+                    // 先更新百分比再更新时间戳：热路径靠这两个字段判重，必须与 applied 同步
+                    Volatile.Write(ref appliedPercent, percent);
+                    appliedLabel = label;
                     lastAppliedTicks = Environment.TickCount64;
                 }
                 catch (Exception)
