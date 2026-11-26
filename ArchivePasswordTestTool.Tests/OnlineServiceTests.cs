@@ -301,6 +301,25 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
     private static string NormalizeWhitespace(string text) =>
         string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
+    /// <summary>
+    /// 明文传输提示只在"会出网的明文地址"上触发：回传内容是压缩包哈希 + 明文密码，
+    /// 环回地址不出网卡、HTTPS 已加密，两者都不该打扰用户。
+    /// </summary>
+    [Theory]
+    [InlineData("https://example.com/api", false)]
+    [InlineData("HTTPS://example.com/api", false)]
+    [InlineData("http://example.com/api", true)]
+    [InlineData("http://192.168.1.10:8080/api", true)]
+    [InlineData("http://127.0.0.1:8080/api", false)]
+    [InlineData("http://localhost:8080/api", false)]
+    [InlineData("http://[::1]:8080/api", false)]
+    [InlineData("", false)]
+    [InlineData("not a url", false)]
+    public void ShouldWarnInsecureOnlyForNonLoopbackPlaintext(string url, bool expected)
+    {
+        Assert.Equal(expected, OnlineService.ShouldWarnInsecure(url));
+    }
+
     private static (int ExitCode, string Output) RunWithApi(string arguments)
     {
         var startInfo = new ProcessStartInfo(TestPaths.MainExePath, arguments)

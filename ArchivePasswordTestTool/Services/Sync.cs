@@ -6,10 +6,14 @@ namespace ArchivePasswordTestTool
     /// <summary>
     /// 在线密码共享交互：查询（哈希→共享密码，置于队列优先测试）与回传（找到的密码共享给服务端）。
     /// 两个功能均为尽力而为：网络/服务端错误只给黄色提示，绝不阻断本地测试流程。
+    /// 地址不是 HTTPS 且不是环回时会先提示一次明文传输风险。
     /// 从 Runner 拆分，隔离在线服务交互职责。
     /// </summary>
     internal static class Sync
     {
+        /// <summary>0 = 还没提示过明文传输风险，1 = 已提示（只提示一次，避免每包刷屏）</summary>
+        private static int insecureTransportWarned;
+
         /// <summary>
         /// 在线服务是否已配置真实地址：默认值是占位地址（本机保留端口），
         /// 视为"未部署服务"。调用方用它决定是否值得为哈希去读整个压缩包。
@@ -17,6 +21,25 @@ namespace ArchivePasswordTestTool
         public static bool IsConfigured(string url)
         {
             return url != OnlineService.DefaultServiceUrl;
+        }
+
+        /// <summary>
+        /// 地址不是 HTTPS 且不是环回时，提示一次明文传输风险。
+        /// 查询与回传两条路径都会先走这里：回传的密码是明文，提示必须发生在发送之前。
+        /// </summary>
+        public static void WarnIfInsecure(string url)
+        {
+            if (!OnlineService.ShouldWarnInsecure(url))
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref insecureTransportWarned, 1, 0) != 0)
+            {
+                return;
+            }
+
+            Ui.WriteWarning(string.Format(Resources.OnlineInsecureTransport, url));
         }
 
         /// <summary>
@@ -31,6 +54,8 @@ namespace ArchivePasswordTestTool
                 AnsiConsole.MarkupLine($"[grey]{Resources.OnlineNotConfigured}[/]");
                 return null;
             }
+
+            WarnIfInsecure(url);
 
             try
             {
@@ -61,6 +86,8 @@ namespace ArchivePasswordTestTool
             {
                 return;
             }
+
+            WarnIfInsecure(url);
 
             try
             {
