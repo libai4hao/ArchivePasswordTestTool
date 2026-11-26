@@ -173,4 +173,80 @@ public sealed class DictionaryTests : IDisposable
             File.Delete(dupPath);
         }
     }
+
+    /// <summary>
+    /// 批量复用同一份字典时 Reset 不得改变内容：没有在线密码时应只重置游标，
+    /// 直接沿用同一份序列（旧实现每次整表复制，14M 行 × N 个包等于复制 N 次）
+    /// </summary>
+    [Fact]
+    public void ResetWithoutOnlinePasswordRestoresFullSequence()
+    {
+        var dictionary = new PasswordDictionary(_path);
+
+        Assert.Equal("Password1", dictionary.Pop());
+        Assert.Equal("Password2", dictionary.Pop());
+
+        dictionary.Reset();
+
+        Assert.Equal(_expected.Length, dictionary.Count);
+
+        var consumed = new List<string>();
+        while (dictionary.Pop() is { } password)
+        {
+            consumed.Add(password);
+        }
+
+        Assert.Equal(_expected, consumed);
+    }
+
+    /// <summary>在线密码非空时置顶，且与文件内同值项只测一次（Count 不变）</summary>
+    [Fact]
+    public void ResetWithOnlinePasswordPutsItFirstAndDropsDuplicate()
+    {
+        var dictionary = new PasswordDictionary(_path);
+
+        dictionary.Reset("Password7");
+
+        Assert.Equal(_expected.Length, dictionary.Count);
+        Assert.Equal("Password7", dictionary.Pop());
+        Assert.Equal("Password1", dictionary.Pop());
+        Assert.DoesNotContain("Password7", ConsumeRest(dictionary));
+    }
+
+    /// <summary>
+    /// 在线/离线两种 Reset 交替：带在线密码时是新建序列，再 Reset(null) 必须回到完整表长，
+    /// 且不得残留上一次的置顶项（这是 Pending 与 Passwords 共享/分离的边界）
+    /// </summary>
+    [Fact]
+    public void ResetAlternatesBetweenOnlineAndPlainSequence()
+    {
+        var dictionary = new PasswordDictionary(_path);
+
+        dictionary.Reset("online-only");
+        Assert.Equal(_expected.Length + 1, dictionary.Count);
+        Assert.Equal("online-only", dictionary.Pop());
+
+        dictionary.Reset();
+        Assert.Equal(_expected.Length, dictionary.Count);
+
+        var consumed = new List<string>();
+        while (dictionary.Pop() is { } password)
+        {
+            consumed.Add(password);
+        }
+
+        Assert.Equal(_expected, consumed);
+    }
+
+    /// <summary>把剩下的密码全部取出并返回（辅助断言用）</summary>
+    private static List<string> ConsumeRest(PasswordDictionary dictionary)
+    {
+        var consumed = new List<string>();
+        while (dictionary.Pop() is { } password)
+        {
+            consumed.Add(password);
+        }
+
+        return consumed;
+    }
 }
