@@ -92,7 +92,8 @@ public sealed class TestDataFixture
 
     /// <summary>
     /// 2100 行大字典（2099 错误 + 末尾正确密码）：
-    /// 跨过 Dictionary 类内默认批次 Limit(2048)，对并发 refill 路径做端到端覆盖
+    /// 让"全表扫描 + 并发取词"路径在端到端层面真的跑起来（旧实现按 2048 行分批 refill，
+    /// 现在改为整表 + 游标，这个规模仍然覆盖"跨越一个页/一次容量增长"的场景）
     /// </summary>
     private void WriteBigDictionaryIfMissing()
     {

@@ -274,7 +274,8 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 
 单文件发布的 exe 运行期间无法覆盖自身，因此拆成两次启动：
 
-1. **本次运行结束前**（`Runner` 的 `finally` 里、保存结果确认之前）下载新版本到
+1. **本次运行结束前**（`BatchRunner` 的轮次循环末尾与 `finally` 里、结果文件确认之前）
+   下载新版本到
    `自身.exe.new.downloading`，按 GitHub 提供的 `sha256:` digest + 体积校验通过后
    改名为 `自身.exe.new`。
 2. **下次启动最早时机**（`Program.Main` 第一行，早于任何路由）：`自身 → 自身.exe.old`、
@@ -286,7 +287,8 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 - **「重命名自身」不需要额外 updater 进程**：Windows 允许重命名正在运行的 exe
 - **落盘必须在同目录**：Windows 只允许同卷重命名，跨盘会退化成复制+删除，不再原子
 - **先下到 `.downloading` 再改名**：避免半截文件在下个启动被当成有效更新
-- **任何一步失败都回滚**到旧二进制，绝不把用户留在「两个文件都不完整」的状态
+- **替换失败时尽力回滚**到旧二进制：`自身 → .old` 未完成则保持原样；已完成而 `Process.Start`
+  失败时，磁盘上已是新版本（下次启动生效），当前进程继续用旧映像跑完 —— 不会出现「两个文件都不完整」的状态
 - 无 exe 资产或下载失败时退回发布页引导，不阻塞退出
 
 `Console.IsInputRedirected` 为 true（管道/无人值守）时既不提示也不下载：12MB 无人消费纯属浪费。
@@ -692,7 +694,8 @@ git push origin 2.1.0-Release
 ## 编码约定
 
 - 源码统一 **UTF-8 无 BOM**（根目录 `.editorconfig` 声明 `charset = utf-8`），行尾 CRLF
-- 命名：类型/方法/属性 PascalCase，私有字段 `_camelCase`，参数 camelCase，**不使用下划线命名**
+- 命名：类型/方法/属性 PascalCase，私有字段两种风格并存（`Interop/` 用 `_camelCase`，
+  `Services/` 新代码用 camelCase），`static readonly` 用 PascalCase；**修改时跟随所在文件，不要全仓重排**
 - 修改 UTF-8 文件时避免使用 PowerShell 5.1 的 `Get-Content/Set-Content` 往返
   （按 ANSI/GBK 解码会破坏中文），需要脚本处理时用 .NET 的
   `[System.IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)` 或 Python `newline=''`

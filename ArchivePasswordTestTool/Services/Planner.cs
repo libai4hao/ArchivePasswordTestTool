@@ -23,9 +23,9 @@ namespace ArchivePasswordTestTool
         /// <summary>
         /// 执行模式与并发配置。多进程仅对 7z 且字典足够大时启用（绕开 dll 内 KDF 全局锁）
         /// </summary>
-        // 阈值按实测的 CPU/GPU 速度与 hashcat 固定启动开销（约 13 秒）折算：
-        // 7z CPU ≈ 1.2k/s、GPU ≈ 468k/s → 约 16k 行回本，留余量取 25k；
-        // ZIP AES CPU ≈ 33k/s、GPU ≈ 1.34M/s → 约 440k 行回本，取 500k。
+        // 阈值 = 实测回本点 × 约 3 倍余量（回本点 = hashcat 固定启动开销 ÷ (1/CPU速度 - 1/GPU速度)）。
+        // 绝对值随机器与压缩包类型差异很大，实测表见 docs/USER_GUIDE.md「GPU 加速」一节；
+        // 这里只固化取整后的结果，不写死某一台机器的速度数字，避免文档与代码给出互相矛盾的量级。
         public const int GpuMinPasswords7z = 25_000;
         public const int GpuMinPasswordsZip = 500_000;
 

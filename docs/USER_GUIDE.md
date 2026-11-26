@@ -10,7 +10,7 @@ ArchivePasswordTestTool 用 7-Zip 引擎对加密压缩包做密码字典测试�
 ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 ```
 
-- `-D` 密码字典（每行一个密码），可重复；默认 `PasswordDictionary.txt`
+- `-D` 密码字典（每行一个密码），可重复；带参数启动时必填（无参数启动走交互引导，可拖入多个）
 - `-F` 压缩包或文件夹，可重复；分卷包传第一个分卷（`.001` / `.part1.rar`）
 
 无参数双击启动会进入交互引导：可一次拖入多个字典与压缩包/文件夹，
