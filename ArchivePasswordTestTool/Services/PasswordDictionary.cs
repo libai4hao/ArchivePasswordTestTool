@@ -23,10 +23,13 @@ namespace ArchivePasswordTestTool
     {
         private readonly Lock SyncRoot = new();
 
-        // 去重后的密码（文件序），整个生命周期保留，供 Reset 复用
-        private readonly List<string> Passwords;
+        // 去重后的密码（文件序），整个生命周期保留，供 Reset 复用。
+        // 用 List<string?> 而不是 List<string>：没有在线密码时 Pending 直接指向它，
+        // 不必每处理一个压缩包就整表复制一份（14M 行字典 × N 个包 = N 次几十 MB 的复制）
+        private readonly List<string?> Passwords;
 
-        // 当前一轮的待测序列（在线密码可能插在最前），消费时按 Cursor 推进
+        // 当前一轮的待测序列（在线密码可能插在最前），消费时按 Cursor 推进；
+        // 无在线密码时与 Passwords 是同一个实例（只读）
         private List<string?> Pending = [];
         private int Cursor;
 
@@ -78,7 +81,7 @@ namespace ArchivePasswordTestTool
             Paths = dictionaryPaths.ToArray();
 
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            var passwords = new List<string>();
+            var passwords = new List<string?>();
             var sources = new List<DictionarySource>(dictionaryPaths.Count);
 
             foreach (string path in Paths)
@@ -114,14 +117,22 @@ namespace ArchivePasswordTestTool
         {
             lock (SyncRoot)
             {
-                var pending = new List<string?>(Passwords.Count + 1);
-
-                if (!string.IsNullOrEmpty(onlinePassword))
+                // 没有在线密码（绝大多数情况）：直接沿用同一份序列，只重置游标。
+                // 旧实现每次都新建 List 并逐条复制，批量处理 N 个包就复制 N 次整表
+                if (string.IsNullOrEmpty(onlinePassword))
                 {
-                    pending.Add(onlinePassword);
+                    Pending = Passwords;
+                    Cursor = 0;
+                    Count = Passwords.Count;
+                    return;
                 }
 
-                foreach (string password in Passwords)
+                var pending = new List<string?>(Passwords.Count + 1)
+                {
+                    onlinePassword,
+                };
+
+                foreach (string? password in Passwords)
                 {
                     if (!string.Equals(password, onlinePassword, StringComparison.Ordinal))
                     {
@@ -170,7 +181,16 @@ namespace ArchivePasswordTestTool
         {
             lock (SyncRoot)
             {
-                Pending.Clear();
+                // Pending 可能和 Passwords 是同一个实例：此时清 Pending 就等于清空密码表
+                if (ReferenceEquals(Pending, Passwords))
+                {
+                    Passwords.Clear();
+                }
+                else
+                {
+                    Pending.Clear();
+                }
+
                 Cursor = 0;
                 Count = 0;
             }

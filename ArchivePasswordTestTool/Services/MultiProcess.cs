@@ -114,20 +114,39 @@ namespace ArchivePasswordTestTool
             using var cancellation = new CancellationTokenSource();
 
             int batchSize = ResolveBatchSize(dictionary.Count, workerCount);
-            var tasks = Enumerable.Range(0, workerCount)
-                .Select(_ => Task.Run(() => WorkerLoop(exePath, dllPath, archivePath, dictionary, batchSize, retry, errors, cancellation, onTested, onFound)))
-                .ToArray();
 
-            try
+            // 用专用线程而不是 Task.Run：WorkerLoop 全程是阻塞读（ReadLine 及其超时等待），
+            // 扔进线程池会先排队等扩容，既拖慢 worker 启动，也把池里的其它任务饿死
+            var threads = new List<Thread>(workerCount);
+            for (int i = 0; i < workerCount; i++)
             {
-                Task.WaitAll(tasks);
-            }
-            catch (AggregateException ex)
-            {
-                foreach (var inner in ex.InnerExceptions)
+                var worker = new Thread(() =>
                 {
-                    errors.Enqueue(inner.Message);
-                }
+                    try
+                    {
+                        WorkerLoop(exePath, dllPath, archivePath, dictionary, batchSize, retry, errors, cancellation, onTested, onFound);
+                    }
+                    catch (Exception ex)
+                    {
+                        // 旧实现靠 Task.WaitAll 收集异常；换成裸线程后必须自己兜住，
+                        // 否则未处理异常会直接终止主进程
+                        errors.Enqueue(ex.Message);
+                        cancellation.Cancel();
+                    }
+                })
+                {
+                    // 后台线程：主进程异常退出时不拖住进程退出
+                    IsBackground = true,
+                    Name = $"aptt-worker-{i + 1}",
+                };
+
+                threads.Add(worker);
+                worker.Start();
+            }
+
+            foreach (var worker in threads)
+            {
+                worker.Join();
             }
 
             if (errors.TryDequeue(out var first))

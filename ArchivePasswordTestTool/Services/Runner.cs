@@ -55,6 +55,11 @@ namespace ArchivePasswordTestTool
         private long testedCount;
         private string? foundPassword;
 
+        /// <summary>进度刷新节流：50ms 一次足够让进度条与窗口标题看起来连续（Spectre 自身刷新约 10Hz）</summary>
+        private const long UiRefreshIntervalMilliseconds = 50;
+
+        private long lastUiRefreshTicks;
+
         /// <summary>
         /// 执行单个压缩包。<paramref name="saveResults"/> 为 true 时顺带计算归档哈希，
         /// 供调用方写出结果文件；为 false 且无需在线交互时不会整文件读一遍。
@@ -268,6 +273,23 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
+        /// 抢占一次"由我刷新进度"的资格。热路径上每个密码调用一次，
+        /// 用无锁 CAS 而不是锁：到点后只有一个线程真去改 UI，其余立刻返回。
+        /// </summary>
+        private bool TryAcquireUiRefresh()
+        {
+            long now = Environment.TickCount64;
+            long last = Volatile.Read(ref lastUiRefreshTicks);
+
+            if (now - last < UiRefreshIntervalMilliseconds)
+            {
+                return false;
+            }
+
+            return Interlocked.CompareExchange(ref lastUiRefreshTicks, now, last) == last;
+        }
+
+        /// <summary>
         /// 计算压缩包哈希（惰性、幂等）：Base64 版给结果文件，Hex 版给在线服务。
         /// 分块 TransformBlock 计算并驱动进度条按字节推进（大文件不再黑屏干等）
         /// </summary>
@@ -474,9 +496,16 @@ namespace ArchivePasswordTestTool
                                 context?.Dispose();
                             }
 
-                            Interlocked.Increment(ref testedCount);
-                            testProgressBar.Increment(1);
-                            ConsoleTitle.ShowProgress(Resources.TestingPasswordProgress, testProgressBar.Value, testProgressBar.MaxValue);
+                            long tested = Interlocked.Increment(ref testedCount);
+
+                            // 进度是给人看的，用不着每个密码都刷新。单进程 ZIP AES 可达数万次/秒，
+                            // 逐次改标题 + 推进度条会把锁竞争和字符串分配全塞进热路径；
+                            // 50ms 一次已足够连续（Spectre 自身刷新约 10Hz）
+                            if (TryAcquireUiRefresh())
+                            {
+                                testProgressBar.Value = tested;
+                                ConsoleTitle.ShowProgress(Resources.TestingPasswordProgress, tested, testProgressBar.MaxValue);
+                            }
                         }
                     });
 
