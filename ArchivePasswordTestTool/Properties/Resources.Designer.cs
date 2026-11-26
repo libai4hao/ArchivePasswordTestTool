@@ -674,6 +674,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Online service is not using HTTPS ({0}): the archive hash and the plaintext password are sent unencrypted. 的本地化字符串。
+        /// </summary>
+        public static string OnlineInsecureTransport
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("OnlineInsecureTransport", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 Drag the password dictionary into this window... 的本地化字符串。
         /// </summary>
         public static string InteractiveDictionaryPrompt
@@ -802,6 +813,17 @@ namespace ArchivePasswordTestTool.Properties
             get
             {
                 return EmbeddedResourceManager.GetString("UpgradeDownloadFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 This release does not provide a SHA-256 digest, so the automatic update was skipped. 的本地化字符串。
+        /// </summary>
+        public static string UpgradeAssetUnverified
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("UpgradeAssetUnverified", resourceCulture);
             }
         }
 

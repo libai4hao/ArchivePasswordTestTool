@@ -292,6 +292,9 @@
   <data name="OnlineNotConfigured" xml:space="preserve">
     <value>Онлайн-сервис ещё не настроен (измените OnlineService.DefaultServiceUrl или укажите -Api).</value>
   </data>
+  <data name="OnlineInsecureTransport" xml:space="preserve">
+    <value>Адрес онлайн-сервиса работает не по HTTPS ({0}): хеш архива и пароль в открытом виде передаются без шифрования. Используйте только в доверенной сети.</value>
+  </data>
   <data name="InteractiveDictionaryPrompt" xml:space="preserve">
     <value>[bold cyan]Перетащите словарь паролей в это окно.[/]
 [dodgerblue1]Путь к словарю: [/]</value>
@@ -321,6 +324,9 @@
   <data name="UpgradeDownloadFailed" xml:space="preserve">
     <value>Сбой загрузки: {0}
 Вы также можете загрузить вручную со страницы релизов.</value>
+  </data>
+  <data name="UpgradeAssetUnverified" xml:space="preserve">
+    <value>В этом выпуске нет дайджеста SHA-256, поэтому автообновление пропущено. Скачайте файл вручную со страницы релизов.</value>
   </data>
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>Новая версия загружена и будет применена автоматически при следующем запуске.</value>

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 namespace ArchivePasswordTestTool.Tests;
 
 /// <summary>
@@ -264,5 +266,92 @@ public class UpgradeTests
 
         Assert.Contains("yield return (asset.Url, true)", body, StringComparison.Ordinal);
         Assert.Contains("yield return (asset.BrowserDownloadUrl, false)", body, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 自更新的信任边界：没有 sha256 摘要的资产不得进入自动替换流程。
+    /// GitHub 为 Release 资产提供 <c>digest</c>，缺失只出现在手工/早期 Release；
+    /// 此时若仍自动替换，"同尺寸 exe" 就足以骗过校验（空 SNI 通道连主机名都不校验）。
+    /// </summary>
+    [Theory]
+    [InlineData("sha256:0E369B0E0B2842BFC4530DABCE5FB4F0E5C1362E23F74159663BACD70F080579", true)]
+    [InlineData("SHa256:abc", true)]                          // 前缀大小写不敏感
+    [InlineData("sha256:", false)]                            // 只有前缀没有摘要值
+    [InlineData("md5:abc", false)]                            // 非 sha256 算法
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void HasSha256DigestRequiresPrefixedHex(string? digest, bool expected)
+    {
+        Assert.Equal(expected, Upgrade.HasSha256Digest(new UpgradeAsset { Digest = digest }));
+    }
+
+    /// <summary>摘要匹配时校验通过（同时覆盖 Size 一致的路径）</summary>
+    [Fact]
+    public void VerifyDownloadAcceptsMatchingDigest()
+    {
+        string path = WriteTempPayload();
+        try
+        {
+            var asset = new UpgradeAsset
+            {
+                Size = new FileInfo(path).Length,
+                Digest = "sha256:" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))),
+            };
+
+            Upgrade.VerifyDownload(path, asset);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// 没有摘要必须抛异常——这是"不把自动执行权交给中间人"的最后一道闸，
+    /// 不允许再退化为"大小相同即通过"（旧实现正是这么做的）。
+    /// </summary>
+    [Fact]
+    public void VerifyDownloadRejectsMissingDigest()
+    {
+        string path = WriteTempPayload();
+        try
+        {
+            var asset = new UpgradeAsset { Size = new FileInfo(path).Length };
+
+            Assert.ThrowsAny<InvalidDataException>(() => Upgrade.VerifyDownload(path, asset));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>摘要不匹配必须抛异常（下载到的是别的内容）</summary>
+    [Fact]
+    public void VerifyDownloadRejectsMismatchedDigest()
+    {
+        string path = WriteTempPayload();
+        try
+        {
+            var asset = new UpgradeAsset
+            {
+                Size = new FileInfo(path).Length,
+                Digest = "sha256:" + new string('0', 64),
+            };
+
+            Assert.ThrowsAny<InvalidDataException>(() => Upgrade.VerifyDownload(path, asset));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>写一个长度已知的临时文件，供摘要校验用例使用</summary>
+    private static string WriteTempPayload()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"ApttVerify{Guid.NewGuid():N}.bin");
+        File.WriteAllBytes(path, "aptt-upgrade-payload"u8.ToArray());
+        return path;
     }
 }

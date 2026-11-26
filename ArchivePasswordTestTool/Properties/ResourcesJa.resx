@@ -292,6 +292,9 @@
   <data name="OnlineNotConfigured" xml:space="preserve">
     <value>オンラインサービスがまだ設定されていません（OnlineService.DefaultServiceUrl を編集するか、-Api を指定してください）。</value>
   </data>
+  <data name="OnlineInsecureTransport" xml:space="preserve">
+    <value>オンラインサービスのアドレスが HTTPS ではありません（{0}）：アーカイブのハッシュと平文パスワードが暗号化されずに送信されます。信頼できるネットワークでのみ使用してください。</value>
+  </data>
   <data name="InteractiveDictionaryPrompt" xml:space="preserve">
     <value>[bold cyan]パスワード辞書をこのウィンドウにドラッグしてください。[/]
 [dodgerblue1]辞書のパス: [/]</value>
@@ -321,6 +324,9 @@
   <data name="UpgradeDownloadFailed" xml:space="preserve">
     <value>ダウンロードに失敗しました: {0}
 リリースページから手動でダウンロードすることもできます。</value>
+  </data>
+  <data name="UpgradeAssetUnverified" xml:space="preserve">
+    <value>このリリースには SHA-256 ダイジェストが含まれていないため、自動更新をスキップしました。リリースページから手動でダウンロードしてください。</value>
   </data>
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>新しいバージョンをダウンロードしました。次回起動時に自動で更新されます。</value>

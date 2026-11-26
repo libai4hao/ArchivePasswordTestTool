@@ -292,6 +292,9 @@
   <data name="OnlineNotConfigured" xml:space="preserve">
     <value>在线服务地址尚未配置（修改 OnlineService.DefaultServiceUrl 或使用 -Api 指定）。</value>
   </data>
+  <data name="OnlineInsecureTransport" xml:space="preserve">
+    <value>在线服务地址未启用 HTTPS（{0}）：压缩包哈希与明文密码将以明文传输，请仅在可信网络下使用。</value>
+  </data>
   <data name="InteractiveDictionaryPrompt" xml:space="preserve">
     <value>[bold cyan]请将“密码本”拖入本窗口！[/]
 [dodgerblue1]密码本位置: [/]</value>
@@ -321,6 +324,9 @@
   <data name="UpgradeDownloadFailed" xml:space="preserve">
     <value>下载失败：{0}
 也可前往发布页手动下载。</value>
+  </data>
+  <data name="UpgradeAssetUnverified" xml:space="preserve">
+    <value>该版本未提供 SHA-256 摘要，已跳过自动更新。请前往发布页手动下载。</value>
   </data>
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>新版本已下载完成，下次启动时自动更新。</value>

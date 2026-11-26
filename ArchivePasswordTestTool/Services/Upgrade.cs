@@ -224,6 +224,11 @@ namespace ArchivePasswordTestTool
         private const string DisableEnvVar = "APTT_NO_UPGRADE_CHECK";
 
         /// <summary>
+        /// GitHub Release 资产摘要的算法前缀：API 的 <c>digest</c> 字段形如 <c>sha256:hex</c>。
+        /// </summary>
+        private const string Sha256DigestPrefix = "sha256:";
+
+        /// <summary>
         /// 网络请求节流间隔。取 1 小时而非 24 小时：GitHub 未认证配额是 60 次/小时，
         /// 一小时一次远在限额内，同时保证新版本发布后最多 1 小时就能被发现。
         /// </summary>
@@ -340,8 +345,10 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public static void CompleteBackgroundCheck()
         {
-            var task = pendingCheck;
-            pendingCheck = null;
+            // 取走任务：本方法在批处理循环内与 finally 两处都会被调用，
+            // 只允许真正消费一次。用 Interlocked 取走取代「普通读 + 置空」，
+            // 语义从「靠置空隐式幂等」变成「谁取到谁负责」，并发调用也不会双触发
+            var task = Interlocked.Exchange(ref pendingCheck, null);
 
             if (task is null)
             {
@@ -405,12 +412,25 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
+        /// 资产是否带可验证的 sha256 摘要（GitHub Release API 的 <c>digest</c> 字段）。
+        /// <para>
+        /// 这是自更新的信任边界：没有摘要时只剩「文件大小一致」一道检查，
+        /// 任何能改写 HTTPS 响应的中间人都能投递同尺寸的 exe，并在下一次启动被替换执行；
+        /// 而空 SNI 通道连主机名都不校验，更只能靠摘要兜底。故无摘要即视为不可自动更新。
+        /// </para>
+        /// </summary>
+        internal static bool HasSha256Digest(UpgradeAsset asset) =>
+            asset.Digest is { Length: > 0 } digest
+            && digest.StartsWith(Sha256DigestPrefix, StringComparison.OrdinalIgnoreCase)
+            && digest.Length > Sha256DigestPrefix.Length;
+
+        /// <summary>
         /// 下载新版本到主程序旁，等待下次启动时替换。
         /// 单文件发布下 exe 运行期间无法自我覆盖，故必须分两次启动完成更新。
         /// 全程尽力而为：目录不可写、校验失败等只提示不阻断退出。
         /// </summary>
         /// <returns>
-        /// 是否已「处置完」该版本（下载成功，或无 exe 资产已引导到发布页）。
+        /// 是否已「处置完」该版本（下载成功，或无 exe 资产/无摘要已引导到发布页）。
         /// 返回 <see langword="false"/> 时调用方不记已提示标记，下个周期会重试。
         /// </returns>
         private static bool DownloadPendingUpdate(UpgradeReleasesInfo info)
@@ -425,6 +445,20 @@ namespace ArchivePasswordTestTool
                 }
 
                 // 用户已被告知且已引导到发布页，不再重复烦他
+                return true;
+            }
+
+            if (!HasSha256Digest(asset))
+            {
+                // 信任边界：没有摘要就不自动替换自己。GitHub 会为 Release 资产提供 digest，
+                // 缺失只出现在手工/早期 Release —— 宁可让用户多点一次，也不把自动执行权交给中间人
+                Ui.WriteWarning(Resources.UpgradeAssetUnverified);
+
+                if (InteractivePrompts.ConfirmSingleKey(Resources.UpgradeOpenReleasesPrompt, defaultYes: true))
+                {
+                    OpenReleasesPage(info.HtmlUrl ?? ReleasesPageUrl);
+                }
+
                 return true;
             }
 
@@ -457,9 +491,12 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
-        /// 校验下载文件：优先比对 GitHub 提供的 digest（sha256），
-        /// 缺失 digest 时退化为大小校验（老版本 Release 可能没有该字段）。
+        /// 校验下载文件：比对 GitHub 提供的 digest（sha256）与大小。
         /// 不通过即抛异常——失败原因直接进入提示文案，无需另设返回值。
+        /// <para>
+        /// 没有摘要的文件一律拒绝：此处是下载后的最后一道闸，不再提供「只信大小」的
+        /// 降级路径（下载前已由 <see cref="HasSha256Digest"/> 拦下，这里防的是绕过与回归）。
+        /// </para>
         /// </summary>
         internal static void VerifyDownload(string filePath, UpgradeAsset asset)
         {
@@ -474,20 +511,19 @@ namespace ArchivePasswordTestTool
                 throw new InvalidDataException($"size mismatch: expected {asset.Size}, got {file.Length}");
             }
 
-            const string Sha256Prefix = "sha256:";
-            if (asset.Digest is { } digest
-                && digest.StartsWith(Sha256Prefix, StringComparison.OrdinalIgnoreCase))
+            if (!HasSha256Digest(asset))
             {
-                using var stream = File.OpenRead(filePath);
-                string actual = Convert.ToHexString(SHA256.HashData(stream));
-                string expected = digest[Sha256Prefix.Length..];
-
-                if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidDataException("sha256 mismatch");
-                }
+                throw new InvalidDataException("release asset has no sha256 digest");
             }
-            // 没有 digest 只能信大小；体积相同即认为可用（失败会在下个启动被 TryApply 回滚）
+
+            using var stream = File.OpenRead(filePath);
+            string actual = Convert.ToHexString(SHA256.HashData(stream));
+            string expected = asset.Digest![Sha256DigestPrefix.Length..];
+
+            if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("sha256 mismatch");
+            }
         }
 
         /// <summary>
@@ -552,17 +588,21 @@ namespace ArchivePasswordTestTool
         /// <para>
         /// 两种 TLS 模式：空 SNI 优先（防按域名嗅探），失败回退标准握手——
         /// 与 <see cref="FetchLatestRelease"/> 对称，不对称就会出现「发现得了却下不下来」。
-        /// 空 SNI 下主机名不匹配无从察觉，但内容由 <see cref="VerifyDownload"/> 的
-        /// sha256 digest 兜底，比 API 响应本身更安全。
+        /// 空 SNI 下主机名不匹配无从察觉，唯一的安全锚点是 <see cref="VerifyDownload"/> 的
+        /// sha256 digest，因此**只在资产带摘要时才启用空 SNI**（无摘要时只走标准 TLS）。
         /// </para>
         /// </summary>
         private static void DownloadFile(UpgradeAsset asset, string destination)
         {
             Exception? lastError = null;
 
+            // 空 SNI 不校验证书域名，唯一的安全锚点就是 digest：
+            // 没有摘要时只走标准 TLS，别把「绕过嗅探」的便利变成放宽校验的通道
+            bool[] tlsModes = HasSha256Digest(asset) ? [true, false] : [false];
+
             foreach ((string? Url, bool AcceptOctetStream) candidate in DownloadCandidates(asset))
             {
-                foreach (bool useEmptySni in new[] { true, false })
+                foreach (bool useEmptySni in tlsModes)
                 {
                     try
                     {

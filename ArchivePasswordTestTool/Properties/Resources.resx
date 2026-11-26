@@ -292,6 +292,9 @@ Please download and install 7-Zip first.</value>
   <data name="OnlineNotConfigured" xml:space="preserve">
     <value>Online service is not configured yet (edit OnlineService.DefaultServiceUrl or pass -Api).</value>
   </data>
+  <data name="OnlineInsecureTransport" xml:space="preserve">
+    <value>Online service is not using HTTPS ({0}): the archive hash and the plaintext password are sent unencrypted. Use it only on a trusted network.</value>
+  </data>
   <data name="InteractiveDictionaryPrompt" xml:space="preserve">
     <value>[bold cyan]Please drag the password dictionary into this window.[/]
 [dodgerblue1]Dictionary path: [/]</value>
@@ -321,6 +324,9 @@ Please download and install 7-Zip first.</value>
   <data name="UpgradeDownloadFailed" xml:space="preserve">
     <value>Download failed: {0}
 You can also download it manually from the releases page.</value>
+  </data>
+  <data name="UpgradeAssetUnverified" xml:space="preserve">
+    <value>This release does not provide a SHA-256 digest, so the automatic update was skipped. Please download it manually from the releases page.</value>
   </data>
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>The new version has been downloaded and will be applied automatically the next time you start the tool.</value>

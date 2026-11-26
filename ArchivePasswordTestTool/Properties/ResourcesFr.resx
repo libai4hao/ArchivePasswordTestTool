@@ -292,6 +292,9 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
   <data name="OnlineNotConfigured" xml:space="preserve">
     <value>Le service en ligne n'est pas encore configuré (modifiez OnlineService.DefaultServiceUrl ou passez -Api).</value>
   </data>
+  <data name="OnlineInsecureTransport" xml:space="preserve">
+    <value>Le service en ligne n'utilise pas HTTPS ({0}) : le hachage de l'archive et le mot de passe en clair sont transmis sans chiffrement. À n'utiliser que sur un réseau de confiance.</value>
+  </data>
   <data name="InteractiveDictionaryPrompt" xml:space="preserve">
     <value>[bold cyan]Veuillez glisser le dictionnaire de mots de passe dans cette fenêtre.[/]
 [dodgerblue1]Chemin du dictionnaire : [/]</value>
@@ -321,6 +324,9 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
   <data name="UpgradeDownloadFailed" xml:space="preserve">
     <value>Échec du téléchargement : {0}
 Vous pouvez aussi le télécharger manuellement depuis la page des versions.</value>
+  </data>
+  <data name="UpgradeAssetUnverified" xml:space="preserve">
+    <value>Cette version ne fournit pas d'empreinte SHA-256 ; la mise à jour automatique a été ignorée. Téléchargez-la manuellement depuis la page des versions.</value>
   </data>
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>La nouvelle version a été téléchargée et sera appliquée automatiquement au prochain démarrage.</value>
