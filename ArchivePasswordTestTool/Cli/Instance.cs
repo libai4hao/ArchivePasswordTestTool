@@ -21,12 +21,17 @@ namespace ArchivePasswordTestTool
                 return MultiProcess.RunWorker(args);
             }
 
-            // 目录内存在 GUI 启动器时转发给它（保持旧行为）
-            if (Environment.OSVersion.Platform.ToString().Contains("win", StringComparison.InvariantCultureIgnoreCase)
-                && File.Exists("ArchivePasswordTestToolGUI.exe"))
+            // 程序所在目录存在 GUI 启动器时转发给它（保持旧行为）。
+            // 必须用程序目录拼绝对路径：旧写法 File.Exists("...exe") + Process.Start("...exe")
+            // 依赖当前工作目录，在下载/共享目录里运行时会把那个目录下的同名文件当成 GUI 执行（CWE-426）。
+            if (OperatingSystem.IsWindows())
             {
-                Process.Start("ArchivePasswordTestToolGUI.exe");
-                return 0;
+                string guiLauncher = Path.Combine(AppContext.BaseDirectory, "ArchivePasswordTestToolGUI.exe");
+                if (File.Exists(guiLauncher))
+                {
+                    Process.Start(guiLauncher);
+                    return 0;
+                }
             }
 
             return runMainWorkflow();

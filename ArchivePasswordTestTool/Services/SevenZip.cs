@@ -62,6 +62,24 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
+        /// 探测某个 7z.dll 能否在本进程里加载。32 位 dll 在 x64 进程里会抛
+        /// BadImageFormatException，损坏的 dll 会抛 DllNotFoundException ——
+        /// 对调用方来说这两种都等价于"这个候选不可用"，不能当作致命错误。
+        /// </summary>
+        public static bool CanLoad(string dllPath)
+        {
+            try
+            {
+                SevenZipLibrary.GetShared(dllPath);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
         /// 加载 7z.dll（进程级共享，同一路径只加载一次）。
         /// 失败时抛 InvalidOperationException（异常含完整 ToString 便于诊断发布产物部署问题）。
         /// </summary>

@@ -148,6 +148,9 @@
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>使用已安装的7-Zip: {0}</value>
   </data>
+  <data name="InstalledSevenZipUnusable" xml:space="preserve">
+    <value>已安装的 7-Zip 无法使用（{0}），改用内置引擎。</value>
+  </data>
   <data name="UsingSpecifiedSevenZipDll" xml:space="preserve">
     <value>使用指定的7z.dll: {0}</value>
   </data>
@@ -387,5 +390,11 @@
   </data>
   <data name="GpuHashcatTooOld" xml:space="preserve">
     <value>hashcat {0} 版本过旧（需要 6.x），使用 CPU。</value>
+  </data>
+  <data name="WorkerStartupTimeout" xml:space="preserve">
+    <value>工作进程在 {0} 秒内未就绪，已终止。</value>
+  </data>
+  <data name="WorkerReplyTimeout" xml:space="preserve">
+    <value>工作进程 {0} 秒无响应，为避免主进程一起挂死，已终止本次测试。</value>
   </data>
 </root>

@@ -197,7 +197,8 @@ namespace ArchivePasswordTestTool
             if (extraLength > 0)
             {
                 byte[] localExtra = reader.ReadExactly(localOffset + 30 + nameLength, extraLength);
-                aes ??= ParseAesExtra(localExtra) ?? default!;
+                // 中央目录里没写 AES extra 时才看本地头；本地头也可能没写 → 保持 null，由下面统一判空
+                aes ??= ParseAesExtra(localExtra);
             }
 
             if (aes is null)

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ArchivePasswordTestTool.Properties;
 
 namespace ArchivePasswordTestTool
 {
@@ -39,6 +40,19 @@ namespace ArchivePasswordTestTool
         private const string QuitMarker = "QUIT";
         private const string WorkersEnvVar = "APTT_WORKERS";
         private const string ParallelismEnvVar = "APTT_PARALLELISM";
+
+        /// <summary>
+        /// 工作进程"就绪"握手的最长等待：包含进程启动 + 加载 7z.dll + 打开归档。
+        /// 大包首开、机械盘抖动、杀软实时扫描都可能到几十秒，所以给到 2 分钟。
+        /// </summary>
+        private const int WorkerReadyTimeoutMs = 120_000;
+
+        /// <summary>
+        /// 单批回复的最长等待。一批最多 64 个密码，实测约 1.2 秒；
+        /// 超过 2 分钟说明 worker 已经卡在 7z.dll 里（损坏条目、异常路径等），
+        /// 此时若继续阻塞在 ReadLine，主进程会跟着永久挂起 —— 必须主动终止。
+        /// </summary>
+        private const int WorkerReplyTimeoutMs = 120_000;
 
         /// <summary>
         /// 按字典规模推算单批大小，使每个工作进程都能分到活且负载大致均匀。
@@ -319,7 +333,13 @@ namespace ArchivePasswordTestTool
 
             try
             {
-                var ready = stdout.ReadLine();
+                if (!TryReadLine(process, stdout, WorkerReadyTimeoutMs, out string? ready))
+                {
+                    errors.Enqueue(string.Format(Resources.WorkerStartupTimeout, WorkerReadyTimeoutMs / 1000));
+                    cancellation.Cancel();
+                    return;
+                }
+
                 if (ready != ReadyMarker)
                 {
                     errors.Enqueue(ParseWorkerError(ready, stderrTail));
@@ -352,7 +372,15 @@ namespace ArchivePasswordTestTool
                     stdin.WriteLine(JsonSerializer.Serialize(batch, WorkerJsonContext.Default.ListString));
                     stdin.Flush();
 
-                    var replyLine = stdout.ReadLine();
+                    // 不能直接 stdout.ReadLine()：worker 一旦卡在 7z.dll 内部就永不回复，
+                    // 主进程会永久阻塞（Ctrl+C 也退不出），只能杀进程。带超时后最差也只是本次测试报错。
+                    if (!TryReadLine(process, stdout, WorkerReplyTimeoutMs, out string? replyLine))
+                    {
+                        errors.Enqueue(string.Format(Resources.WorkerReplyTimeout, WorkerReplyTimeoutMs / 1000));
+                        cancellation.Cancel();
+                        return;
+                    }
+
                     if (replyLine is null)
                     {
                         // 工作进程中途异常退出：该批结果未知，整批重投（宁可重测，不可漏测）
@@ -444,6 +472,56 @@ namespace ArchivePasswordTestTool
                 }
 
                 process.CancelErrorRead();
+            }
+        }
+
+        /// <summary>
+        /// 带超时地读一行 worker 输出。超时返回 false，并顺手 Kill 进程：
+        /// 只有进程真的退出，挂住的 ReadLineAsync 才会完成，否则这个未完成的任务会一直挂在管道上。
+        /// </summary>
+        private static bool TryReadLine(Process process, StreamReader reader, int timeoutMs, out string? line)
+        {
+            line = null;
+            Task<string?> readTask = reader.ReadLineAsync();
+
+            bool completed;
+            try
+            {
+                completed = readTask.Wait(timeoutMs);
+            }
+            catch (AggregateException)
+            {
+                // 任务以异常结束（常见于管道断开）：交给下面的 GetResult 抛出原始异常
+                completed = true;
+            }
+
+            if (!completed)
+            {
+                TryKill(process);
+
+                // 待读任务随后会因管道关闭而结束；观察掉它的异常，避免 UnobservedTaskException 噪音
+                _ = readTask.ContinueWith(
+                    static task => _ = task.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+
+                return false;
+            }
+
+            line = readTask.GetAwaiter().GetResult();
+            return true;
+        }
+
+        private static void TryKill(Process process)
+        {
+            try
+            {
+                process.Kill();
+            }
+            catch
+            {
+                // 进程可能已自行退出
             }
         }
 

@@ -33,6 +33,9 @@ public sealed class EndToEndTests(TestDataFixture fx, ITestOutputHelper output)
 
     private static readonly Regex AnsiEscape = new(@"\x1B\[[0-9;]*m", RegexOptions.Compiled);
 
+    /// <summary>GPU 可用性探测结果缓存：hashcat -I 首次要 10~15 秒，两个用例共用一次结果</summary>
+    private static bool? gpuReady;
+
     private static string StripAnsi(string text) => AnsiEscape.Replace(text, string.Empty);
 
     [Theory, MemberData(nameof(PositiveCases))]
@@ -537,14 +540,139 @@ public sealed class EndToEndTests(TestDataFixture fx, ITestOutputHelper output)
     }
 
     /// <summary>
+    /// 空归档（0 条目、未加密）必须报"未加密"，绝不能把字典里第一个密码当成正确密码。
+    /// 旧实现把 fileCount == 0 一律当作 header 加密（而空包本来就能打开），
+    /// TestPassword 的 header 分支于是对任何密码都返回 true —— 已实测复现并修复。
+    /// </summary>
+    [Fact]
+    public void EmptyArchiveIsReportedAsNotEncrypted()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"ApttEmpty{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+
+        try
+        {
+            string archive = Path.Combine(dir, "empty.zip");
+            // 22 字节的空 ZIP：只有 EOCD（PK\x05\x06），条目数为 0
+            File.WriteAllBytes(
+                archive,
+                [0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+            var (ExitCode, Output) = RunTool($"-D \"{fx.Dict("DictOK.txt")}\" -F \"{archive}\"");
+
+            Assert.Equal(0, ExitCode);
+            Assert.DoesNotContain(TestDataFixture.CorrectPassword, Output);
+
+            // 文案从五套资源枚举，避免只在中文界面下命中（控制台会按宽度换行，比较前去掉空白）
+            string compactOutput = string.Concat(
+                StripAnsi(Output).Where(character => !char.IsWhiteSpace(character)));
+            string[] cultures = ["en", "zh-CN", "ja", "fr", "ru"];
+            bool matched = cultures.Any(culture => compactOutput.Contains(
+                string.Concat(string.Format(
+                        EmbeddedResourceManager.GetString("ArchiveNotEncrypted", new CultureInfo(culture))!,
+                        archive)
+                    .Where(character => !char.IsWhiteSpace(character))),
+                StringComparison.Ordinal));
+
+            Assert.True(matched, "空归档应提示未加密；实际输出：\n" + compactOutput);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); }
+            catch (IOException ex) { output.WriteLine($"清理失败（已忽略）：{ex.Message}"); }
+            catch (UnauthorizedAccessException ex) { output.WriteLine($"清理失败（已忽略）：{ex.Message}"); }
+        }
+    }
+
+    /// <summary>
     /// GPU 路径依赖程序目录下的 hashcat 与 7z2hashcat；CI 没有这些工具时跳过。
     /// 本地验证时把 hashcat 发行包与 7z2hashcat64-2.0.exe 放到主程序输出目录即可。
+    /// <para>
+    /// 只判断两个 exe 是否存在**不够**：发行包解压不完整（缺 modules\、OpenCL\）时
+    /// exe 在、但 hashcat 根本跑不起来，用例会一路走到 GPU 断言然后失败（本机实测踩过）。
+    /// 这里按主程序自己的探测口径跑一次 hashcat -I：退出码为 0 且列出 GPU 设备才算可用。
+    /// </para>
+    /// xUnit 2 没有动态 skip，两个 GPU 用例只能靠开头 return 跳过（原因写进测试输出）。
     /// </summary>
     private bool GpuToolsPresent()
     {
+        if (gpuReady is { } known)
+        {
+            return known;
+        }
+
         string directory = Path.GetDirectoryName(TestPaths.MainExePath)!;
-        return File.Exists(Path.Combine(directory, "hashcat.exe"))
+        string hashcat = Path.Combine(directory, "hashcat.exe");
+
+        bool present = File.Exists(hashcat)
             && File.Exists(Path.Combine(directory, "7z2hashcat64-2.0.exe"));
+
+        // 短路求值时 reason 也必须先有值
+        string reason = "主程序目录未放置 hashcat / 7z2hashcat";
+        bool ready = present && HashcatListsGpuDevice(hashcat, directory, out reason);
+        if (!ready)
+        {
+            output.WriteLine($"跳过：{reason}");
+        }
+
+        gpuReady = ready;
+        return ready;
+    }
+
+    /// <summary>跑一次 hashcat -I，确认它真能启动并识别到 GPU 设备</summary>
+    private static bool HashcatListsGpuDevice(string hashcatPath, string workingDirectory, out string reason)
+    {
+        try
+        {
+            var startInfo = new ProcessStartInfo(hashcatPath, "-I")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                // hashcat 依赖自身目录下的 OpenCL\、modules\、hashcat.hcstat2
+                WorkingDirectory = workingDirectory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+
+            using var process = Process.Start(startInfo);
+            if (process is null)
+            {
+                reason = "无法启动 hashcat.exe";
+                return false;
+            }
+
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+
+            if (!process.WaitForExit(120_000))
+            {
+                process.Kill(entireProcessTree: true);
+                reason = "hashcat -I 超过 120 秒未返回";
+                return false;
+            }
+
+            string text = StripAnsi(stdoutTask.GetAwaiter().GetResult() + stderrTask.GetAwaiter().GetResult());
+
+            if (process.ExitCode != 0)
+            {
+                reason = $"hashcat -I 退出码 {process.ExitCode}（发行包不完整时会这样）";
+                return false;
+            }
+
+            if (!Regex.IsMatch(text, @"Type\s*\.*\s*GPU"))
+            {
+                reason = "hashcat 可用但没有列出 GPU 设备";
+                return false;
+            }
+
+            reason = string.Empty;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            reason = $"hashcat 探测失败：{ex.Message}";
+            return false;
+        }
     }
 
     [Fact]

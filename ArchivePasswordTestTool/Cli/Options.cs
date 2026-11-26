@@ -122,8 +122,16 @@ namespace ArchivePasswordTestTool
             string? installed = forceEmbedded ? null : SevenZip.LocateInstalledLibrary();
             if (installed is not null)
             {
-                AnsiConsole.MarkupLine(string.Format(Resources.UsingInstalledSevenZip, Ui.Escape(installed)));
-                return installed;
+                // 先真正加载一次再采信：只装了 32 位 7-Zip 的机器上，
+                // Program Files (x86) 那个 dll 在 x64 进程里必然加载失败，
+                // 不能因此让整个程序启动不起来 —— 继续走后面的内嵌版
+                if (SevenZip.CanLoad(installed))
+                {
+                    AnsiConsole.MarkupLine(string.Format(Resources.UsingInstalledSevenZip, Ui.Escape(installed)));
+                    return installed;
+                }
+
+                AnsiConsole.MarkupLine(string.Format(Resources.InstalledSevenZipUnusable, Ui.Escape(installed)));
             }
 
             // ② 显式 -lib，或程序目录下的 7z.dll（便携场景）

@@ -148,6 +148,9 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Utilisation de 7-Zip installé : {0}</value>
   </data>
+  <data name="InstalledSevenZipUnusable" xml:space="preserve">
+    <value>Le 7-Zip installé ne peut pas être utilisé ({0}) ; utilisation du moteur intégré.</value>
+  </data>
   <data name="UsingSpecifiedSevenZipDll" xml:space="preserve">
     <value>Utilisation du 7z.dll spécifié : {0}</value>
   </data>
@@ -387,5 +390,11 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   </data>
   <data name="GpuHashcatTooOld" xml:space="preserve">
     <value>hashcat {0} est trop ancien (6.x requis) ; utilisation du processeur.</value>
+  </data>
+  <data name="WorkerStartupTimeout" xml:space="preserve">
+    <value>Le processus de travail n'a pas démarré dans les {0} secondes ; abandon.</value>
+  </data>
+  <data name="WorkerReplyTimeout" xml:space="preserve">
+    <value>Le processus de travail ne répond plus depuis {0} secondes ; abandon pour éviter un blocage.</value>
   </data>
 </root>

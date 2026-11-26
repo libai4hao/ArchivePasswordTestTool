@@ -355,6 +355,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Installed 7-Zip cannot be used ({0}); falling back to the bundled engine. 的本地化字符串。
+        /// </summary>
+        public static string InstalledSevenZipUnusable
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("InstalledSevenZipUnusable", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 Using bundled 7z.dll: {0} 的本地化字符串。
         /// </summary>
         public static string UsingEmbeddedSevenZip
@@ -1042,6 +1053,24 @@ namespace ArchivePasswordTestTool.Properties
             get
             {
                 return EmbeddedResourceManager.GetString("InfoAcceleration", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 The working process stopped responding for {0} seconds; aborted to avoid a hang. 的本地化字符串。</summary>
+        public static string WorkerReplyTimeout
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("WorkerReplyTimeout", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 The working process did not become ready within {0} seconds; aborted. 的本地化字符串。</summary>
+        public static string WorkerStartupTimeout
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("WorkerStartupTimeout", resourceCulture);
             }
         }
     }

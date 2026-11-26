@@ -148,6 +148,9 @@
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>インストール済みの 7-Zip を使用します: {0}</value>
   </data>
+  <data name="InstalledSevenZipUnusable" xml:space="preserve">
+    <value>インストール済みの 7-Zip は使用できません（{0}）。同梱エンジンを使用します。</value>
+  </data>
   <data name="UsingSpecifiedSevenZipDll" xml:space="preserve">
     <value>指定された 7z.dll を使用します: {0}</value>
   </data>
@@ -387,5 +390,11 @@
   </data>
   <data name="GpuHashcatTooOld" xml:space="preserve">
     <value>hashcat {0} は古すぎます（6.x が必要）。CPU を使用します。</value>
+  </data>
+  <data name="WorkerStartupTimeout" xml:space="preserve">
+    <value>作業プロセスが {0} 秒以内に準備完了しませんでした。中止しました。</value>
+  </data>
+  <data name="WorkerReplyTimeout" xml:space="preserve">
+    <value>作業プロセスが {0} 秒間応答しませんでした。メインの停止を避けるため中止しました。</value>
   </data>
 </root>

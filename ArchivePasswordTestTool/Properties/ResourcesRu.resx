@@ -148,6 +148,9 @@
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Используется установленный 7-Zip: {0}</value>
   </data>
+  <data name="InstalledSevenZipUnusable" xml:space="preserve">
+    <value>Установленный 7-Zip нельзя использовать ({0}); применяется встроенный движок.</value>
+  </data>
   <data name="UsingSpecifiedSevenZipDll" xml:space="preserve">
     <value>Используется указанный 7z.dll: {0}</value>
   </data>
@@ -387,5 +390,11 @@
   </data>
   <data name="GpuHashcatTooOld" xml:space="preserve">
     <value>hashcat {0} слишком старый (требуется 6.x); используется ЦП.</value>
+  </data>
+  <data name="WorkerStartupTimeout" xml:space="preserve">
+    <value>Рабочий процесс не готов за {0} с; прервано.</value>
+  </data>
+  <data name="WorkerReplyTimeout" xml:space="preserve">
+    <value>Рабочий процесс не отвечает {0} с; работа прервана, чтобы не зависнуть.</value>
   </data>
 </root>

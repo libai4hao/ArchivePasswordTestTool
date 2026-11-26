@@ -186,19 +186,26 @@ namespace ArchivePasswordTestTool
             // 写共享对象会覆写 IsHeaderEncryption 导致后续迭代错误地走 Extract 分支并崩溃
             if (info is null)
             {
-                PopulateArchiveInfo(archive, Info);
+                PopulateArchiveInfo(archive, Info, openResult);
             }
         }
 
-        private static void PopulateArchiveInfo(IInArchive archive, ArchiveInfo info)
+        private static void PopulateArchiveInfo(IInArchive archive, ArchiveInfo info, int openResult)
         {
             archive.GetNumberOfItems(out uint fileCount);
             info.FileCount = fileCount;
 
             if (fileCount == 0)
             {
-                info.IsEncrypted = true;
-                info.IsHeaderEncryption = true;
+                // 条目数为 0 有两种完全不同的原因，必须区分（否则空归档会被当成加密包，
+                // 任何密码都能"打开"，TestPassword 的 header 分支就会把字典里第一个密码报成正确密码）：
+                //   openResult != 0（S_FALSE）= header 解不开（无密码/密码错）→ header 加密包
+                //   openResult == 0（S_OK）    = header 正常读出，只是没有任何条目 → 空归档，未加密
+                // 不能改用 GetArchiveProperty(kpidEncrypted) 判断：实测 7-Zip 26.05 对 header 加密包
+                // 与空 zip 都返回 VT_EMPTY，属性本身区分不了这两种情况。
+                bool headerEncryptedByOpen = openResult != 0;
+                info.IsEncrypted = headerEncryptedByOpen;
+                info.IsHeaderEncryption = headerEncryptedByOpen;
                 info.SupportsQuickTest = false;
                 return;
             }
@@ -250,10 +257,9 @@ namespace ArchivePasswordTestTool
 
             info.IsEncrypted = foundEncrypted;
 
-            // 判定 header 是否加密：7-Zip 在 header 加密时会通过
-            // GetArchiveProperty(kpidEncrypted) 返回 VT_BOOL true；
-            // zip 等其余格式无此 archive 级属性（VT_EMPTY）。
-            // （原实现 fileCount < 1 && allEncrypted 是错的：正常包 fileCount>=1 恒为 false）
+            // header 加密的真实信号是 Open 返回 S_FALSE（fileCount == 0 那一支已经处理）。
+            // 这里仍读一次 archive 级属性作为兜底：个别 7-Zip 版本可能真的给出 VT_BOOL true，
+            // 但实测 26.05 对 header 加密包返回的是 VT_EMPTY，所以它不能当唯一依据。
             bool headerEncrypted = false;
             PropVariant hdr = new();
             try
@@ -312,7 +318,9 @@ namespace ArchivePasswordTestTool
                         return false;
                     }
 
-                    return callback.LastOperationResult == OperationResult.OK;
+                    // 按"每个条目都成功"判定，而不是只看最后一次回调：
+                    // 全量测试时前面条目失败、最后一条 OK，旧逻辑会误判为密码正确
+                    return callback.AllOperationsOk;
                 }
                 finally
                 {

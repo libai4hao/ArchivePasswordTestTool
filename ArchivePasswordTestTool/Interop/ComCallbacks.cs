@@ -151,7 +151,16 @@ namespace ArchivePasswordTestTool
 
                 if (avail <= 0)
                 {
-                    _position = _starts[vol] + _streams[vol].Length;
+                    // 该卷已读完。最后一卷读到尽头就是整个虚拟流的 EOF：
+                    // 此时必须立刻返回 totalRead（0 也合法），让 7z 看到"读完了"。
+                    // 这里千万不能再 continue —— FindVolume 仍会返回同一卷、_position 也不再前进，
+                    // 于是 totalRead < request 恒成立，只要请求大于剩余字节就会原地死循环。
+                    if (vol >= _streams.Length - 1)
+                    {
+                        break;
+                    }
+
+                    _position = _starts[vol + 1];
                     continue;
                 }
 
@@ -249,16 +258,27 @@ namespace ArchivePasswordTestTool
     {
         private readonly string _password;
         private OperationResult _lastOperationResult;
+        private bool _allOperationsOk;
+        private bool _anyOperationReported;
         private readonly List<DummyOutStream> _outStreams;
 
         public TestExtractCallback(string password)
         {
             _password = password;
             _lastOperationResult = OperationResult.OK;
+            _allOperationsOk = true;
+            _anyOperationReported = false;
             _outStreams = [];
         }
 
         public OperationResult LastOperationResult => _lastOperationResult;
+
+        /// <summary>
+        /// 是否每个条目都报告 kOK。密码错误时 7-Zip 报的码并不只有 DataError/CRCError
+        /// （WinZip AES / ZipCrypto 实测报 kOpenError=9），所以判定口径只能是"任何非 kOK 都算失败"；
+        /// 同时要求至少收到一次回调，避免一个条目都没测就空跑通过。
+        /// </summary>
+        public bool AllOperationsOk => _anyOperationReported && _allOperationsOk;
 
         public int SetTotal(ulong total)
         {
@@ -300,6 +320,12 @@ namespace ArchivePasswordTestTool
         {
             FileInStream.ComTrace($"TestExtractCallback.SetOperationResult result={operationResult}");
             _lastOperationResult = operationResult;
+            _anyOperationReported = true;
+
+            // 密码错误时 7-Zip 报的码可能是 DataError/CRCError，也可能是 kOpenError(9) 等，
+            // 因此只认"全部为 kOK"，不做枚举白名单，否则会把错误密码误判为正确
+            _allOperationsOk &= operationResult == OperationResult.OK;
+
             return 0; // S_OK
         }
 
