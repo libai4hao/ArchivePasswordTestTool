@@ -291,6 +291,11 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
   失败时，磁盘上已是新版本（下次启动生效），当前进程继续用旧映像跑完 —— 不会出现「两个文件都不完整」的状态
 - 无 exe 资产或下载失败时退回发布页引导，不阻塞退出
 
+**信任边界：没有 `sha256:` digest 的资产不自动替换**。GitHub 会为 Release 资产提供 digest
+（现网发布都带），缺失只出现在手工/早期 Release。此时「体积一致」是唯一能做的检查，
+而任何能改写响应的中间人都能投递同尺寸的 exe —— 自动替换等于把自动执行权交出去。
+因此这类版本只提示并引导到发布页手动下载，不写入 `.new`。
+
 `Console.IsInputRedirected` 为 true（管道/无人值守）时既不提示也不下载：12MB 无人消费纯属浪费。
 
 ### 下载的候选地址矩阵
@@ -303,6 +308,8 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 | 2 | `assets[].browser_download_url` | `github.com/.../releases/download/...` |
 
 每个地址都先试**空 SNI**、失败再试**标准 TLS**（与 `FetchLatestRelease` 对称）。
+空 SNI 不校验证书域名，唯一的安全锚点是 digest：**只有资产带 `sha256:` digest 时才启用空 SNI**，
+否则只走标准 TLS（此时也不会进入自动替换流程，见上节）。
 
 **为什么 API 形式必须排第一**（实测教训）：部分网络环境只阻断 `github.com` 的 TLS 握手，
 `api.github.com` 却通畅。此时更新检查正常（能查到新版本），但 `browser_download_url` 指向
@@ -330,6 +337,11 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 
 在线服务必须用标准客户端：其地址可由 `-Api` 指向任意端点，空 SNI 会豁免域名不匹配，
 等于对任意地址放宽校验。
+
+地址**不是 HTTPS 且不是环回**时，查询与回传都会先打印一次明文传输提示
+（回传内容是「压缩包哈希 + 明文密码」，明文上网等于把密码交给整条链路）。
+只提示一次：`Sync` 用 `int` + `Interlocked.CompareExchange` 做闸，避免每个包刷屏。
+判定集中在 `OnlineService.ShouldWarnInsecure`（纯函数，便于单测）。
 
 ### 在线服务契约
 
@@ -489,6 +501,24 @@ csproj 里的 `EnsureResvgToolTask` / `EnsureUpxToolTask` / `EnsureSevenZipDllTa
 
 - `build/` 在仓库根，**不在任何项目的 `**/*.cs` 通配范围内**，不会被编进程序集（`dotnet msbuild -getItem:Compile` 可验证）。因为这些文件被多个 `UsingTask` 引用，所以没有 namespace —— `RoslynCodeTaskFactory` 按 `TaskName` 全名匹配类型。
 - `RoslynCodeTaskFactory` 的编译参考集较旧：没有 `ProcessStartInfo.ArgumentList`（只能手工拼 `Arguments` 并自行加引号，见 `BuildTaskHelpers.Quote`），也缺部分 .NET Core 后才有的 API。
+
+#### 外部工具的摘要校验
+
+构建期下载的 `7zr.exe`、7-Zip 安装包、`upx.exe`、resvg 的 zip 都会被**直接执行**，而 HTTPS
+只保证通道、不保证对端没被换过。三个下载点统一走 `BuildTaskHelpers.EnforceDigest`：
+
+| 环境变量 | 对应工具 |
+|----------|----------|
+| `APTT_TOOL_SHA256_7ZR` | 7zr.exe |
+| `APTT_TOOL_SHA256_7Z_INSTALLER` | 7zXXXX-x64.exe 安装包 |
+| `APTT_TOOL_SHA256_UPX` | upx-<ver>-win64.zip |
+| `APTT_TOOL_SHA256_RESVG` | resvg-win-x86_64.zip |
+
+- 值可写 `sha256:<64 位十六进制>`，或直接写十六进制；不匹配即**构建失败**并打印期望值与实际值。
+- 未配置时默认只记一条高重要度日志（本地开发不被历史版本摘要卡住），
+  设 `APTT_REQUIRE_TOOL_DIGESTS=1` 则缺失也失败 —— **CI 与发布流水线应开启**。
+- 摘要不硬编码进源码：`-p:UpxVersion=...` / `-p:ResvgVersion=...` 可换版本，
+  硬编码会让换版本构建必挂；版本固定后把摘要配到环境变量或 CI secret 即可。
 
 ### Native AOT
 

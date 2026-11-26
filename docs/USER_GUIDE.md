@@ -23,7 +23,7 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `-D` | 密码字典文件，可重复；按出现顺序合并并全局去重 |
 | `-F` | 压缩包或文件夹，可重复；文件夹递归扫描 `.7z/.zip/.rar/.exe/.001` |
 | `-lib` | 指定 `7z.dll` 路径（默认：已安装 7-Zip → 程序目录/内嵌版） |
-| `-Api` | 覆盖在线密码共享服务地址 |
+| `-Api` | 覆盖在线密码共享服务地址（非 HTTPS 且非本机地址时会先提示明文传输风险） |
 | `-NoQuery` | 关闭「测试前按哈希查询在线共享密码」 |
 | `-NoReport` | 关闭「找到密码后自动回传」 |
 | `-NoGpu` | 禁用 GPU/hashcat 加速（等同 `APTT_GPU=0`） |
