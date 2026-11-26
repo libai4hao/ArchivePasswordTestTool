@@ -380,13 +380,15 @@ namespace ArchivePasswordTestTool
         public Guid Type { get; set; } = Guid.Empty;
 
         /// <summary>
-        /// GUID对应的压缩包格式
+        /// GUID对应的压缩包格式。未登记的 GUID 返回 "unknown"：
+        /// <see cref="Type"/> 是公开可写属性，测试与未来扩展可能写入任意值，
+        /// 直接索引字典会把一次「格式没认出来」升级成 KeyNotFoundException
         /// </summary>
         public string Format
         {
             get
             {
-                return SevenZipFormats.GuidToName[Type];
+                return SevenZipFormats.GuidToName.TryGetValue(Type, out string? name) ? name : "unknown";
             }
         }
 

@@ -389,6 +389,8 @@ namespace ArchivePasswordTestTool
             // 用于推导后续分卷名（如 secret_split.7z.001 → secret_split.7z.002）
             if (propID == (uint)ItemPropId.Name)
             {
+                // 所有权交给 7-Zip：它读完会用 PropVariantClear 释放 BSTR（VT_BSTR 走 VariantClear）。
+                // 这里不能自己 SysFreeString，否则调用方随后清理就是二次释放
                 value.vt = (ushort)VarEnum.VT_BSTR;
                 value.pointerValue = Marshal.StringToBSTR(Path.GetFileName(_archivePath));
             }
