@@ -74,4 +74,37 @@ public sealed class ArgumentsTests
     {
         Assert.Empty(Arguments.SplitPaths("   "));
     }
+
+    /// <summary>
+    /// 取值必须与开关判定同样忽略大小写：`-NoQuery` 能生效而 `-api` 被静默忽略，
+    /// 会让用户以为参数已经改了、实际仍连默认地址（两套语义不一致时最难排查）
+    /// </summary>
+    [Fact]
+    public void GetParameterIsCaseInsensitive()
+    {
+        Assert.Equal(
+            "https://example.com/api",
+            Arguments.GetParameter(new List<string> { "-API", "https://example.com/api" }, "Api", ""));
+
+        Assert.Equal(
+            "v.7z",
+            Arguments.GetParameter(new List<string> { "-f", "v.7z" }, "F", ""));
+    }
+
+    [Fact]
+    public void StartupParametersCheckIsCaseInsensitive()
+    {
+        // 大小写不同的 Flag 也要被认出来（且必须带非空值才算"已提供"）
+        Assert.True(Arguments.StartupParametersCheck(new List<string> { "-API", "https://x" }, "Api"));
+        Assert.False(Arguments.StartupParametersCheck(new List<string> { "-api" }, "Api"));
+        Assert.False(Arguments.StartupParametersCheck(new List<string> { "-api" }, "NoQuery"));
+    }
+
+    [Fact]
+    public void GetParameterReturnsDefaultWhenFlagOrValueMissing()
+    {
+        // 末尾只有 Flag 没有值：按缺值处理，返回默认而不是把 Flag 自己当值
+        Assert.Equal("", Arguments.GetParameter(new List<string> { "-F" }, "F", ""));
+        Assert.Equal("", Arguments.GetParameter(new List<string> { "-D", "a.txt" }, "F", ""));
+    }
 }

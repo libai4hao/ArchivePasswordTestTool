@@ -7,11 +7,30 @@ namespace ArchivePasswordTestTool
     internal static class Arguments
     {
         /// <summary>
+        /// 查找 Flag 的位置，找不到返回 -1。大小写不敏感：开关判定（-NoQuery 等）本来就
+        /// 忽略大小写，取值也必须一致，否则 `-api` 会被静默忽略而只生效一半语义。
+        /// </summary>
+        private static int IndexOfFlag(List<string> Parameters, string Flag)
+        {
+            string token = "-" + Flag;
+
+            for (int i = 0; i < Parameters.Count; i++)
+            {
+                if (Parameters[i].Equals(token, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>
         /// 检查 Flag 是否存在且具有非空值；取值过程的异常转为统一的启动参数错误
         /// </summary>
         public static bool StartupParametersCheck(List<string> Parameters, string Flag)
         {
-            if (Parameters.Contains($"-{Flag}"))
+            if (IndexOfFlag(Parameters, Flag) >= 0)
             {
                 try
                 {
@@ -36,17 +55,13 @@ namespace ArchivePasswordTestTool
         {
             try
             {
-                if (!Parameters.Contains($"-{Flag}"))
+                int index = IndexOfFlag(Parameters, Flag);
+                if (index < 0 || index == Parameters.Count - 1)
                 {
                     throw new ArgumentException(Flag);
                 }
 
-                if (Parameters.IndexOf($"-{Flag}") == Parameters.Count - 1)
-                {
-                    throw new ArgumentException(Flag);
-                }
-
-                return (T)Convert.ChangeType(Parameters[Parameters.IndexOf($"-{Flag}") + 1], typeof(T));
+                return (T)Convert.ChangeType(Parameters[index + 1], typeof(T));
             }
             catch (Exception)
             {
@@ -64,17 +79,13 @@ namespace ArchivePasswordTestTool
         {
             try
             {
-                if (!Parameters.Contains($"-{Flag}"))
+                int index = IndexOfFlag(Parameters, Flag);
+                if (index < 0 || index == Parameters.Count - 1)
                 {
                     throw new ArgumentException(Flag);
                 }
 
-                if (Parameters.IndexOf($"-{Flag}") == Parameters.Count - 1)
-                {
-                    throw new ArgumentException(Flag);
-                }
-
-                return (T)Convert.ChangeType(Parameters[Parameters.IndexOf($"-{Flag}") + 1], typeof(T));
+                return (T)Convert.ChangeType(Parameters[index + 1], typeof(T));
             }
             catch (Exception)
             {
