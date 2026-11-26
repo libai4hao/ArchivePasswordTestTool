@@ -162,6 +162,11 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public static int RunWorker(string[] args)
         {
+            // 非 header 加密时整个进程复用同一个探测上下文测密。
+            // 进程退出会让 OS 收走句柄，但那是兜底而不是所有权：
+            // 由本方法统一在出口释放（成功、失败、异常三条路径都要走到）
+            ArchiveContext? sharedContext = null;
+
             try
             {
                 string archivePath = Arguments.GetParameter(args, "F", "").Replace("\"", "");
@@ -194,7 +199,6 @@ namespace ArchivePasswordTestTool
                 // 打开归档探测信息。header 加密时无密码打开得到空文件列表的 info，
                 // 但 IsHeaderEncryption 判定可靠，每个密码用带密码的临时上下文处理
                 ArchiveInfo info;
-                ArchiveContext? sharedContext;
                 try
                 {
                     var probe = new ArchiveContext(dllPath, archivePath, null);
@@ -290,6 +294,11 @@ namespace ArchivePasswordTestTool
             catch (Exception ex)
             {
                 return FailStartup(ex.ToString());
+            }
+            finally
+            {
+                // header 加密分支在探测后已自行释放（sharedContext = null），这里不会重复
+                sharedContext?.Dispose();
             }
         }
 
