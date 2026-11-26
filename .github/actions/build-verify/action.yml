@@ -26,6 +26,28 @@ inputs:
   resvgVersion:
     description: resvg 版本（SVG 栅格化，用于生成程序图标；图标必需，缺失会让构建失败）
     required: true
+  # 供应链摘要：版本固定在这里，摘要必须同时固定。
+  # composite action 内的 step 拿不到调用方 workflow 的 env，因此必须经 inputs 显式下传。
+  requireToolDigests:
+    description: 传 '1' 时构建期强制校验下面四个摘要（缺失或不匹配直接失败；CI 与 Release 都传 1）
+    required: false
+    default: ''
+  sevenZrDigest:
+    description: 7zr.exe 的 sha256（十六进制，与 Release 资产 digest 一致）
+    required: false
+    default: ''
+  sevenZipInstallerDigest:
+    description: 7-Zip 安装包（7z<版本>-x64.exe）的 sha256
+    required: false
+    default: ''
+  upxDigest:
+    description: UPX win64 压缩包的 sha256
+    required: false
+    default: ''
+  resvgDigest:
+    description: resvg win-x64 压缩包的 sha256
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -46,6 +68,12 @@ runs:
       shell: pwsh
       env:
         GH_TOKEN: ${{ github.token }}
+        # 构建期摘要校验（Ensure*ToolTask 读取）；缺一个就会在构建时失败而不是静默放行
+        APTT_REQUIRE_TOOL_DIGESTS: ${{ inputs.requireToolDigests }}
+        APTT_TOOL_SHA256_7ZR: ${{ inputs.sevenZrDigest }}
+        APTT_TOOL_SHA256_7Z_INSTALLER: ${{ inputs.sevenZipInstallerDigest }}
+        APTT_TOOL_SHA256_UPX: ${{ inputs.upxDigest }}
+        APTT_TOOL_SHA256_RESVG: ${{ inputs.resvgDigest }}
       run: >
         dotnet build ArchivePasswordTestTool.sln -c Release --no-restore
         -p:AppVersion=${{ inputs.appVersion }}
@@ -85,6 +113,12 @@ runs:
       shell: pwsh
       env:
         GH_TOKEN: ${{ github.token }}
+        # 构建期摘要校验（Ensure*ToolTask 读取）；缺一个就会在构建时失败而不是静默放行
+        APTT_REQUIRE_TOOL_DIGESTS: ${{ inputs.requireToolDigests }}
+        APTT_TOOL_SHA256_7ZR: ${{ inputs.sevenZrDigest }}
+        APTT_TOOL_SHA256_7Z_INSTALLER: ${{ inputs.sevenZipInstallerDigest }}
+        APTT_TOOL_SHA256_UPX: ${{ inputs.upxDigest }}
+        APTT_TOOL_SHA256_RESVG: ${{ inputs.resvgDigest }}
       run: >
         dotnet publish ArchivePasswordTestTool\ArchivePasswordTestTool.csproj
         -c Release
@@ -112,6 +146,12 @@ runs:
       shell: pwsh
       env:
         GH_TOKEN: ${{ github.token }}
+        # 构建期摘要校验（Ensure*ToolTask 读取）；缺一个就会在构建时失败而不是静默放行
+        APTT_REQUIRE_TOOL_DIGESTS: ${{ inputs.requireToolDigests }}
+        APTT_TOOL_SHA256_7ZR: ${{ inputs.sevenZrDigest }}
+        APTT_TOOL_SHA256_7Z_INSTALLER: ${{ inputs.sevenZipInstallerDigest }}
+        APTT_TOOL_SHA256_UPX: ${{ inputs.upxDigest }}
+        APTT_TOOL_SHA256_RESVG: ${{ inputs.resvgDigest }}
       run: |
         $out = Join-Path $env:GITHUB_WORKSPACE 'dist\aot'
         dotnet publish ArchivePasswordTestTool\ArchivePasswordTestTool.csproj `

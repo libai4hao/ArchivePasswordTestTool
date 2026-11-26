@@ -25,6 +25,12 @@ env:
   SEVEN_ZIP_VERSION: '26.05'
   UPX_VERSION: '5.2.1'
   RESVG_VERSION: '0.49.0'
+  # 与 ci.yml 逐字一致：发布产物只能来自「摘要已校验」的构建。
+  APTT_REQUIRE_TOOL_DIGESTS: '1'
+  APTT_TOOL_SHA256_7ZR: '9bf582b894dfa665f852d7e9112b02290a1c303c2d95a21fcdc41ffcb03143b7'
+  APTT_TOOL_SHA256_7Z_INSTALLER: 'fd99e86f57d8f429ef5ed045bf98315af962e2309b0f1ba87a147a44c71647d0'
+  APTT_TOOL_SHA256_UPX: 'eabc6792a347d45e945be7748423e7868fd01b0d2bcaa2f4b1031fd71ff69bda'
+  APTT_TOOL_SHA256_RESVG: '38af9631b37e61118a32a5ef31e6be6af083eda63b4c17ffc4fdc63e449277df'
 
 permissions:
   contents: write
@@ -94,6 +100,11 @@ jobs:
           sevenZipVersion: ${{ env.SEVEN_ZIP_VERSION }}
           upxVersion: ${{ env.UPX_VERSION }}
           resvgVersion: ${{ env.RESVG_VERSION }}
+          requireToolDigests: ${{ env.APTT_REQUIRE_TOOL_DIGESTS }}
+          sevenZrDigest: ${{ env.APTT_TOOL_SHA256_7ZR }}
+          sevenZipInstallerDigest: ${{ env.APTT_TOOL_SHA256_7Z_INSTALLER }}
+          upxDigest: ${{ env.APTT_TOOL_SHA256_UPX }}
+          resvgDigest: ${{ env.APTT_TOOL_SHA256_RESVG }}
 
       - name: Upload test results
         if: always()
