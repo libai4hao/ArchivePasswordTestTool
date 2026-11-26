@@ -60,6 +60,89 @@ public static class BuildTaskHelpers
         }
     }
 
+    /// <summary>
+    /// 强制摘要校验的开关环境变量：设为 1 时，任何未配置期望摘要的下载都直接失败（CI 用）。
+    /// </summary>
+    public const string RequireDigestsEnvVar = "APTT_REQUIRE_TOOL_DIGESTS";
+
+    /// <summary>
+    /// 单个工具期望摘要的环境变量前缀，如 <c>APTT_TOOL_SHA256_UPX</c>。
+    /// 值可带 <c>sha256:</c> 前缀，也可直接写 64 位十六进制。
+    /// </summary>
+    public const string ToolDigestEnvVarPrefix = "APTT_TOOL_SHA256_";
+
+    /// <summary>
+    /// 校验下载内容的 SHA-256（供应链完整性）。
+    /// <para>
+    /// 构建期会下载并**直接执行** 7zr.exe / 7z 安装包 / upx.exe / resvg 的 zip：
+    /// HTTPS 只保证通道，不保证对端没被换过。期望摘要由环境变量提供（版本一变摘要就变，
+    /// 硬编码在源码里会让换版本构建必挂）；未提供时仅在 <see cref="RequireDigestsEnvVar"/>=1
+    /// 下失败，否则打一条高重要度日志说明"本次未校验"，把选择权显式交给构建者。
+    /// </para>
+    /// </summary>
+    public static byte[] EnforceDigest(byte[] payload, string toolKey, Action<string> log)
+    {
+        string variable = ToolDigestEnvVarPrefix + toolKey.ToUpperInvariant();
+        string expected = NormalizeDigest(Environment.GetEnvironmentVariable(variable));
+
+        if (expected == null)
+        {
+            if (Environment.GetEnvironmentVariable(RequireDigestsEnvVar) == "1")
+            {
+                throw new InvalidOperationException(
+                    toolKey + " 未配置 SHA-256 摘要（" + variable + "），但 " + RequireDigestsEnvVar + "=1 要求强制校验。");
+            }
+
+            if (log != null)
+            {
+                log(toolKey + " 未配置 SHA-256 摘要（" + variable + "），本次跳过完整性校验。");
+            }
+
+            return payload;
+        }
+
+        string actual = Sha256Hex(payload);
+        if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                toolKey + " 摘要不匹配：期望 " + expected + "，实际 " + actual
+                + "（下载内容可能被篡改，或该版本已重新发布）。");
+        }
+
+        if (log != null)
+        {
+            log(toolKey + " 摘要校验通过：" + actual);
+        }
+
+        return payload;
+    }
+
+    /// <summary>把配置值规范成 64 位十六进制（去掉空白与可选的 sha256: 前缀）；空值返回 null</summary>
+    private static string NormalizeDigest(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        string trimmed = value.Trim();
+        if (trimmed.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed.Substring("sha256:".Length).Trim();
+        }
+
+        return trimmed.Length == 0 ? null : trimmed;
+    }
+
+    /// <summary>计算字节内容的 SHA-256 十六进制小写串（旧参考集无 Convert.ToHexString）</summary>
+    public static string Sha256Hex(byte[] payload)
+    {
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+        {
+            return BitConverter.ToString(sha.ComputeHash(payload)).Replace("-", string.Empty).ToLowerInvariant();
+        }
+    }
+
     public static HttpClient CreateClient(TimeSpan timeout)
     {
         var client = new HttpClient { Timeout = timeout };
@@ -659,6 +742,9 @@ public class EnsureResvgToolTask : Task
 
                 Directory.CreateDirectory(ToolDirectory);
 
+                // 校验下载的 zip 再解包执行：resvg 是构建期直接调用的可执行文件
+                payload = BuildTaskHelpers.EnforceDigest(payload, "RESVG", RetryLog);
+
                 if (!BuildTaskHelpers.TryExtractFromZip(payload, "resvg.exe", cachedExe))
                 {
                     Log.LogError("resvg 压缩包内未找到 resvg.exe（下载的是 " + assetName + "）。");
@@ -785,7 +871,8 @@ public class EnsureUpxToolTask : Task
                 string zipUrl = $"https://github.com/upx/upx/releases/download/v{version}/upx-{version}-win64.zip";
                 Log.LogMessage(MessageImportance.High, $"下载 UPX {version}：{zipUrl}");
 
-                byte[] payload = BuildTaskHelpers.GetBytesWithRetry(http, zipUrl, RetryLog);
+                byte[] payload = BuildTaskHelpers.EnforceDigest(
+                    BuildTaskHelpers.GetBytesWithRetry(http, zipUrl, RetryLog), "UPX", RetryLog);
 
                 Directory.CreateDirectory(ToolDirectory);
 
@@ -944,8 +1031,8 @@ public class EnsureSevenZipDllTask : Task
 
                 Log.LogMessage(MessageImportance.High, $"下载 7-Zip {version} 官方件…");
 
-                Download(http, $"{ReleaseBase}{version}/7zr.exe", sevenZr);
-                Download(http, $"{ReleaseBase}{version}/7z{version.Replace(".", string.Empty)}-x64.exe", installer);
+                Download(http, $"{ReleaseBase}{version}/7zr.exe", sevenZr, "7ZR");
+                Download(http, $"{ReleaseBase}{version}/7z{version.Replace(".", string.Empty)}-x64.exe", installer, "7Z_INSTALLER");
 
                 if (!TryExtractInstaller(sevenZr, installer, extractDir, tempDir, out string extractError))
                 {
@@ -999,10 +1086,15 @@ public class EnsureSevenZipDllTask : Task
         Log.LogMessage(MessageImportance.High, message);
     }
 
-    /// <summary>下载到文件。实例方法（非 static）是为了能访问 <see cref="RetryLog"/>。</summary>
-    private void Download(HttpClient http, string url, string destination)
+    /// <summary>
+    /// 下载到文件并校验摘要。实例方法（非 static）是为了能访问 <see cref="RetryLog"/>。
+    /// <paramref name="toolKey"/> 对应 <see cref="BuildTaskHelpers.ToolDigestEnvVarPrefix"/> 后缀。
+    /// </summary>
+    private void Download(HttpClient http, string url, string destination, string toolKey)
     {
-        File.WriteAllBytes(destination, BuildTaskHelpers.GetBytesWithRetry(http, url, RetryLog));
+        byte[] payload = BuildTaskHelpers.EnforceDigest(
+            BuildTaskHelpers.GetBytesWithRetry(http, url, RetryLog), toolKey, RetryLog);
+        File.WriteAllBytes(destination, payload);
     }
 
     /// <summary>
