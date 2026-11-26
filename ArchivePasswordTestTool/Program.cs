@@ -62,7 +62,17 @@ namespace ArchivePasswordTestTool
                 return 0;
             }
 
-            return Instance.Execute(args, () => new BatchRunner(args).Run());
+            try
+            {
+                return Instance.Execute(args, () => new BatchRunner(args).Run());
+            }
+            catch (OperationCanceledException)
+            {
+                // 用户按 Ctrl+C 中断交互确认：先把标题还给 shell 再退出。
+                // Environment.Exit 不跑 finally，这是唯一能保证还原的时机（见 ConsoleTitle）
+                ConsoleTitle.Restore();
+                return 130;
+            }
         }
 
         /// <summary>

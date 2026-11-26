@@ -136,7 +136,10 @@ namespace ArchivePasswordTestTool
                 var key = Console.ReadKey(true);
                 if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.C)
                 {
-                    Environment.Exit(1);
+                    // 不能直接用 Environment.Exit：它跳过所有 finally，窗口标题会停在
+                    // 「测试密码 42%」，从终端启动时更是把 shell 的标题栏改坏了。
+                    // 抛出去由 Program.Main 统一还标题并返回 130（Ctrl+C 惯用退出码）
+                    throw new OperationCanceledException();
                 }
 
                 bool? answer = key.Key switch
@@ -241,7 +244,9 @@ namespace ArchivePasswordTestTool
                     var key = Console.ReadKey(true);
                     if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.C)
                     {
-                        Environment.Exit(1);
+                        // 与 ConfirmSingleKey 一致：不用 Environment.Exit（跳过 finally），
+                        // 由 Program.Main 统一还标题并返回 130
+                        throw new OperationCanceledException();
                     }
 
                     // 首个输入到达（拖放粘贴/打字）时把控制台带回前台：
