@@ -169,3 +169,13 @@ ArchivePasswordTestTool.exe -D dict.txt -F a.7z -F D:\archives -F b.zip
 
 需要保存时生成 `<压缩包名>[results].txt`，包含压缩包信息、测试结果与密码行
 （未加密 / 找到 / 未找到三态）。批量模式开始前统一询问一次。
+
+后缀是直接追加在原文件名之后（不是替换扩展名），例如：
+
+```text
+D:\test\Secret.7z          →  D:\test\Secret.7z[results].txt
+D:\test\Secret.zip.001     →  D:\test\Secret.zip.001[results].txt
+```
+
+这样同一目录下多个同名压缩包（不同扩展名/分卷）的结果文件不会互相覆盖，
+也不会把 `.txt` 顶替掉原本的扩展名而看不出对应哪个包。
