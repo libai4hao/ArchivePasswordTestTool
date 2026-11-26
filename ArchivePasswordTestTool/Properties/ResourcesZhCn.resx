@@ -328,6 +328,9 @@
   <data name="UpgradeAssetUnverified" xml:space="preserve">
     <value>该版本未提供 SHA-256 摘要，已跳过自动更新。请前往发布页手动下载。</value>
   </data>
+  <data name="UpgradeReadyRejected" xml:space="preserve">
+    <value>已下载的更新包在应用前校验失败，已丢弃。下次检查时会重新下载。</value>
+  </data>
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>新版本已下载完成，下次启动时自动更新。</value>
   </data>

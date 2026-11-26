@@ -328,6 +328,9 @@ You can also download it manually from the releases page.</value>
   <data name="UpgradeAssetUnverified" xml:space="preserve">
     <value>This release does not provide a SHA-256 digest, so the automatic update was skipped. Please download it manually from the releases page.</value>
   </data>
+  <data name="UpgradeReadyRejected" xml:space="preserve">
+    <value>The downloaded update failed verification right before applying, so it was discarded. It will be downloaded again on the next check.</value>
+  </data>
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>The new version has been downloaded and will be applied automatically the next time you start the tool.</value>
   </data>

@@ -34,12 +34,17 @@ namespace ArchivePasswordTestTool
         /// </summary>
         /// <param name="timeout">整体超时（含传输）</param>
         /// <param name="connectTimeout">建连/握手超时；不指定则与 <paramref name="timeout"/> 相同</param>
-        public static HttpClient CreateClient(TimeSpan timeout, TimeSpan? connectTimeout = null)
+        /// <param name="followRedirects">
+        /// 是否让传输层自动跟随 3xx。空 SNI 场景必须传 <see langword="false"/>：
+        /// 主机名不参与校验，自动跟随等于把重定向目标交给对端选择，
+        /// 只有调用方按域名白名单手动跟随才能守住信任边界。
+        /// </param>
+        public static HttpClient CreateClient(TimeSpan timeout, TimeSpan? connectTimeout = null, bool followRedirects = true)
         {
             var handler = new SocketsHttpHandler
             {
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
-                AllowAutoRedirect = true,
+                AllowAutoRedirect = followRedirects,
                 ConnectTimeout = connectTimeout ?? timeout,
                 SslOptions = new SslClientAuthenticationOptions
                 {

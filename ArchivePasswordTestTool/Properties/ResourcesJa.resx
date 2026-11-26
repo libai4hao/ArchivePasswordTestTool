@@ -328,6 +328,9 @@
   <data name="UpgradeAssetUnverified" xml:space="preserve">
     <value>このリリースには SHA-256 ダイジェストが含まれていないため、自動更新をスキップしました。リリースページから手動でダウンロードしてください。</value>
   </data>
+  <data name="UpgradeReadyRejected" xml:space="preserve">
+    <value>ダウンロード済みの更新プログラムは適用直前の検証に失敗したため破棄しました。次回の確認時に再ダウンロードします。</value>
+  </data>
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>新しいバージョンをダウンロードしました。次回起動時に自動で更新されます。</value>
   </data>

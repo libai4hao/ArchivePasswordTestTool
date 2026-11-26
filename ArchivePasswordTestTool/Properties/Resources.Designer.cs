@@ -828,6 +828,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 The downloaded update failed verification right before applying 的本地化字符串。
+        /// </summary>
+        public static string UpgradeReadyRejected
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("UpgradeReadyRejected", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The new version has been downloaded 的本地化字符串。
         /// </summary>
         public static string UpgradeReadyForNextLaunch

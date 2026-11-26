@@ -1,6 +1,7 @@
 using ArchivePasswordTestTool.Properties;
 using Spectre.Console;
 using System.Diagnostics;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -89,6 +90,12 @@ namespace ArchivePasswordTestTool
         /// <summary>已下载并校验通过、等待下次启动应用</summary>
         public const string ReadySuffix = ".new";
 
+        /// <summary>
+        /// 待应用文件的摘要旁车。下载时写入，启动替换前再核对一次——
+        /// 校验只在下载完成那一刻成立，文件随后要在磁盘上等到下次启动。
+        /// </summary>
+        public const string ReadyDigestSuffix = ".new.sha256";
+
         /// <summary>应用期间备份的旧版本，用于失败回滚与重启后清理</summary>
         public const string BackupSuffix = ".old";
 
@@ -101,7 +108,74 @@ namespace ArchivePasswordTestTool
 
         public static string ReadyPath => ExecutablePath + ReadySuffix;
 
+        public static string ReadyDigestPath => ExecutablePath + ReadyDigestSuffix;
+
         public static string BackupPath => ExecutablePath + BackupSuffix;
+
+        /// <summary>摘要旁车里使用的算法前缀，与 GitHub Release API 的 <c>digest</c> 字段同形</summary>
+        private const string DigestPrefix = "sha256:";
+
+        /// <summary>计算文件 sha256（大写十六进制）</summary>
+        internal static string ComputeSha256(string path)
+        {
+            using var stream = File.OpenRead(path);
+            return Convert.ToHexString(SHA256.HashData(stream));
+        }
+
+        /// <summary>
+        /// 读取摘要旁车（内容形如 <c>sha256:HEX</c>，也接受纯十六进制）。
+        /// 文件缺失、为空或长度不对一律返回 <see langword="null"/>，调用方必须按「不可信」处理。
+        /// </summary>
+        internal static string? ReadDigest(string path)
+        {
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    return null;
+                }
+
+                string text = File.ReadAllText(path).Trim();
+                if (text.StartsWith(DigestPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    text = text[DigestPrefix.Length..];
+                }
+
+                return text.Length == 64 && text.All(Uri.IsHexDigit) ? text : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>写入摘要旁车（形如 <c>sha256:HEX</c>），供下次启动替换前核对</summary>
+        internal static void WriteDigest(string path, string hex) =>
+            File.WriteAllText(path, DigestPrefix + hex);
+
+        /// <summary>
+        /// 待应用文件是否仍与旁车摘要一致。替换前必须过这一关：
+        /// 下载时的校验只说明「那一刻文件是对的」，而它要等到下次启动才被执行，
+        /// 中间的窗口足以被本地进程改写或被清理工具截断。
+        /// </summary>
+        internal static bool ReadyMatchesDigest(string readyPath, string digestPath)
+        {
+            string? expected = ReadDigest(digestPath);
+            if (expected is null || !File.Exists(readyPath))
+            {
+                return false;
+            }
+
+            try
+            {
+                return string.Equals(ComputeSha256(readyPath), expected, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                // 读不了（被独占锁定、权限变化等）同样视为不可信
+                return false;
+            }
+        }
 
         /// <summary>静默删除（文件可能被占用或不存在，失败不影响主流程）</summary>
         public static void TryDelete(string path)
@@ -130,12 +204,15 @@ namespace ArchivePasswordTestTool
         /// 自身 → .old、.new → 自身，再启动新 exe，最后由新进程删除 .old。
         /// 这样不需要额外的 updater 进程，也不需要等待父进程退出。
         /// </para>
-        /// 任何异常都回滚到旧二进制度，绝不把用户留在「两个文件都不完整」的状态。
+        /// 替换失败时回滚到旧二进制，绝不把用户留在「两个文件都不完整」的状态。
+        /// 唯一例外是「替换已成功、仅启动新进程失败」：此时磁盘上已是新版，
+        /// 旧版留作 <c>.old</c>，下次启动直接用新版，无需回滚。
         /// </summary>
         public static bool TryApply(string[] args)
         {
             string executable = PendingUpdate.ExecutablePath;
             string ready = PendingUpdate.ReadyPath;
+            string digest = PendingUpdate.ReadyDigestPath;
             string backup = PendingUpdate.BackupPath;
 
             // 上一次更新成功后留下的旧版本：本次启动顺手清理，并标记「刚更新过」
@@ -147,6 +224,16 @@ namespace ArchivePasswordTestTool
 
             if (!File.Exists(ready))
             {
+                return false;
+            }
+
+            if (!ReadyMatchesDigest(ready, digest))
+            {
+                // 落盘后到本次启动之间文件被改写（或旁车丢失）：不再信任。
+                // 丢弃待应用包、保留旧 exe，下次检查会重新下载
+                PendingUpdate.TryDelete(ready);
+                PendingUpdate.TryDelete(digest);
+                Ui.WriteWarning(Resources.UpgradeReadyRejected);
                 return false;
             }
 
@@ -164,6 +251,9 @@ namespace ArchivePasswordTestTool
             try
             {
                 File.Move(ready, executable);
+
+                // 旁车只服务于「替换前核对」，替换完成即失效；留着会误导下一次启动
+                PendingUpdate.TryDelete(digest);
 
                 // 新进程从当前 exe 启动，参数原样透传（保持用户此次的调用意图）
                 var startInfo = new ProcessStartInfo(executable)
@@ -472,9 +562,14 @@ namespace ArchivePasswordTestTool
 
                 DownloadFile(asset, downloading);
 
-                VerifyDownload(downloading, asset);
+                string digest = VerifyDownload(downloading, asset);
 
                 PendingUpdate.TryDelete(PendingUpdate.ReadyPath);
+                PendingUpdate.TryDelete(PendingUpdate.ReadyDigestPath);
+
+                // 先写旁车再改名：旁车落不下来就不该把文件升级成「待应用」，
+                // 否则下次启动会因缺旁车判为不可信、白删一次
+                PendingUpdate.WriteDigest(PendingUpdate.ReadyDigestPath, digest);
                 File.Move(downloading, PendingUpdate.ReadyPath);
                 Ui.WriteWarning(Resources.UpgradeReadyForNextLaunch);
 
@@ -484,6 +579,7 @@ namespace ArchivePasswordTestTool
             {
                 // 目录只读（如装在 Program Files）、磁盘满、网络中断、校验失败等：提示后正常退出
                 PendingUpdate.TryDelete(PendingUpdate.DownloadingPath);
+                PendingUpdate.TryDelete(PendingUpdate.ReadyDigestPath);
                 Ui.WriteWarning(string.Format(Resources.UpgradeDownloadFailed, ex.Message));
 
                 return false;
@@ -498,7 +594,8 @@ namespace ArchivePasswordTestTool
         /// 降级路径（下载前已由 <see cref="HasSha256Digest"/> 拦下，这里防的是绕过与回归）。
         /// </para>
         /// </summary>
-        internal static void VerifyDownload(string filePath, UpgradeAsset asset)
+        /// <returns>实际算出的 sha256（大写十六进制），供调用方落旁车，避免再算一遍 12MB</returns>
+        internal static string VerifyDownload(string filePath, UpgradeAsset asset)
         {
             var file = new FileInfo(filePath);
             if (!file.Exists || file.Length == 0)
@@ -524,6 +621,8 @@ namespace ArchivePasswordTestTool
             {
                 throw new InvalidDataException("sha256 mismatch");
             }
+
+            return actual;
         }
 
         /// <summary>
@@ -564,10 +663,10 @@ namespace ArchivePasswordTestTool
         private static UpgradeReleasesInfo? FetchLatestRelease(bool useEmptySni)
         {
             using var http = useEmptySni
-                ? HttpTransport.CreateClient(TimeSpan.FromSeconds(10))
+                ? HttpTransport.CreateClient(TimeSpan.FromSeconds(10), followRedirects: false)
                 : HttpTransport.CreateStandardClient(TimeSpan.FromSeconds(10));
 
-            using var response = http.GetAsync(RepoUrl).GetAwaiter().GetResult();
+            using var response = SendWithRedirects(http, new Uri(RepoUrl), restrictToGitHub: useEmptySni);
             if (!response.IsSuccessStatusCode)
             {
                 return null;
@@ -576,6 +675,77 @@ namespace ArchivePasswordTestTool
             var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
             return JsonSerializer.Deserialize(body, UpgradeJsonContext.Default.UpgradeReleasesInfo);
         }
+
+        /// <summary>手动跟随重定向的最大跳数（GitHub 资产下载通常只有 1 跳）</summary>
+        private const int MaxRedirects = 5;
+
+        /// <summary>
+        /// 重定向目标是否仍属于 GitHub 的下载基础设施。
+        /// <para>
+        /// 空 SNI 通道握手不带域名、主机名不匹配被豁免，若还允许自动跟随 302，
+        /// 一次中间人重定向就能把「已验证的目标」换成任意主机且无从察觉。
+        /// 因此空 SNI 模式下只允许跳到 GitHub 自己的域名（含 assets CDN）。
+        /// 标准 TLS 模式仍走传输层自动跟随：那时证书链与主机名校验都在。
+        /// </para>
+        /// </summary>
+        internal static bool IsTrustedRedirectHost(Uri uri) =>
+            uri.Scheme == Uri.UriSchemeHttps
+            && (string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.EndsWith(".github.com", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// 按重定向策略发送 GET：<paramref name="restrictToGitHub"/> 为真时手动逐跳跟随，
+        /// 每一跳都要求 https 且落在 <see cref="IsTrustedRedirectHost"/> 白名单内；
+        /// 为假时交给传输层的自动跟随（标准 TLS，证书校验完整）。
+        /// </summary>
+        private static HttpResponseMessage SendWithRedirects(
+            HttpClient http,
+            Uri uri,
+            bool restrictToGitHub,
+            bool acceptOctetStream = false)
+        {
+            Uri current = uri;
+            HttpResponseMessage response = SendOnce(http, current, acceptOctetStream);
+
+            for (int hop = 0; hop < MaxRedirects && IsRedirect(response.StatusCode); hop++)
+            {
+                Uri? location = response.Headers.Location;
+                if (location is null)
+                {
+                    break;
+                }
+
+                Uri next = location.IsAbsoluteUri ? location : new Uri(current, location);
+                if (restrictToGitHub && !IsTrustedRedirectHost(next))
+                {
+                    response.Dispose();
+                    throw new InvalidDataException($"redirect to untrusted host: {next.Host}");
+                }
+
+                response.Dispose();
+                current = next;
+                response = SendOnce(http, current, acceptOctetStream);
+            }
+
+            return response;
+        }
+
+        private static HttpResponseMessage SendOnce(HttpClient http, Uri uri, bool acceptOctetStream)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            if (acceptOctetStream)
+            {
+                // 必须显式声明：否则 api.github.com 会把资产当元数据返回 JSON（200 却下错东西）
+                request.Headers.Accept.ParseAdd("application/octet-stream");
+            }
+
+            return http.Send(request, HttpCompletionOption.ResponseHeadersRead);
+        }
+
+        private static bool IsRedirect(HttpStatusCode status) =>
+            status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found
+                or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
 
         /// <summary>
         /// 下载资产到指定路径：多个候选地址 × 两种 TLS 模式的兜底矩阵，任一成功即返回。
@@ -590,6 +760,8 @@ namespace ArchivePasswordTestTool
         /// 与 <see cref="FetchLatestRelease"/> 对称，不对称就会出现「发现得了却下不下来」。
         /// 空 SNI 下主机名不匹配无从察觉，唯一的安全锚点是 <see cref="VerifyDownload"/> 的
         /// sha256 digest，因此**只在资产带摘要时才启用空 SNI**（无摘要时只走标准 TLS）。
+        /// 同理，空 SNI 下也不让传输层自动跟随 302：改由 <see cref="SendWithRedirects"/>
+        /// 手动逐跳跟随，只允许跳到 GitHub 自己的域名。
         /// </para>
         /// </summary>
         private static void DownloadFile(UpgradeAsset asset, string destination)
@@ -639,17 +811,11 @@ namespace ArchivePasswordTestTool
         private static void DownloadFile(string url, string destination, bool useEmptySni, bool acceptOctetStream)
         {
             using var http = useEmptySni
-                ? HttpTransport.CreateClient(DownloadTimeout, DownloadConnectTimeout)
+                ? HttpTransport.CreateClient(DownloadTimeout, DownloadConnectTimeout, followRedirects: false)
                 : HttpTransport.CreateStandardClient(DownloadTimeout, DownloadConnectTimeout);
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            if (acceptOctetStream)
-            {
-                // 必须显式声明：否则 api.github.com 会把资产当元数据返回 JSON（200 却下错东西）
-                request.Headers.Accept.ParseAdd("application/octet-stream");
-            }
-
-            using var response = http.Send(request, HttpCompletionOption.ResponseHeadersRead);
+            using var response = SendWithRedirects(
+                http, new Uri(url, UriKind.Absolute), restrictToGitHub: useEmptySni, acceptOctetStream);
             response.EnsureSuccessStatusCode();
 
             using var source = response.Content.ReadAsStream();

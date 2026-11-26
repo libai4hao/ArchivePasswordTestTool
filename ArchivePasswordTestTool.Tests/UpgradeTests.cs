@@ -160,6 +160,7 @@ public class UpgradeTests
         [
             PendingUpdate.DownloadingSuffix,
             PendingUpdate.ReadySuffix,
+            PendingUpdate.ReadyDigestSuffix,
             PendingUpdate.BackupSuffix,
         ];
 
@@ -241,7 +242,8 @@ public class UpgradeTests
         string body = source[method..];
         Assert.Contains("HttpTransport.CreateClient(", body, StringComparison.Ordinal);
         Assert.Contains("HttpTransport.CreateStandardClient(", body, StringComparison.Ordinal);
-        Assert.Contains("application/octet-stream", body, StringComparison.Ordinal);
+        // Accept 头由 SendWithRedirects/SendOnce 统一添加（两种 TLS 模式共用同一条发送路径）
+        Assert.Contains("SendWithRedirects(", body, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -266,6 +268,9 @@ public class UpgradeTests
 
         Assert.Contains("yield return (asset.Url, true)", body, StringComparison.Ordinal);
         Assert.Contains("yield return (asset.BrowserDownloadUrl, false)", body, StringComparison.Ordinal);
+
+        // Accept 头实际由 SendOnce 注入（两种 TLS 模式共用同一条发送路径）
+        Assert.Contains("request.Headers.Accept.ParseAdd(\"application/octet-stream\")", source, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -346,6 +351,145 @@ public class UpgradeTests
             File.Delete(path);
         }
     }
+
+    /// <summary>
+    /// 待应用文件要在磁盘上等到下次启动才执行，「下载时校验过」只是一句历史陈述。
+    /// 旁车必须能原样读回：写入带 <c>sha256:</c> 前缀，读取时大小写不敏感剥离。
+    /// </summary>
+    [Fact]
+    public void PendingUpdateDigestSidecarRoundTrips()
+    {
+        string payload = WriteTempPayload();
+        string sidecar = payload + ".sha256";
+        try
+        {
+            string hex = PendingUpdate.ComputeSha256(payload);
+            PendingUpdate.WriteDigest(sidecar, hex);
+
+            Assert.Equal(hex, PendingUpdate.ReadDigest(sidecar));
+            Assert.True(PendingUpdate.ReadyMatchesDigest(payload, sidecar));
+        }
+        finally
+        {
+            File.Delete(payload);
+            File.Delete(sidecar);
+        }
+    }
+
+    [Fact]
+    public void PendingUpdateDigestAcceptsBareHex()
+    {
+        string payload = WriteTempPayload();
+        string sidecar = payload + ".sha256";
+        try
+        {
+            File.WriteAllText(sidecar, PendingUpdate.ComputeSha256(payload));
+            Assert.True(PendingUpdate.ReadyMatchesDigest(payload, sidecar));
+        }
+        finally
+        {
+            File.Delete(payload);
+            File.Delete(sidecar);
+        }
+    }
+
+    /// <summary>落盘后被改写（哪怕只多一个字节）必须判为不可信</summary>
+    [Fact]
+    public void PendingUpdateDigestRejectsTamperedPayload()
+    {
+        string payload = WriteTempPayload();
+        string sidecar = payload + ".sha256";
+        try
+        {
+            PendingUpdate.WriteDigest(sidecar, PendingUpdate.ComputeSha256(payload));
+            File.AppendAllText(payload, "x");
+
+            Assert.False(PendingUpdate.ReadyMatchesDigest(payload, sidecar));
+        }
+        finally
+        {
+            File.Delete(payload);
+            File.Delete(sidecar);
+        }
+    }
+
+    /// <summary>旁车缺失或内容不完整时不得凭「文件存在」放行</summary>
+    [Fact]
+    public void PendingUpdateDigestRejectsMissingOrMalformedSidecar()
+    {
+        string payload = WriteTempPayload();
+        string sidecar = payload + ".sha256";
+        try
+        {
+            Assert.False(PendingUpdate.ReadyMatchesDigest(payload, sidecar));
+
+            File.WriteAllText(sidecar, "sha256:abc");
+            Assert.Null(PendingUpdate.ReadDigest(sidecar));
+            Assert.False(PendingUpdate.ReadyMatchesDigest(payload, sidecar));
+        }
+        finally
+        {
+            File.Delete(payload);
+            File.Delete(sidecar);
+        }
+    }
+
+    /// <summary>
+    /// 空 SNI 通道不带域名、证书主机名校验被豁免，因此只允许跳到 GitHub 自己的域名。
+    /// 注意 <c>github.com.evil.com</c> 这类后缀伪装必须被拒绝：匹配要求以 <c>.github.com</c> 结尾。
+    /// </summary>
+    [Theory]
+    [InlineData("https://github.com/dawn-lc/ArchivePasswordTestTool/releases/latest", true)]
+    [InlineData("https://api.github.com/repos/x/y/releases/assets/1", true)]
+    [InlineData("https://objects.githubusercontent.com/abc", true)]
+    [InlineData("https://release-assets.githubusercontent.com/abc", true)]
+    [InlineData("https://codeload.github.com/x/y/zip/main", true)]
+    [InlineData("https://evil.com/github.com", false)]
+    [InlineData("https://github.com.evil.com/x", false)]              // 后缀伪装
+    [InlineData("https://notgithub.com/x", false)]
+    [InlineData("https://attacker.githubusercontent.com.evil.com/x", false)]
+    [InlineData("http://github.com/x", false)]                        // 明文一律不跟随
+    public void IsTrustedRedirectHostAllowsOnlyGitHubHosts(string url, bool expected)
+    {
+        Assert.Equal(expected, Upgrade.IsTrustedRedirectHost(new Uri(url)));
+    }
+
+    /// <summary>
+    /// 接线守护：摘要核对必须发生在替换自身之前，否则旁车就只是摆设。
+    /// </summary>
+    [Fact]
+    public void TryApplyVerifiesDigestBeforeReplacing()
+    {
+        string source = File.ReadAllText(UpgradeSourcePath());
+
+        int apply = source.IndexOf("public static bool TryApply(", StringComparison.Ordinal);
+        Assert.True(apply >= 0, "未找到 TryApply");
+
+        int verify = source.IndexOf("ReadyMatchesDigest(ready, digest)", apply, StringComparison.Ordinal);
+        int rename = source.IndexOf("File.Move(executable, backup", apply, StringComparison.Ordinal);
+
+        Assert.True(verify > apply, "TryApply 必须先核对旁车摘要");
+        Assert.True(rename > verify, "摘要核对必须发生在替换自身之前");
+    }
+
+    /// <summary>
+    /// 空 SNI 客户端必须关闭传输层的自动重定向（改由白名单手动跟随），
+    /// 且下载与检查两处都按「空 SNI 才限域」的策略发送。
+    /// </summary>
+    [Fact]
+    public void EmptySniClientDoesNotFollowRedirectsAutomatically()
+    {
+        string transport = File.ReadAllText(
+            Path.Combine(TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "HttpTransport.cs"));
+        string upgrade = File.ReadAllText(UpgradeSourcePath());
+
+        Assert.Contains("AllowAutoRedirect = followRedirects", transport, StringComparison.Ordinal);
+        Assert.Contains("followRedirects: false", upgrade, StringComparison.Ordinal);
+        Assert.Contains("restrictToGitHub: useEmptySni", upgrade, StringComparison.Ordinal);
+    }
+
+    private static string UpgradeSourcePath() =>
+        Path.Combine(TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "Upgrade.cs");
 
     /// <summary>写一个长度已知的临时文件，供摘要校验用例使用</summary>
     private static string WriteTempPayload()

@@ -328,6 +328,9 @@
   <data name="UpgradeAssetUnverified" xml:space="preserve">
     <value>В этом выпуске нет дайджеста SHA-256, поэтому автообновление пропущено. Скачайте файл вручную со страницы релизов.</value>
   </data>
+  <data name="UpgradeReadyRejected" xml:space="preserve">
+    <value>Загруженное обновление не прошло проверку непосредственно перед применением и было удалено. При следующей проверке оно будет загружено заново.</value>
+  </data>
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>Новая версия загружена и будет применена автоматически при следующем запуске.</value>
   </data>
