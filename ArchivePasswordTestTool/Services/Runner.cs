@@ -173,6 +173,13 @@ namespace ArchivePasswordTestTool
                 Ui.WriteNote(gpuReason);
             }
 
+            // 「完全加密」提示只在此处打一次：Plan 在 hashcat 失败回退时会被再次调用，
+            // 把提示留在 Plan 里会让同一条警告出现两次（用户会以为触发了两次不同问题）
+            if (archiveInfo.IsHeaderEncryption)
+            {
+                Ui.WriteWarning(Resources.FullyEncryptedArchiveWarning);
+            }
+
             var (Mode, WorkerCount, ThreadParallelism, DisplayParallelism) =
                 planner.Plan(options.SevenZipDllPath, archiveInfo, archivePath, dictionaryCount, gpuReady);
 

@@ -115,6 +115,32 @@ public sealed class FormatDetectionTests(TestDataFixture fx, ITestOutputHelper o
         }
     }
 
+    /// <summary>
+    /// 缓存不能只按路径生效：同一个文件名被替换（重新下载、样本重新生成）后，
+    /// 旧结论会一直被沿用，最终按错误格式/错误偏移去打开文件
+    /// </summary>
+    [Fact]
+    public void CacheInvalidatesWhenSameNamedFileIsReplaced()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"ApttFmtCache{Guid.NewGuid():N}.bin");
+        try
+        {
+            // 长度相同、只有内容与修改时间不同：模拟「同名文件被覆盖」
+            File.WriteAllBytes(path, [0x50, 0x4B, 0x03, 0x04, 0x00, 0x00]);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+            Assert.Equal(SevenZipGuids.CLSID_CFormatZip, DetectArchiveFormat(path).Format);
+
+            File.WriteAllBytes(path, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(2));
+
+            Assert.Equal(SevenZipGuids.CLSID_CFormat7z, DetectArchiveFormat(path).Format);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     // ---------- RAR 系（需 WinRAR，缺失时跳过） ----------
 
     [Fact]

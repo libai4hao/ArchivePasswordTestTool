@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using ArchivePasswordTestTool.Properties;
-using Spectre.Console;
 
 namespace ArchivePasswordTestTool
 {
@@ -55,11 +53,8 @@ namespace ArchivePasswordTestTool
                 && dictionaryCount >= MultiProcess.MinPasswordsForMultiProcess
                 && workerProcessCount > 1;
 
-            if (archiveInfo.IsHeaderEncryption)
-            {
-                AnsiConsole.MarkupLine($"[yellow]{Resources.FullyEncryptedArchiveWarning}[/]");
-            }
-
+            // 「完全加密」提示不在这里打印：Plan 在 GPU 失败回退时会被再次调用，
+            // 同一条提示就会重复出现。由 Runner 在确定执行路径前统一提示一次
             if (!useMultiProcess && !archiveInfo.IsHeaderEncryption)
             {
                 PreCreateContextPool(dllPath, archivePath, archiveInfo, threadParallelism);
