@@ -415,4 +415,49 @@
   <data name="WorkerReplyTimeout" xml:space="preserve">
     <value>Рабочий процесс не отвечает {0} с; работа прервана, чтобы не зависнуть.</value>
   </data>
+  <data name="BatchSummaryExtract" xml:space="preserve">
+    <value>Распаковка</value>
+  </data>
+  <data name="ExtractFailedLine" xml:space="preserve">
+    <value>Ошибка распаковки: {0}</value>
+  </data>
+  <data name="ExtractInsufficientSpace" xml:space="preserve">
+    <value>Недостаточно места на диске; распаковка пропущена.</value>
+  </data>
+  <data name="ExtractNoteSuccess" xml:space="preserve">
+    <value>Извлечено файлов: {0} в {1}</value>
+  </data>
+  <data name="NoCandidateSource" xml:space="preserve">
+    <value>Не указан источник кандидатов. Используйте -D, -p, -Mask, -Range, -Incremental или -Builtin.</value>
+  </data>
+  <data name="StageStarting" xml:space="preserve">
+    <value>Этап: {0}</value>
+  </data>
+  <data name="StageFailed" xml:space="preserve">
+    <value>Этап {0} завершился ошибкой.</value>
+  </data>
+  <data name="StageResultLine" xml:space="preserve">
+    <value>Этап: {0} ({1})</value>
+  </data>
+  <data name="StageDetailLine" xml:space="preserve">
+    <value>  {0}: {1}, проверено {2}, {3}</value>
+  </data>
+  <data name="ExpectMismatchLine" xml:space="preserve">
+    <value>Ожидаемый пароль не совпадает с фактическим паролем выше.</value>
+  </data>
+  <data name="BatchSummaryStage" xml:space="preserve">
+    <value>Этап</value>
+  </data>
+  <data name="ExtractResultLine" xml:space="preserve">
+    <value>Распаковано в {0}: файлов {1}, байт {2}</value>
+  </data>
+  <data name="ExtractSummaryCell" xml:space="preserve">
+    <value>{0} файл(ов), {1} Б</value>
+  </data>
+  <data name="ExtractTargetNotEmpty" xml:space="preserve">
+    <value>Целевая папка не пуста; распаковка пропущена. Используйте -Overwrite для перезаписи файлов или -X для выбора другой папки.</value>
+  </data>
+  <data name="RulesRequireDictionary" xml:space="preserve">
+    <value>-Rules преобразует слова словаря и требует словарь: укажите также -D.</value>
+  </data>
 </root>

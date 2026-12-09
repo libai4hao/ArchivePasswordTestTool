@@ -427,4 +427,206 @@ namespace ArchivePasswordTestTool
             return 0; // S_OK
         }
     }
+
+    /// <summary>
+    /// 真实落盘的输出流：把 7z 解出的数据写进 FileStream。
+    /// 与测密用的 <see cref="DummyOutStream"/> 分开——后者在热路径上只回写 processedSize，绝不写盘。
+    /// </summary>
+    [GeneratedComClass]
+    internal sealed unsafe partial class FileOutStream : ISequentialOutStream, IDisposable
+    {
+        private readonly FileStream _stream;
+
+        public FileOutStream(string path)
+        {
+            _stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        }
+
+        public int Write(byte* data, uint size, uint* processedSize)
+        {
+            int request = size > int.MaxValue ? int.MaxValue : (int)size;
+            int written = 0;
+
+            if (request > 0 && data is not null)
+            {
+                _stream.Write(new ReadOnlySpan<byte>(data, request));
+                written = request;
+            }
+
+            if (processedSize is not null)
+            {
+                *processedSize = (uint)written;
+            }
+
+            return 0; // S_OK
+        }
+
+        public void Dispose() => _stream.Dispose();
+    }
+
+    /// <summary>
+    /// 解压到文件的回调（独立于测密回调 <see cref="TestExtractCallback"/>）。
+    /// 持有 <see cref="IInArchive"/> 引用以便在 GetStream 里按 index 查 kpidPath / kpidIsFolder，
+    /// 经 <see cref="MemberPathGuard"/> 校验后建目录或 <see cref="FileOutStream"/>。
+    /// 仅在主进程的真实解压（testMode=0）中使用。
+    /// </summary>
+    [GeneratedComClass]
+    internal sealed unsafe partial class ExtractToFileCallback : IArchiveExtractCallback, ICryptoGetTextPassword
+    {
+        private readonly IInArchive _archive;
+        private readonly string _password;
+        private readonly string _destRoot;
+        private readonly bool _skipUnsafe;
+        private readonly List<FileOutStream> _streams = [];
+
+        private string? _currentTarget;
+        private bool _currentIsFolder;
+        private bool _currentSkipped;
+
+        public int FileCount;
+        public long TotalBytes;
+        public readonly List<string> Skipped = [];
+        public string? Error;
+
+        public ExtractToFileCallback(IInArchive archive, string password, string destRoot, bool skipUnsafe)
+        {
+            _archive = archive;
+            _password = password;
+            _destRoot = destRoot;
+            _skipUnsafe = skipUnsafe;
+        }
+
+        public int SetTotal(ulong total) => 0;
+
+        public int SetCompleted(ulong* completeValue) => 0;
+
+        public int GetStream(uint index, out ISequentialOutStream? outStream, AskMode askExtractMode)
+        {
+            outStream = null;
+            _currentTarget = null;
+            _currentIsFolder = false;
+            _currentSkipped = false;
+
+            if (askExtractMode == AskMode.Skip)
+            {
+                return 0;
+            }
+
+            // anti-item（solid 包里的删除标记）不落盘
+            if (GetItemBool(index, ItemPropId.IsAnti))
+            {
+                _currentSkipped = true;
+                return 0;
+            }
+
+            string name = GetItemString(index, ItemPropId.Path);
+            bool isFolder = GetItemBool(index, ItemPropId.IsFolder);
+
+            if (!MemberPathGuard.TryResolve(name, _destRoot, out string target))
+            {
+                Skipped.Add(name);
+                _currentSkipped = true;
+                if (!_skipUnsafe)
+                {
+                    Error ??= $"unsafe member path: {name}";
+                }
+                return 0; // outStream=null → 7z 跳过该成员
+            }
+
+            if (isFolder)
+            {
+                Directory.CreateDirectory(target);
+                _currentIsFolder = true;
+                return 0; // 目录无需输出流
+            }
+
+            string? parent = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+
+            var fileStream = new FileOutStream(target);
+            _streams.Add(fileStream);
+            outStream = fileStream;
+            _currentTarget = target;
+            return 0;
+        }
+
+        public int PrepareOperation(AskMode askExtractMode) => 0;
+
+        public int SetOperationResult(OperationResult operationResult)
+        {
+            if (_currentSkipped)
+            {
+                return 0;
+            }
+
+            if (operationResult != OperationResult.OK)
+            {
+                Error ??= $"extract failed (operation result {operationResult})";
+                return 0;
+            }
+
+            if (!_currentIsFolder && _currentTarget is not null)
+            {
+                FileCount++;
+                try
+                {
+                    TotalBytes += new FileInfo(_currentTarget).Length;
+                }
+                catch (IOException)
+                {
+                    // 文件刚写完即被占用等极端情况：体积统计略偏差不影响解压正确性
+                }
+            }
+
+            return 0;
+        }
+
+        public int CryptoGetTextPassword(out string password)
+        {
+            password = _password;
+            return 0;
+        }
+
+        public void Cleanup()
+        {
+            foreach (var stream in _streams)
+            {
+                stream.Dispose();
+            }
+            _streams.Clear();
+        }
+
+        private string GetItemString(uint index, ItemPropId prop)
+        {
+            PropVariant value = new();
+            try
+            {
+                _archive.GetProperty(index, prop, ref value);
+                return value.VarType == VarEnum.VT_BSTR
+                    ? Marshal.PtrToStringBSTR(value.pointerValue) ?? string.Empty
+                    : string.Empty;
+            }
+            finally
+            {
+                value.Clear();
+            }
+        }
+
+        private bool GetItemBool(uint index, ItemPropId prop)
+        {
+            PropVariant value = new();
+            try
+            {
+                _archive.GetProperty(index, prop, ref value);
+                return value.Bool;
+            }
+            finally
+            {
+                value.Clear();
+            }
+        }
+    }
 }

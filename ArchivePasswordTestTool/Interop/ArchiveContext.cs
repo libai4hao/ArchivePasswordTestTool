@@ -11,6 +11,17 @@ namespace ArchivePasswordTestTool
     internal sealed class ArchivePasswordException(int hresult, Exception? innerException = null)
         : Exception($"Cannot open archive: wrong password or corrupted data (HRESULT 0x{hresult:X8}).", innerException);
 
+    /// <summary>解压选项：是否覆盖同名文件、是否跳过非法成员（false 时整包失败）。</summary>
+    internal sealed record ExtractOptions(bool Overwrite = false, bool SkipUnsafeMembers = true);
+
+    /// <summary>解压结果。Error 非空表示未解压或解压失败；破解成功与否由调用方另行判定。</summary>
+    internal sealed record ExtractOutcome(
+        string Destination,
+        int FileCount,
+        long TotalBytes,
+        IReadOnlyList<string> Skipped,
+        string? Error);
+
     /// <summary>
     /// 压缩包上下文，管理压缩包的生命周期
     /// </summary>
@@ -215,6 +226,7 @@ namespace ArchivePasswordTestTool
             ulong minSize = ulong.MaxValue;
             uint minIndex = 0;
             bool foundQuickTarget = false;
+            long totalSize = 0;
 
             for (uint i = 0; i < fileCount; i++)
             {
@@ -253,8 +265,23 @@ namespace ArchivePasswordTestTool
                 {
                     enc.Clear();
                 }
+
+                // 累加解压后体积（kpidSize），供解压前磁盘预检。
+                // header 加密包无密码打开时 fileCount==0，此循环不执行，TotalSize 留 0；
+                // 解压时会用正确密码重开，届时才拿到真实体积。
+                PropVariant itemSize = new();
+                try
+                {
+                    archive.GetProperty(i, ItemPropId.Size, ref itemSize);
+                    totalSize += (long)itemSize.UInt64;
+                }
+                finally
+                {
+                    itemSize.Clear();
+                }
             }
 
+            info.TotalSize = totalSize;
             info.IsEncrypted = foundEncrypted;
 
             // header 加密的真实信号是 Open 返回 S_FALSE（fileCount == 0 那一支已经处理）。
@@ -328,6 +355,63 @@ namespace ArchivePasswordTestTool
                 }
             }
         }
+        /// <summary>
+        /// 用找到的密码解压到 <paramref name="destination"/>。一律以密码新建上下文
+        /// （header 加密包必须重开才能枚举条目，测密用的无密码实例不可复用）。
+        /// 非空目标默认停手；写盘前做磁盘空间预检。解压失败不影响破解结果，由调用方据 Error 另行上报。
+        /// </summary>
+        internal static ExtractOutcome Extract(
+            string dllPath, string archivePath, string password, string destination, ExtractOptions options)
+        {
+            try
+            {
+                using var context = new ArchiveContext(dllPath, archivePath, password);
+                long totalSize = context.Info.TotalSize;
+
+                bool nonEmpty = Directory.Exists(destination)
+                    && Directory.EnumerateFileSystemEntries(destination).Any();
+                if (nonEmpty && !options.Overwrite)
+                {
+                    return new ExtractOutcome(destination, 0, 0, [], Resources.ExtractTargetNotEmpty);
+                }
+
+                Directory.CreateDirectory(destination);
+                string destFull = Path.GetFullPath(destination);
+
+                // 磁盘预检：解压后体积超出目标卷可用空间则不解压（破解结果仍为 Found）
+                string? root = Path.GetPathRoot(destFull);
+                if (root is not null)
+                {
+                    var drive = new DriveInfo(root);
+                    if (drive.IsReady && totalSize > drive.AvailableFreeSpace)
+                    {
+                        return new ExtractOutcome(destination, 0, 0, [], Resources.ExtractInsufficientSpace);
+                    }
+                }
+
+                var callback = new ExtractToFileCallback(
+                    context.archive, password, destFull, options.SkipUnsafeMembers);
+                try
+                {
+                    // 0 = 真实解压（非测密）；null + 0xFFFFFFFF = 全部成员
+                    int hr = context.archive.Extract(null, 0xFFFFFFFF, 0, callback);
+                    string? error = hr != 0
+                        ? callback.Error ?? $"extract HRESULT 0x{hr:X8}"
+                        : callback.Error;
+                    return new ExtractOutcome(
+                        destination, callback.FileCount, callback.TotalBytes, callback.Skipped, error);
+                }
+                finally
+                {
+                    callback.Cleanup();
+                }
+            }
+            catch (Exception ex)
+            {
+                return new ExtractOutcome(destination, 0, 0, [], ex.Message);
+            }
+        }
+
         /// <summary>
         /// 清理资源
         /// </summary>
@@ -419,6 +503,12 @@ namespace ArchivePasswordTestTool
         /// 压缩包是否加密
         /// </summary>
         public bool IsEncrypted { get; set; }
+
+        /// <summary>
+        /// 解压后总体积（各成员 kpidSize 之和），供解压前磁盘预检。
+        /// header 加密包无密码打开时为 0，需用正确密码重开后才有值。
+        /// </summary>
+        public long TotalSize { get; set; }
 
     }
 }

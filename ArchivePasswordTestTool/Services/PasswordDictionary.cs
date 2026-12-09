@@ -52,6 +52,24 @@ namespace ArchivePasswordTestTool
         /// <summary>首个字典的编码（保留给单字典调用方；多字典请查看 <see cref="Sources"/>）</summary>
         public Encoding Encoding => Sources[0].Encoding;
 
+        /// <summary>构造期去重后的文件密码数（不含在线密码），供快照适配器计量</summary>
+        public int WordCount => Passwords.Count;
+
+        /// <summary>
+        /// 只读枚举文件密码（构造后内容不变，Reset 只换 Pending 不动 Passwords）。
+        /// 供规则变换（wordlist-rules）复用同一份内存词表，避免二次加载大字典（v3 M1）。
+        /// </summary>
+        public IEnumerable<string> EnumerateWords()
+        {
+            foreach (string? word in Passwords)
+            {
+                if (word is not null)
+                {
+                    yield return word;
+                }
+            }
+        }
+
         /// <summary>单个字典（保留旧调用方式）</summary>
         public PasswordDictionary(string dictionaryPath)
             : this([dictionaryPath])

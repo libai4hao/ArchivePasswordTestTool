@@ -415,4 +415,49 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   <data name="WorkerReplyTimeout" xml:space="preserve">
     <value>Le processus de travail ne répond plus depuis {0} secondes ; abandon pour éviter un blocage.</value>
   </data>
+  <data name="BatchSummaryExtract" xml:space="preserve">
+    <value>Extraction</value>
+  </data>
+  <data name="ExtractFailedLine" xml:space="preserve">
+    <value>Échec de l'extraction : {0}</value>
+  </data>
+  <data name="ExtractInsufficientSpace" xml:space="preserve">
+    <value>Espace disque insuffisant ; extraction ignorée.</value>
+  </data>
+  <data name="ExtractNoteSuccess" xml:space="preserve">
+    <value>{0} fichier(s) extrait(s) vers {1}</value>
+  </data>
+  <data name="NoCandidateSource" xml:space="preserve">
+    <value>Aucune source de candidats fournie. Utilisez -D, -p, -Mask, -Range, -Incremental ou -Builtin.</value>
+  </data>
+  <data name="StageStarting" xml:space="preserve">
+    <value>Étape : {0}</value>
+  </data>
+  <data name="StageFailed" xml:space="preserve">
+    <value>L'étape {0} a échoué.</value>
+  </data>
+  <data name="StageResultLine" xml:space="preserve">
+    <value>Étape : {0} ({1})</value>
+  </data>
+  <data name="StageDetailLine" xml:space="preserve">
+    <value>  {0} : {1}, {2} testés, {3}</value>
+  </data>
+  <data name="ExpectMismatchLine" xml:space="preserve">
+    <value>Le mot de passe attendu ne correspond pas au mot de passe réel ci-dessus.</value>
+  </data>
+  <data name="BatchSummaryStage" xml:space="preserve">
+    <value>Étape</value>
+  </data>
+  <data name="ExtractResultLine" xml:space="preserve">
+    <value>Extrait vers {0} : {1} fichier(s), {2} octet(s)</value>
+  </data>
+  <data name="ExtractSummaryCell" xml:space="preserve">
+    <value>{0} fichier(s), {1} o</value>
+  </data>
+  <data name="ExtractTargetNotEmpty" xml:space="preserve">
+    <value>Le dossier cible n'est pas vide ; extraction ignorée. Utilisez -Overwrite pour écraser les fichiers, ou -X pour choisir un autre dossier.</value>
+  </data>
+  <data name="RulesRequireDictionary" xml:space="preserve">
+    <value>-Rules transforme les mots du dictionnaire et exige un dictionnaire : indiquez aussi -D.</value>
+  </data>
 </root>

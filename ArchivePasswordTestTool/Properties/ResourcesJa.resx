@@ -415,4 +415,49 @@
   <data name="WorkerReplyTimeout" xml:space="preserve">
     <value>作業プロセスが {0} 秒間応答しませんでした。メインの停止を避けるため中止しました。</value>
   </data>
+  <data name="BatchSummaryExtract" xml:space="preserve">
+    <value>解凍</value>
+  </data>
+  <data name="ExtractFailedLine" xml:space="preserve">
+    <value>解凍に失敗しました: {0}</value>
+  </data>
+  <data name="ExtractInsufficientSpace" xml:space="preserve">
+    <value>ディスク容量が不足しているため、解凍をスキップしました。</value>
+  </data>
+  <data name="ExtractNoteSuccess" xml:space="preserve">
+    <value>{0} 個のファイルを {1} に解凍しました</value>
+  </data>
+  <data name="NoCandidateSource" xml:space="preserve">
+    <value>候補ソースが指定されていません。-D・-p・-Mask・-Range・-Incremental・-Builtin のいずれかを指定してください。</value>
+  </data>
+  <data name="StageStarting" xml:space="preserve">
+    <value>ステージ: {0}</value>
+  </data>
+  <data name="StageFailed" xml:space="preserve">
+    <value>ステージ {0} が失敗しました。</value>
+  </data>
+  <data name="StageResultLine" xml:space="preserve">
+    <value>ステージ: {0}（{1}）</value>
+  </data>
+  <data name="StageDetailLine" xml:space="preserve">
+    <value>  {0}: {1}、{2} 件テスト、{3}</value>
+  </data>
+  <data name="ExpectMismatchLine" xml:space="preserve">
+    <value>期待パスワードが上記の実際のパスワードと一致しません。</value>
+  </data>
+  <data name="BatchSummaryStage" xml:space="preserve">
+    <value>ステージ</value>
+  </data>
+  <data name="ExtractResultLine" xml:space="preserve">
+    <value>解凍先 {0}: {1} ファイル、{2} バイト</value>
+  </data>
+  <data name="ExtractSummaryCell" xml:space="preserve">
+    <value>{0} ファイル / {1} B</value>
+  </data>
+  <data name="ExtractTargetNotEmpty" xml:space="preserve">
+    <value>対象フォルダーが空でないため、解凍をスキップしました。-Overwrite で上書きするか、-X で別のフォルダーを指定してください。</value>
+  </data>
+  <data name="RulesRequireDictionary" xml:space="preserve">
+    <value>-Rules は辞書の単語を変換するオプションです。-D で辞書も指定してください。</value>
+  </data>
 </root>

@@ -177,7 +177,9 @@ namespace ArchivePasswordTestTool
 
             table.AddColumn($"[grey]{Escape(Resources.BatchSummaryArchive)}[/]");
             table.AddColumn($"[grey]{Escape(Resources.BatchSummaryResult)}[/]");
+            table.AddColumn($"[grey]{Escape(Resources.BatchSummaryStage)}[/]");
             table.AddColumn($"[grey]{Escape(Resources.BatchSummaryElapsed)}[/]");
+            table.AddColumn($"[grey]{Escape(Resources.BatchSummaryExtract)}[/]");
 
             foreach (var outcome in outcomes)
             {
@@ -189,6 +191,12 @@ namespace ArchivePasswordTestTool
                             ? string.Format(Resources.PasswordFoundSuccess, outcome.Password)
                             : Resources.PasswordNotFound;
 
+                string extract = outcome.Extract is null
+                    ? "-"
+                    : outcome.Extract.Error is not null
+                        ? outcome.Extract.Error
+                        : string.Format(Resources.ExtractSummaryCell, outcome.Extract.FileCount, outcome.Extract.TotalBytes);
+
                 table.AddRow(
                     $"[white]{Escape(outcome.ArchivePath)}[/]",
                     outcome.Error is not null
@@ -196,7 +204,9 @@ namespace ArchivePasswordTestTool
                         : outcome.Password is { Length: > 0 } && outcome.Encrypted
                             ? $"[green]{Escape(result)}[/]"
                             : $"[grey]{Escape(result)}[/]",
-                    $"[white]{Escape(outcome.Elapsed.ToString())}[/]");
+                    $"[white]{Escape(outcome.Stage.Length > 0 ? outcome.Stage : "-")}[/]",
+                    $"[white]{Escape(outcome.Elapsed.ToString())}[/]",
+                    $"[white]{Escape(extract)}[/]");
             }
 
             AnsiConsole.WriteLine();

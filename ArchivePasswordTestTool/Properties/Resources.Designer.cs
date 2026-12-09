@@ -1135,5 +1135,140 @@ namespace ArchivePasswordTestTool.Properties
                 return EmbeddedResourceManager.GetString("WorkerStartupTimeout", resourceCulture);
             }
         }
+
+        /// <summary>查找类似 Extract 的本地化字符串（批量汇总表解压列）。</summary>
+        public static string BatchSummaryExtract
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("BatchSummaryExtract", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Extraction failed: {0} 的本地化字符串。</summary>
+        public static string ExtractFailedLine
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractFailedLine", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Not enough disk space for extraction; skipped. 的本地化字符串。</summary>
+        public static string ExtractInsufficientSpace
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractInsufficientSpace", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Extracted {0} file(s) to {1} 的本地化字符串。</summary>
+        public static string ExtractNoteSuccess
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractNoteSuccess", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 No candidate source given. 的本地化字符串（-NoFallback 且无候选源）。</summary>
+        public static string NoCandidateSource
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("NoCandidateSource", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Stage: {0} 的本地化字符串（阶梯阶段开始提示）。</summary>
+        public static string StageStarting
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("StageStarting", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Stage {0} failed. 的本地化字符串（阶段执行错误）。</summary>
+        public static string StageFailed
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("StageFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Stage: {0} ({1}) 的本地化字符串（结果文件命中阶段行）。</summary>
+        public static string StageResultLine
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("StageResultLine", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似   {0}: {1}, {2} tested, {3} 的本地化字符串（结果文件逐阶段明细）。</summary>
+        public static string StageDetailLine
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("StageDetailLine", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Expected password does not match 的本地化字符串（-Expect 校验结论）。</summary>
+        public static string ExpectMismatchLine
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExpectMismatchLine", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Stage 的本地化字符串（批量汇总表阶段列）。</summary>
+        public static string BatchSummaryStage
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("BatchSummaryStage", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Extracted to {0}: {1} file(s), {2} byte(s) 的本地化字符串（结果文件解压行）。</summary>
+        public static string ExtractResultLine
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractResultLine", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 {0} file(s), {1} B 的本地化字符串（汇总表解压单元格）。</summary>
+        public static string ExtractSummaryCell
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractSummaryCell", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Target directory is not empty; extraction skipped. 的本地化字符串。</summary>
+        public static string ExtractTargetNotEmpty
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractTargetNotEmpty", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 -Rules transforms dictionary words and needs a wordlist 的本地化字符串（-Rules 缺 -D）。</summary>
+        public static string RulesRequireDictionary
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("RulesRequireDictionary", resourceCulture);
+            }
+        }
     }
 }

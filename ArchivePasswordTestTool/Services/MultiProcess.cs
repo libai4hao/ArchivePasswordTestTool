@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ArchivePasswordTestTool.Candidates;
 using ArchivePasswordTestTool.Properties;
 
 namespace ArchivePasswordTestTool
@@ -118,16 +119,19 @@ namespace ArchivePasswordTestTool
             string exePath,
             string? dllPath,
             string archivePath,
-            PasswordDictionary dictionary,
+            ICandidateCursor cursor,
             int workerCount,
             Action<int> onTested,
-            Action<string> onFound)
+            Action<string> onFound,
+            CancellationToken externalToken = default)
         {
             var retry = new ConcurrentQueue<string>();
             var errors = new ConcurrentQueue<string>();
-            using var cancellation = new CancellationTokenSource();
+            // 链接外部 token（阶段/全局预算到点）：到点停止派发，在途批次自然排空，协议零改动
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(externalToken);
 
-            int batchSize = ResolveBatchSize(dictionary.Count, workerCount);
+            int countForBatch = cursor.Total is long t ? (int)Math.Min(t, int.MaxValue) : int.MaxValue;
+            int batchSize = ResolveBatchSize(countForBatch, workerCount);
 
             // 用专用线程而不是 Task.Run：WorkerLoop 全程是阻塞读（ReadLine 及其超时等待），
             // 扔进线程池会先排队等扩容，既拖慢 worker 启动，也把池里的其它任务饿死
@@ -138,7 +142,7 @@ namespace ArchivePasswordTestTool
                 {
                     try
                     {
-                        WorkerLoop(exePath, dllPath, archivePath, dictionary, batchSize, retry, errors, cancellation, onTested, onFound);
+                        WorkerLoop(exePath, dllPath, archivePath, cursor, batchSize, retry, errors, cancellation, onTested, onFound);
                     }
                     catch (Exception ex)
                     {
@@ -328,7 +332,7 @@ namespace ArchivePasswordTestTool
             string exePath,
             string? dllPath,
             string archivePath,
-            PasswordDictionary dictionary,
+            ICandidateCursor cursor,
             int batchSize,
             ConcurrentQueue<string> retry,
             ConcurrentQueue<string> errors,
@@ -403,7 +407,7 @@ namespace ArchivePasswordTestTool
                     while (batch.Count < batchSize)
                     {
                         // 重投队列优先（工作进程崩溃时整批未知结果，须补测）
-                        string? password = retry.TryDequeue(out var requeued) ? requeued : dictionary.Pop();
+                        string? password = retry.TryDequeue(out var requeued) ? requeued : cursor.Pop();
                         if (password is null)
                         {
                             break;
@@ -672,6 +676,7 @@ namespace ArchivePasswordTestTool
     [JsonSourceGenerationOptions(WriteIndented = false)]
     [JsonSerializable(typeof(List<string>))]
     [JsonSerializable(typeof(WorkerBatchReply))]
+    [JsonSerializable(typeof(FailureRecord))]
     internal partial class WorkerJsonContext : JsonSerializerContext
     {
     }

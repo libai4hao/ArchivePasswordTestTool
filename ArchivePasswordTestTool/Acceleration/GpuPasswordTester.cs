@@ -1,3 +1,4 @@
+using ArchivePasswordTestTool.Candidates;
 using ArchivePasswordTestTool.Properties;
 
 namespace ArchivePasswordTestTool
@@ -63,10 +64,11 @@ namespace ArchivePasswordTestTool
             HashcatInstallation installation,
             string archivePath,
             ArchiveInfo info,
-            PasswordDictionary dictionary,
+            ICandidateCursor cursor,
             string dllPath,
             ArchiveContext archiveContext,
-            Action<long> onProgress)
+            Action<long> onProgress,
+            int? runtimeSeconds = null)
         {
             bool Confirm(string candidate)
             {
@@ -92,9 +94,10 @@ namespace ArchivePasswordTestTool
                 installation,
                 job.Mode,
                 job.HashLine,
-                dictionary,
+                cursor,
                 Confirm,
-                onProgress);
+                onProgress,
+                runtimeSeconds);
         }
     }
 }
