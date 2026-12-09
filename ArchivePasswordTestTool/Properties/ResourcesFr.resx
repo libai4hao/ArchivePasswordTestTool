@@ -328,6 +328,9 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   <data name="UpgradeAssetUnverified" xml:space="preserve">
     <value>Cette version ne fournit pas d'empreinte SHA-256 ; la mise à jour automatique a été ignorée. Téléchargez-la manuellement depuis la page des versions.</value>
   </data>
+  <data name="UpgradeUnverifiedChannel" xml:space="preserve">
+    <value>La mise à jour {0} a été détectée via un canal non authentifiable ; la mise à jour automatique a été ignorée. Téléchargez-la manuellement depuis la page des versions.</value>
+  </data>
   <data name="UpgradeReadyRejected" xml:space="preserve">
     <value>La mise à jour téléchargée a échoué à la vérification juste avant son application ; elle a été supprimée. Elle sera retéléchargée lors de la prochaine vérification.</value>
   </data>
@@ -399,6 +402,12 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   </data>
   <data name="GpuHashcatTooOld" xml:space="preserve">
     <value>hashcat {0} est trop ancien (6.x requis) ; utilisation du processeur.</value>
+  </data>
+  <data name="WorkerBatchAbandoned" xml:space="preserve">
+    <value>{0} mot(s) de passe ont été remis en file après l'échec d'un processus de travail mais n'ont jamais été retestés ; abandon au lieu de signaler un mot de passe introuvable.</value>
+  </data>
+  <data name="WorkerExitedNoReply" xml:space="preserve">
+    <value>Un processus de travail s'est arrêté sans rapporter de résultat ; ce lot n'a peut-être pas été testé. Abandon au lieu de signaler un mot de passe introuvable.</value>
   </data>
   <data name="WorkerStartupTimeout" xml:space="preserve">
     <value>Le processus de travail n'a pas démarré dans les {0} secondes ; abandon.</value>

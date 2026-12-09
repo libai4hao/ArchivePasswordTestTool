@@ -328,6 +328,9 @@
   <data name="UpgradeAssetUnverified" xml:space="preserve">
     <value>このリリースには SHA-256 ダイジェストが含まれていないため、自動更新をスキップしました。リリースページから手動でダウンロードしてください。</value>
   </data>
+  <data name="UpgradeUnverifiedChannel" xml:space="preserve">
+    <value>更新 {0} は認証できない経路で検出されたため、自動更新をスキップしました。リリースページから手動でダウンロードしてください。</value>
+  </data>
   <data name="UpgradeReadyRejected" xml:space="preserve">
     <value>ダウンロード済みの更新プログラムは適用直前の検証に失敗したため破棄しました。次回の確認時に再ダウンロードします。</value>
   </data>
@@ -399,6 +402,12 @@
   </data>
   <data name="GpuHashcatTooOld" xml:space="preserve">
     <value>hashcat {0} は古すぎます（6.x が必要）。CPU を使用します。</value>
+  </data>
+  <data name="WorkerBatchAbandoned" xml:space="preserve">
+    <value>作業プロセスの異常後、{0} 件のパスワードが再投入されましたが再検証されませんでした。「パスワードが見つからない」と誤って報告しないよう中止しました。</value>
+  </data>
+  <data name="WorkerExitedNoReply" xml:space="preserve">
+    <value>作業プロセスが結果を返さずに終了したため、このバッチは未検証の可能性があります。「パスワードが見つからない」と誤って報告しないよう中止しました。</value>
   </data>
   <data name="WorkerStartupTimeout" xml:space="preserve">
     <value>作業プロセスが {0} 秒以内に準備完了しませんでした。中止しました。</value>

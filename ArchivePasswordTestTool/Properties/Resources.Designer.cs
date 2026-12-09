@@ -828,6 +828,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Update {0} was discovered over a channel that cannot be authenticated 的本地化字符串。
+        /// </summary>
+        public static string UpgradeUnverifiedChannel
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("UpgradeUnverifiedChannel", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The downloaded update failed verification right before applying 的本地化字符串。
         /// </summary>
         public static string UpgradeReadyRejected
@@ -1086,6 +1097,24 @@ namespace ArchivePasswordTestTool.Properties
             get
             {
                 return EmbeddedResourceManager.GetString("InfoAcceleration", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 {0} password(s) were re-queued after a working process failed but never re-tested 的本地化字符串。</summary>
+        public static string WorkerBatchAbandoned
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("WorkerBatchAbandoned", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 A working process exited without reporting a result 的本地化字符串。</summary>
+        public static string WorkerExitedNoReply
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("WorkerExitedNoReply", resourceCulture);
             }
         }
 

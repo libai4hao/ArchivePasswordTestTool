@@ -488,6 +488,67 @@ public class UpgradeTests
         Assert.Contains("restrictToGitHub: useEmptySni", upgrade, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// 自更新的准入判定：元数据必须来自认证通道（标准 TLS），且资产带 sha256 摘要。
+    /// <para>
+    /// 空 SNI 通道不带域名、主机名不参与证书校验，而 digest 恰好也来自那次响应——
+    /// 攻击者可以连摘要一起伪造，摘要就只剩「完整性校验」作用，不再是身份认证。
+    /// 因此未认证的检查结果只能提示，不能自动替换自身。
+    /// </para>
+    /// </summary>
+    [Theory]
+    [InlineData(true, true, true)]       // 认证通道 + 有摘要 → 允许自动更新
+    [InlineData(false, true, false)]     // 空 SNI 拿到的摘要不可信 → 只提示
+    [InlineData(true, false, false)]     // 认证通道但缺摘要 → 只提示
+    [InlineData(false, false, false)]
+    public void CanAutoUpdateRequiresAuthenticatedMetadataAndDigest(
+        bool metadataAuthenticated,
+        bool hasDigest,
+        bool expected)
+    {
+        var asset = new UpgradeAsset
+        {
+            Size = 1024,
+            Digest = hasDigest ? "sha256:" + new string('a', 64) : null,
+        };
+
+        Assert.Equal(expected, Upgrade.CanAutoUpdate(metadataAuthenticated, asset));
+        Assert.False(Upgrade.CanAutoUpdate(metadataAuthenticated, null));
+    }
+
+    /// <summary>
+    /// 接线守护：自动下载必须被「元数据是否认证」的判定挡在后面，
+    /// 否则空 SNI 通道的检查结果仍会走到自动替换。
+    /// </summary>
+    [Fact]
+    public void AutoUpdateIsGatedByAuthenticatedMetadata()
+    {
+        string source = File.ReadAllText(UpgradeSourcePath());
+
+        int gate = source.IndexOf("CanAutoUpdate(check.Authenticated", StringComparison.Ordinal);
+        int download = source.IndexOf("DownloadPendingUpdate(info)", StringComparison.Ordinal);
+
+        Assert.True(gate >= 0, "未找到基于认证标志的 CanAutoUpdate 判定");
+        Assert.True(download > gate, "自动下载必须排在认证判定之后");
+    }
+
+    /// <summary>
+    /// 检查请求的顺序：标准 TLS 先行（它才有主机名认证），空 SNI 只做降级发现，
+    /// 且降级结果必须标记为未认证。
+    /// </summary>
+    [Fact]
+    public void MetadataIsAuthenticatedOnlyOverStandardTls()
+    {
+        string source = File.ReadAllText(UpgradeSourcePath());
+
+        int standard = source.IndexOf("FetchLatestRelease(useEmptySni: false)", StringComparison.Ordinal);
+        int emptySni = source.IndexOf("FetchLatestRelease(useEmptySni: true)", StringComparison.Ordinal);
+
+        Assert.True(standard >= 0, "未找到标准 TLS 的检查请求");
+        Assert.True(emptySni > standard, "标准 TLS 必须排在空 SNI 之前");
+        Assert.Contains("Authenticated: false", source[emptySni..], StringComparison.Ordinal);
+    }
+
     private static string UpgradeSourcePath() =>
         Path.Combine(TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "Upgrade.cs");
 

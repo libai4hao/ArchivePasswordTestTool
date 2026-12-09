@@ -328,6 +328,9 @@ You can also download it manually from the releases page.</value>
   <data name="UpgradeAssetUnverified" xml:space="preserve">
     <value>This release does not provide a SHA-256 digest, so the automatic update was skipped. Please download it manually from the releases page.</value>
   </data>
+  <data name="UpgradeUnverifiedChannel" xml:space="preserve">
+    <value>Update {0} was discovered over a channel that cannot be authenticated, so the automatic update was skipped. Please download it manually from the releases page.</value>
+  </data>
   <data name="UpgradeReadyRejected" xml:space="preserve">
     <value>The downloaded update failed verification right before applying, so it was discarded. It will be downloaded again on the next check.</value>
   </data>
@@ -399,6 +402,12 @@ You can also download it manually from the releases page.</value>
   </data>
   <data name="GpuHashcatTooOld" xml:space="preserve">
     <value>hashcat {0} is too old (6.x required); using CPU.</value>
+  </data>
+  <data name="WorkerBatchAbandoned" xml:space="preserve">
+    <value>{0} password(s) were re-queued after a working process failed but never re-tested; aborted instead of reporting a missing password.</value>
+  </data>
+  <data name="WorkerExitedNoReply" xml:space="preserve">
+    <value>A working process exited without reporting a result, so its batch may not have been tested; aborted instead of reporting a missing password.</value>
   </data>
   <data name="WorkerStartupTimeout" xml:space="preserve">
     <value>The working process did not become ready within {0} seconds; aborted.</value>

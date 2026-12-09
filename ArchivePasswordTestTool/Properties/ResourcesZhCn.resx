@@ -328,6 +328,9 @@
   <data name="UpgradeAssetUnverified" xml:space="preserve">
     <value>该版本未提供 SHA-256 摘要，已跳过自动更新。请前往发布页手动下载。</value>
   </data>
+  <data name="UpgradeUnverifiedChannel" xml:space="preserve">
+    <value>更新 {0} 的检查结果来自无法认证的通道，已跳过自动更新。请前往发布页手动下载。</value>
+  </data>
   <data name="UpgradeReadyRejected" xml:space="preserve">
     <value>已下载的更新包在应用前校验失败，已丢弃。下次检查时会重新下载。</value>
   </data>
@@ -399,6 +402,12 @@
   </data>
   <data name="GpuHashcatTooOld" xml:space="preserve">
     <value>hashcat {0} 版本过旧（需要 6.x），使用 CPU。</value>
+  </data>
+  <data name="WorkerBatchAbandoned" xml:space="preserve">
+    <value>工作进程异常后有 {0} 个密码被重投但再未被测试；已中止，避免把「漏测」当成「未找到密码」。</value>
+  </data>
+  <data name="WorkerExitedNoReply" xml:space="preserve">
+    <value>工作进程未回报结果就退出，该批密码可能未被测试；已中止，避免把「漏测」当成「未找到密码」。</value>
   </data>
   <data name="WorkerStartupTimeout" xml:space="preserve">
     <value>工作进程在 {0} 秒内未就绪，已终止。</value>

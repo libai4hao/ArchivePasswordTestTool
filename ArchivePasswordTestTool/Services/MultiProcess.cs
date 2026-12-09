@@ -95,6 +95,20 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
+        /// 工作进程「没有回复就退出」是否属于异常。取消中（已找到密码或已报错）退出是正常收尾，
+        /// 其余情况说明该批密码的结果未知，必须报错而不是继续往下走。
+        /// </summary>
+        internal static bool IsUnexpectedWorkerExit(bool cancellationRequested) => !cancellationRequested;
+
+        /// <summary>
+        /// 收尾时是否仍有「重投却没人再消费」的密码。为真必须报错：这些密码一次都没被测过，
+        /// 继续往下走会把「漏测」静默说成「未找到密码」（退出码还是 0）。
+        /// 取消中（已找到密码）不算——那时剩余密码已经无关紧要。
+        /// </summary>
+        internal static bool HasUnconsumedRetries(bool cancellationRequested, int remainingRetries) =>
+            !cancellationRequested && remainingRetries > 0;
+
+        /// <summary>
         /// 运行多进程测试：启动 workerCount 个工作进程并等待全部结束。
         /// 密码由主进程从 dictionary 逐批取出去重分发；结果经回调回传
         /// （onTested 按批 ACK 累计进度；onFound 收到正确密码即取消其余进程）。
@@ -152,6 +166,14 @@ namespace ArchivePasswordTestTool
             if (errors.TryDequeue(out var first))
             {
                 throw new InvalidOperationException(first);
+            }
+
+            // 崩溃的 worker 会把整批重投，但重投只对「还有活着的 worker」有意义：
+            // 其余进程若已收工，这批密码就没人再测。此时必须报错——把它当成
+            // 「未找到密码」是静默的错误结论，用户会据此放弃正确的字典。
+            if (HasUnconsumedRetries(cancellation.IsCancellationRequested, retry.Count))
+            {
+                throw new InvalidOperationException(string.Format(Resources.WorkerBatchAbandoned, retry.Count));
             }
         }
 
@@ -417,12 +439,13 @@ namespace ArchivePasswordTestTool
                             retry.Enqueue(password);
                         }
 
-                        // 退出但无回复 = 崩溃。把 stderr 尾部当作错误上报，
-                        // 否则用户只能看到"工作进程已退出"而无从定位
-                        string diagnostics = stderrTail.Describe();
-                        if (diagnostics.Length > 0)
+                        // 退出但无回复 = 崩溃。stderr 有内容就带上，否则给一句明确原因——
+                        // 旧实现只在 stderr 非空时才报错，stderr 为空（栈溢出、0xC0000005 来不及
+                        // 写日志）就会静默 break，最后把「漏测」当成「未找到密码」。
+                        if (IsUnexpectedWorkerExit(token.IsCancellationRequested))
                         {
-                            errors.Enqueue(diagnostics);
+                            string diagnostics = stderrTail.Describe();
+                            errors.Enqueue(diagnostics.Length > 0 ? diagnostics : Resources.WorkerExitedNoReply);
                             cancellation.Cancel();
                         }
 

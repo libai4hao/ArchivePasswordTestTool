@@ -328,6 +328,9 @@
   <data name="UpgradeAssetUnverified" xml:space="preserve">
     <value>В этом выпуске нет дайджеста SHA-256, поэтому автообновление пропущено. Скачайте файл вручную со страницы релизов.</value>
   </data>
+  <data name="UpgradeUnverifiedChannel" xml:space="preserve">
+    <value>Обновление {0} обнаружено через канал, который нельзя аутентифицировать, поэтому автообновление пропущено. Скачайте файл вручную со страницы релизов.</value>
+  </data>
   <data name="UpgradeReadyRejected" xml:space="preserve">
     <value>Загруженное обновление не прошло проверку непосредственно перед применением и было удалено. При следующей проверке оно будет загружено заново.</value>
   </data>
@@ -399,6 +402,12 @@
   </data>
   <data name="GpuHashcatTooOld" xml:space="preserve">
     <value>hashcat {0} слишком старый (требуется 6.x); используется ЦП.</value>
+  </data>
+  <data name="WorkerBatchAbandoned" xml:space="preserve">
+    <value>После сбоя рабочего процесса {0} паролей были возвращены в очередь, но так и не проверены; работа прервана, чтобы не сообщать «пароль не найден».</value>
+  </data>
+  <data name="WorkerExitedNoReply" xml:space="preserve">
+    <value>Рабочий процесс завершился, не сообщив результат, поэтому пакет мог остаться непроверенным; работа прервана, чтобы не сообщать «пароль не найден».</value>
   </data>
   <data name="WorkerStartupTimeout" xml:space="preserve">
     <value>Рабочий процесс не готов за {0} с; прервано.</value>

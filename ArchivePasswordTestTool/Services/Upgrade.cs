@@ -77,6 +77,16 @@ namespace ArchivePasswordTestTool
     }
 
     /// <summary>
+    /// 一次更新检查的结果。
+    /// <para>
+    /// <c>Authenticated</c> 为 false 表示元数据来自空 SNI 通道：握手不带域名，
+    /// 主机名不参与证书校验，tag 与 digest 都可能被中间人伪造。这种结果只能用来
+    /// 「提示有新版本」，绝不能作为自动替换自身的依据（见 <see cref="Upgrade.CanAutoUpdate"/>）。
+    /// </para>
+    /// </summary>
+    internal sealed record UpgradeCheckResult(UpgradeReleasesInfo? Info, bool Authenticated);
+
+    /// <summary>
     /// 待应用更新的落盘位置与命名约定。
     /// <para>
     /// 与主程序同目录（而非临时目录）：Windows 只允许「同卷」重命名，
@@ -343,7 +353,7 @@ namespace ArchivePasswordTestTool
         private static readonly TimeSpan DownloadConnectTimeout = TimeSpan.FromSeconds(30);
 
         /// <summary>后台进行中的检查（null 表示本次启动无需检查）</summary>
-        private static Task<UpgradeReleasesInfo?>? pendingCheck;
+        private static Task<UpgradeCheckResult?>? pendingCheck;
 
         /// <summary>
         /// 配置文件放在用户本地应用数据目录：原先用相对路径写在当前工作目录，
@@ -466,13 +476,14 @@ namespace ArchivePasswordTestTool
 
             try
             {
-                var info = task.Result;
-                if (info is null)
+                var check = task.Result;
+                if (check?.Info is null)
                 {
                     // 请求失败（网络故障、或 GitHub API 限流 403）
                     return;
                 }
 
+                var info = check.Info;
                 var config = LoadConfig();
                 if (!ShouldPrompt(info.TagName, Program.Version, Program.VersionType, config.LastNotifiedVersion))
                 {
@@ -487,9 +498,14 @@ namespace ArchivePasswordTestTool
 
                 Ui.WriteWarning(string.Format(Resources.UpgradeAvailable, info.TagName));
 
+                // 只有「元数据经认证 + 资产带摘要」才允许自动下载替换；否则只引导到发布页。
                 // 「已提示」标记只在本次确实把事办完时落下：下载失败（目录只读、断网、
                 // 校验不过）要留待 1 小时后重试，否则该版本会被永久跳过。
-                if (DownloadPendingUpdate(info))
+                bool handled = CanAutoUpdate(check.Authenticated, info.MainAsset)
+                    ? DownloadPendingUpdate(info)
+                    : GuideToReleasesPage(check.Authenticated, info);
+
+                if (handled)
                 {
                     config.LastNotifiedVersion = info.TagName;
                     SaveConfig(config);
@@ -504,9 +520,10 @@ namespace ArchivePasswordTestTool
         /// <summary>
         /// 资产是否带可验证的 sha256 摘要（GitHub Release API 的 <c>digest</c> 字段）。
         /// <para>
-        /// 这是自更新的信任边界：没有摘要时只剩「文件大小一致」一道检查，
-        /// 任何能改写 HTTPS 响应的中间人都能投递同尺寸的 exe，并在下一次启动被替换执行；
-        /// 而空 SNI 通道连主机名都不校验，更只能靠摘要兜底。故无摘要即视为不可自动更新。
+        /// 摘要只解决「下载内容是否被改写」，它自己也是从网络上拿到的——因此只有在元数据
+        /// 经**认证通道**（标准 TLS）获取时才有意义。<see cref="CanAutoUpdate"/> 把这两个条件
+        /// 绑在一起：空 SNI 通道（主机名不校验）拿到的摘要可以连同 exe 一起被伪造，
+        /// 单看摘要等于没有校验。
         /// </para>
         /// </summary>
         internal static bool HasSha256Digest(UpgradeAsset asset) =>
@@ -515,41 +532,61 @@ namespace ArchivePasswordTestTool
             && digest.Length > Sha256DigestPrefix.Length;
 
         /// <summary>
+        /// 是否允许根据本次检查结果自动下载并替换自身。两个条件缺一不可：
+        /// <list type="number">
+        /// <item>元数据来自认证通道（标准 TLS：证书链与主机名都校验过）——否则 tag 与 digest
+        /// 都可以被中间人伪造，摘要兜不住；</item>
+        /// <item>资产带 sha256 摘要——否则同尺寸的任意 exe 都能通过大小检查。</item>
+        /// </list>
+        /// 不满足时只能提示「有新版本」并引导到发布页，不把自动执行权交出去。
+        /// </summary>
+        internal static bool CanAutoUpdate(bool metadataAuthenticated, UpgradeAsset? asset) =>
+            metadataAuthenticated && asset is not null && HasSha256Digest(asset);
+
+        /// <summary>
+        /// 不能自动更新时的引导：说明原因（未认证通道 / 无摘要）并按需打开发布页。
+        /// 返回 true 表示该版本已处置完，调用方可以记下「已提示」。
+        /// </summary>
+        private static bool GuideToReleasesPage(bool metadataAuthenticated, UpgradeReleasesInfo info)
+        {
+            if (!metadataAuthenticated)
+            {
+                Ui.WriteWarning(string.Format(Resources.UpgradeUnverifiedChannel, info.TagName));
+            }
+            else if (info.MainAsset is not null)
+            {
+                // 信任边界：有 exe 但没有摘要就不自动替换自己。GitHub 会为 Release 资产
+                // 提供 digest，缺失只出现在手工/早期 Release —— 宁可让用户多点一次
+                Ui.WriteWarning(Resources.UpgradeAssetUnverified);
+            }
+
+            if (InteractivePrompts.ConfirmSingleKey(Resources.UpgradeOpenReleasesPrompt, defaultYes: true))
+            {
+                OpenReleasesPage(info.HtmlUrl ?? ReleasesPageUrl);
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// 下载新版本到主程序旁，等待下次启动时替换。
         /// 单文件发布下 exe 运行期间无法自我覆盖，故必须分两次启动完成更新。
         /// 全程尽力而为：目录不可写、校验失败等只提示不阻断退出。
+        /// <para>
+        /// 调用方必须先用 <see cref="CanAutoUpdate"/> 把住闸门（元数据已认证 + 资产带摘要）；
+        /// 这里再挡一次是防御性回归保护，不是可放宽的降级路径。
+        /// </para>
         /// </summary>
         /// <returns>
-        /// 是否已「处置完」该版本（下载成功，或无 exe 资产/无摘要已引导到发布页）。
-        /// 返回 <see langword="false"/> 时调用方不记已提示标记，下个周期会重试。
+        /// 是否已「处置完」该版本（下载成功）。返回 <see langword="false"/> 时调用方
+        /// 不记已提示标记，下个周期会重试。
         /// </returns>
         private static bool DownloadPendingUpdate(UpgradeReleasesInfo info)
         {
             UpgradeAsset? asset = info.MainAsset;
-            if (asset is null)
+            if (asset is null || !HasSha256Digest(asset))
             {
-                // 该 Release 没有可下载 exe（例如手工创建的 Release）：退回发布页引导
-                if (InteractivePrompts.ConfirmSingleKey(Resources.UpgradeOpenReleasesPrompt, defaultYes: true))
-                {
-                    OpenReleasesPage(info.HtmlUrl ?? ReleasesPageUrl);
-                }
-
-                // 用户已被告知且已引导到发布页，不再重复烦他
-                return true;
-            }
-
-            if (!HasSha256Digest(asset))
-            {
-                // 信任边界：没有摘要就不自动替换自己。GitHub 会为 Release 资产提供 digest，
-                // 缺失只出现在手工/早期 Release —— 宁可让用户多点一次，也不把自动执行权交给中间人
-                Ui.WriteWarning(Resources.UpgradeAssetUnverified);
-
-                if (InteractivePrompts.ConfirmSingleKey(Resources.UpgradeOpenReleasesPrompt, defaultYes: true))
-                {
-                    OpenReleasesPage(info.HtmlUrl ?? ReleasesPageUrl);
-                }
-
-                return true;
+                return false;
             }
 
             try
@@ -636,23 +673,29 @@ namespace ArchivePasswordTestTool
             string.Equals(Program.VersionType, Program.DevelopmentVersionType, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
-        /// 获取最新 Release：优先空 SNI（规避按域名嗅探阻断的中间设备），
-        /// 失败则回退普通 TLS 连接（个别网络可能对无 SNI 更严格）
+        /// 获取最新 Release：**先用标准 TLS**（证书链与主机名一起校验），失败再退回空 SNI
+        /// （规避按域名嗅探阻断的中间设备），但把这种结果标记为「未认证」——
+        /// 它只能用来提示有新版本，不能作为自动替换自己的依据。
         /// </summary>
-        private static UpgradeReleasesInfo? FetchLatestRelease()
+        private static UpgradeCheckResult? FetchLatestRelease()
         {
             try
             {
-                return FetchLatestRelease(useEmptySni: true);
+                if (FetchLatestRelease(useEmptySni: false) is { } authenticated)
+                {
+                    return new UpgradeCheckResult(authenticated, Authenticated: true);
+                }
             }
             catch
             {
-                // 空 SNI 失败（DNS/连接/证书链问题）→ 回退标准握手
+                // 标准 TLS 失败（DNS/连接/证书链问题）→ 退回空 SNI，降级为「仅提示」
             }
 
             try
             {
-                return FetchLatestRelease(useEmptySni: false);
+                return FetchLatestRelease(useEmptySni: true) is { } discovered
+                    ? new UpgradeCheckResult(discovered, Authenticated: false)
+                    : null;
             }
             catch
             {
@@ -756,11 +799,12 @@ namespace ArchivePasswordTestTool
         /// 而 <c>api.github.com</c> 可用（实测：能查到新版本、却卡在下载握手）。
         /// </para>
         /// <para>
-        /// 两种 TLS 模式：空 SNI 优先（防按域名嗅探），失败回退标准握手——
-        /// 与 <see cref="FetchLatestRelease"/> 对称，不对称就会出现「发现得了却下不下来」。
-        /// 空 SNI 下主机名不匹配无从察觉，唯一的安全锚点是 <see cref="VerifyDownload"/> 的
-        /// sha256 digest，因此**只在资产带摘要时才启用空 SNI**（无摘要时只走标准 TLS）。
-        /// 同理，空 SNI 下也不让传输层自动跟随 302：改由 <see cref="SendWithRedirects"/>
+        /// 两种 TLS 模式：空 SNI 优先（防按域名嗅探），失败回退标准握手——不对称就会出现
+        /// 「发现得了却下不下来」。空 SNI 下主机名不匹配无从察觉，但**元数据已由
+        /// <see cref="CanAutoUpdate"/> 保证来自认证通道**、摘要可信，所以即使这条通道被劫持，
+        /// 换掉的 exe 也过不了 <see cref="VerifyDownload"/> 的 sha256 比对：这里守住的是
+        /// 「内容没被改」，身份认证在上一步就完成了。
+        /// 空 SNI 下也不让传输层自动跟随 302：改由 <see cref="SendWithRedirects"/>
         /// 手动逐跳跟随，只允许跳到 GitHub 自己的域名。
         /// </para>
         /// </summary>
@@ -768,8 +812,8 @@ namespace ArchivePasswordTestTool
         {
             Exception? lastError = null;
 
-            // 空 SNI 不校验证书域名，唯一的安全锚点就是 digest：
-            // 没有摘要时只走标准 TLS，别把「绕过嗅探」的便利变成放宽校验的通道
+            // 空 SNI 通道不认主机名，因此只在摘要可信（→ 能比对内容）时才启用；
+            // 无摘要时只走标准 TLS，别把「绕过嗅探」的便利变成放宽校验的通道
             bool[] tlsModes = HasSha256Digest(asset) ? [true, false] : [false];
 
             foreach ((string? Url, bool AcceptOctetStream) candidate in DownloadCandidates(asset))

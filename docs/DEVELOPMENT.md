@@ -200,11 +200,14 @@ RAR5/Zip 的 KDF 不在全局锁内，仍走进程内线程模式，可正常线
 - 传输：`Process.Start` 重定向的 stdin/stdout 匿名管道
 - 序列化：行式 JSON，源生成（`WorkerJsonContext`，IL 裁剪后可用）
 - 协议：严格停等（写一批 → 阻塞等回复 → 再写下一批），控制帧 `READY` / `STOP` / `QUIT`
-- 容错：工作进程中途退出时整批重投（宁可重测，不可漏测）
+- 容错：工作进程中途退出时整批重投（宁可重测，不可漏测）；**无回复退出本身就是错误**，
+  stderr 为空也要用一句明确原因报错，并**在收尾时检查重投队列已清空**——否则其余进程
+  若已收工，那批密码一次都没测过，最终却输出「未找到密码」（退出码 0），
+  用户会据此放弃本来正确的字典。取消中（已找到密码）退出不算异常。
 - **stderr 必须持续消费**：重定向后若无人读取，工作进程写满管道缓冲（未处理异常、OOM、
   failfast 都会写）就会阻塞在 Write，而主进程在 `stdout.ReadLine` 等回复——双方互等即死锁。
-  `WorkerStderrTail` 异步读取并保留尾部 20 行：工作进程无回复退出时，这就是唯一的崩溃线索
-  （否则用户只能看到"工作进程已退出"）。
+  `WorkerStderrTail` 异步读取并保留尾部 20 行：工作进程无回复退出时，这就是崩溃线索
+  （为空则退回 `WorkerExitedNoReply` 文案，不再静默）。
 
 **传输层不需要更复杂的方案**（实测依据）：5000 密码 / 20 进程达 1318 个/秒，单进程 121 个/秒
 → 10.9× 线性扩展；单批 64 个密码约 1.2s 计算，一次管道往返 <1ms，开销占比 <0.1%。
@@ -291,10 +294,18 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
   失败时，磁盘上已是新版本（下次启动生效），当前进程继续用旧映像跑完 —— 不会出现「两个文件都不完整」的状态
 - 无 exe 资产或下载失败时退回发布页引导，不阻塞退出
 
-**信任边界：没有 `sha256:` digest 的资产不自动替换**。GitHub 会为 Release 资产提供 digest
-（现网发布都带），缺失只出现在手工/早期 Release。此时「体积一致」是唯一能做的检查，
-而任何能改写响应的中间人都能投递同尺寸的 exe —— 自动替换等于把自动执行权交出去。
-因此这类版本只提示并引导到发布页手动下载，不写入 `.new`。
+**信任边界：只有「元数据经认证通道获取 + 资产带 `sha256:` digest」才自动替换**。
+GitHub 会为 Release 资产提供 digest（现网发布都带），缺失只出现在手工/早期 Release；
+而更关键的是**摘要本身也从网络来**——若检查请求走了空 SNI 通道（主机名不校验），
+中间人可以连 tag 和 digest 一起伪造，此时摘要只是完整性校验、不是身份认证。
+因此：
+
+- 检查请求**先用标准 TLS**（证书链 + 主机名都校验），结果标记为「已认证」；
+- 标准 TLS 失败才退回空 SNI，结果只用于「提示有新版本」，**一律不自动替换**，
+  只引导到发布页手动下载；
+- 两者都不满足时（无摘要、无 exe 资产）同样只提示并引导。
+
+`Upgrade.CanAutoUpdate(authenticated, asset)` 是唯一的准入判定，回归测试锁定它排在下下载之前。
 
 `Console.IsInputRedirected` 为 true（管道/无人值守）时既不提示也不下载：12MB 无人消费纯属浪费。
 
@@ -307,9 +318,9 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 | 1 | `assets[].url`（**API 形式**） | `api.github.com/.../releases/assets/{id}` + `Accept: application/octet-stream`，302 到下载 CDN |
 | 2 | `assets[].browser_download_url` | `github.com/.../releases/download/...` |
 
-每个地址都先试**空 SNI**、失败再试**标准 TLS**（与 `FetchLatestRelease` 对称）。
-空 SNI 不校验证书域名，唯一的安全锚点是 digest：**只有资产带 `sha256:` digest 时才启用空 SNI**，
-否则只走标准 TLS（此时也不会进入自动替换流程，见上节）。
+每个地址都先试**空 SNI**、失败再试**标准 TLS**。空 SNI 不校验证书域名，但它要守的只是
+「内容没被改」：摘要已由 `CanAutoUpdate` 保证来自认证通道，被换掉的 exe 过不了 sha256 比对。
+**只有资产带 `sha256:` digest 时才启用空 SNI**，否则只走标准 TLS（此时也不会进入自动替换流程，见上节）。
 
 **为什么 API 形式必须排第一**（实测教训）：部分网络环境只阻断 `github.com` 的 TLS 握手，
 `api.github.com` 却通畅。此时更新检查正常（能查到新版本），但 `browser_download_url` 指向
@@ -329,8 +340,8 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 
 | 工厂 | TLS 行为 | 用途 |
 |------|----------|------|
-| `CreateClient` | 空 SNI，仅豁免证书域名不匹配（链与有效期仍校验） | 更新检查与下载的首选——部分网络环境按 SNI 域名嗅探并阻断 `github.com` |
-| `CreateStandardClient` | 标准 SNI + 完整校验 | 在线服务、更新检查与下载的回退路径 |
+| `CreateClient` | 空 SNI，仅豁免证书域名不匹配（链与有效期仍校验） | 更新**下载**与检查的降级路径——部分网络环境按 SNI 域名嗅探并阻断 `github.com`；结果不足以作为自动替换依据 |
+| `CreateStandardClient` | 标准 SNI + 完整校验 | 在线服务、更新检查的首选（唯一能认证来源的通道）与下载的回退路径 |
 
 两者都接受可选的 `connectTimeout`：大文件下载需要「短建连（30s）+ 长传输（10min）」，
 避免静默丢包的候选地址把退出卡住。
@@ -391,6 +402,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `VersionMetadataTests` | 版本号恰好三段、元数据注入生效、`Version` 确实来自元数据 |
 | `SourceEncodingTests` | 全仓源码文件为 UTF-8 无 BOM |
 | `MultiProcessBatchSizeTests` | 每个工作进程至少分到一批活 |
+| `MultiProcessFailureTests` | worker 无回复退出按异常报错、收尾时重投队列不得残留（漏测不许报"未找到"） |
 | `DictionaryEncodingTests` | 字典编码探测（GBK/UTF-8/BOM/截断尾字符）与真实密码可读性 |
 | `ResultsWriterTests` | 结果文件密码行三态；保存询问按"已探测"而非"已加密"守卫 |
 | `EmbeddedSevenZipTests` | 内嵌 `7z.dll` / 许可证存在性、提取落地尺寸、缓存复用、并发提取不互相踩踏 |
