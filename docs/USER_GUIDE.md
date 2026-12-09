@@ -317,7 +317,7 @@ ArchivePasswordTestTool.exe -D dict.txt -F a.7z -F D:\archives -F b.zip
 | 变量 | 说明 |
 |------|------|
 | `APTT_PARALLELISM` | 并行度上限（线程/工作进程共用）；`1` = 单线程 |
-| `APTT_WORKERS` | 7z 测密的工作进程数（默认 = 逻辑核心数；`1` 退回线程模式） |
+| `APTT_WORKERS` | 7z 测密的工作进程数（默认 = 逻辑核心数；`1` 退回线程模式）；超过 `APTT_PARALLELISM` 时按上限截断 |
 | `APTT_TRACE` | `1` 时输出 COM 回调跟踪日志到 stderr |
 | `APTT_FORCE_EMBEDDED_7Z` | `1` 时跳过系统 7-Zip，强制用内嵌 `7z.dll` |
 | `APTT_GPU` | `0` 禁用 GPU（等同 `-NoGpu`） |

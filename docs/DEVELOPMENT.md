@@ -202,7 +202,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | C1 | GPU 边界 7z ≥ 25,000、ZIP ≥ 500,000（含等号）；`APTT_GPU_MIN` 可覆盖 | `Planner.GpuWouldBeUsed` | `P1`/`P2`/`P3` |
 | C2 | 多进程仅 7z && count ≥ 256 && workers > 1 | `Planner.Plan` | `M2` + 既有 Planner 测试 |
 | C3 | 批大小 `clamp(ceil(count/(workers×4)), 8, 64)` | `MultiProcess.ResolveBatchSize` | `M1` |
-| C4 | 进程数：`APTT_WORKERS` 显式优先，否则 `min(cores, APTT_PARALLELISM)` | `ResolveWorkerCount` | `M2` |
+| C4 | 进程数：`APTT_WORKERS` 显式优先，但同样被 `APTT_PARALLELISM` 截断；未设置时 `min(cores, APTT_PARALLELISM)` | `ResolveWorkerCount` | `M2` `M6` |
 | D1 | worker 无回复退出 = 异常（stderr 为空也要报错） | `IsUnexpectedWorkerExit` | `M3` |
 | D2 | 收尾仍有未消费重投 → 必须报错，不得输出「未找到」 | `HasUnconsumedRetries` | `M4` |
 | D3 | ⚠ 全局是 **at-least-once**：崩溃整批重投、GPU 失败新建游标从头重跑 | `WorkerLoop` / `Runner` | 既有 `MultiProcessFailureTests` |

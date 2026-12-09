@@ -321,6 +321,54 @@ public sealed class InvariantTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// M6：显式 <c>APTT_WORKERS</c> 也必须被 <c>APTT_PARALLELISM</c> 截断。
+    /// 用户把 PARALLELISM 当「总并发上限」在用（怕笔记本降频、怕挤占内存），
+    /// 若显式进程数能绕过它，设成 1 也照样起 8 个进程——上限就成了摆设。
+    /// </summary>
+    [Theory]
+    [InlineData("8", "2", 2)]   // 显式 8，上限 2 → 2
+    [InlineData("3", null, 3)]  // 无上限 → 原样生效
+    [InlineData("1", "8", 1)]   // 上限只收紧不放大
+    [InlineData("6", "6", 6)]
+    public void M6_ExplicitWorkerCountHonoursParallelismCap(string workers, string? cap, int expected)
+    {
+        string? oldWorkers = Environment.GetEnvironmentVariable(MultiProcess.WorkersEnvVar);
+        string? oldCap = Environment.GetEnvironmentVariable(ParallelismLimit.EnvVar);
+        try
+        {
+            Environment.SetEnvironmentVariable(MultiProcess.WorkersEnvVar, workers);
+            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, cap);
+
+            Assert.Equal(expected, MultiProcess.ResolveWorkerCount());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(MultiProcess.WorkersEnvVar, oldWorkers);
+            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, oldCap);
+        }
+    }
+
+    /// <summary>M6 续：非法/零进程数视为未设置，退回「按核心数取默认再截断」</summary>
+    [Fact]
+    public void M6_InvalidWorkerCountFallsBackToCappedDefault()
+    {
+        string? oldWorkers = Environment.GetEnvironmentVariable(MultiProcess.WorkersEnvVar);
+        string? oldCap = Environment.GetEnvironmentVariable(ParallelismLimit.EnvVar);
+        try
+        {
+            Environment.SetEnvironmentVariable(MultiProcess.WorkersEnvVar, "0");
+            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, "2");
+
+            Assert.Equal(Math.Min(Environment.ProcessorCount, 2), MultiProcess.ResolveWorkerCount());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(MultiProcess.WorkersEnvVar, oldWorkers);
+            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, oldCap);
+        }
+    }
+
     [Theory]
     [InlineData(false, true)]  // 未取消时崩溃退出 = 异常
     [InlineData(true, false)]  // 取消中（已找到/已报错）退出 = 正常收尾

@@ -179,7 +179,7 @@ ArchivePasswordTestTool.exe -D common.txt -D company.txt -F a.7z -F D:\archives 
 | 变量 | 说明 |
 |------|------|
 | `APTT_PARALLELISM` | 限制并行度（进程内线程数/工作进程数共用的总并发上限），设为 `1` 表示单线程执行 |
-| `APTT_WORKERS` | 指定 7z 测密的工作进程数（默认 = 逻辑核心数，取值 1 时退回进程内线程模式） |
+| `APTT_WORKERS` | 指定 7z 测密的工作进程数（默认 = 逻辑核心数，取值 1 时退回进程内线程模式）；超过 `APTT_PARALLELISM` 时按上限截断 |
 | `APTT_TRACE` | 设为 `1` 时将 COM 回调跟踪日志输出到 stderr，用于问题诊断 |
 | `APTT_FORCE_EMBEDDED_7Z` | 设为 `1` 时跳过系统已安装的 7-Zip，强制用内置的 `7z.dll`（系统那份版本过旧/损坏时可用） |
 | `APTT_GPU` | 设为 `0` 时禁用 GPU 加速（等同 `-NoGpu`）；其他值/未设置时自动探测 |

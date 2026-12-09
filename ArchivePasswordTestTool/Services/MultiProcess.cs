@@ -39,7 +39,8 @@ namespace ArchivePasswordTestTool
         private const string ReadyMarker = "READY";
         private const string StopMarker = "STOP";
         private const string QuitMarker = "QUIT";
-        private const string WorkersEnvVar = "APTT_WORKERS";
+        /// <summary>工作进程数环境变量；<c>internal</c> 供测试引用，避免测试里硬编码字符串</summary>
+        internal const string WorkersEnvVar = "APTT_WORKERS";
 
         /// <summary>
         /// 工作进程"就绪"握手的最长等待：包含进程启动 + 加载 7z.dll + 打开归档。
@@ -82,7 +83,9 @@ namespace ArchivePasswordTestTool
         {
             if (int.TryParse(Environment.GetEnvironmentVariable(WorkersEnvVar), out var explicitWorkers) && explicitWorkers > 0)
             {
-                return explicitWorkers;
+                // 显式进程数同样受 APTT_PARALLELISM 截断：它对用户承诺的是「总并发上限」，
+                // 若这里直接返回，设了 APTT_PARALLELISM=1 仍可能因残留的 APTT_WORKERS 起 8 个进程
+                return ParallelismLimit.Apply(explicitWorkers);
             }
 
             int workers = ParallelismLimit.Apply(Environment.ProcessorCount);
