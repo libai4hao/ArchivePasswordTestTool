@@ -395,16 +395,11 @@ public sealed class EndToEndTests(TestDataFixture fx, ITestOutputHelper output)
         }
     }
 
-    // ---------- RAR 系（需 WinRAR，缺失时跳过） ----------
+    // ---------- RAR 系（样本由 Rar5ArchiveWriter 托管合成，CI 上也真跑） ----------
 
     [Fact]
     public void Rar5SingleFindsPassword()
     {
-        if (!RequireWinRAR())
-        {
-            return;
-        }
-
         var (ExitCode, Output) = RunTool($"-D \"{fx.Dict("PasswordDictionary.txt")}\" -F \"{fx.Archive("Rar5Single.rar")}\"");
 
         Assert.Equal(0, ExitCode);
@@ -414,11 +409,6 @@ public sealed class EndToEndTests(TestDataFixture fx, ITestOutputHelper output)
     [Fact]
     public void Rar5SplitFindsPassword()
     {
-        if (!RequireWinRAR())
-        {
-            return;
-        }
-
         var (ExitCode, Output) = RunTool($"-D \"{fx.Dict("PasswordDictionary.txt")}\" -F \"{fx.Archive("Rar5Split.part1.rar")}\"");
 
         Assert.Equal(0, ExitCode);
@@ -428,11 +418,6 @@ public sealed class EndToEndTests(TestDataFixture fx, ITestOutputHelper output)
     [Fact]
     public void Rar5HeaderEncryptedSplitFindsPassword()
     {
-        if (!RequireWinRAR())
-        {
-            return;
-        }
-
         var (ExitCode, Output) = RunTool($"-D \"{fx.Dict("PasswordDictionary.txt")}\" -F \"{fx.Archive("Rar5HeaderSplit.part1.rar")}\"");
 
         Assert.Equal(0, ExitCode);
@@ -442,11 +427,6 @@ public sealed class EndToEndTests(TestDataFixture fx, ITestOutputHelper output)
     [Fact]
     public void Rar5SfxFindsPassword()
     {
-        if (!RequireWinRAR())
-        {
-            return;
-        }
-
         var (ExitCode, Output) = RunTool($"-D \"{fx.Dict("PasswordDictionary.txt")}\" -F \"{fx.Archive("RarSfx.exe")}\"");
 
         Assert.Equal(0, ExitCode);
@@ -456,11 +436,6 @@ public sealed class EndToEndTests(TestDataFixture fx, ITestOutputHelper output)
     [Fact]
     public void Rar5SplitWrongPasswordsReportNotFound()
     {
-        if (!RequireWinRAR())
-        {
-            return;
-        }
-
         var (ExitCode, Output) = RunTool($"-D \"{fx.Dict("Dict7.txt")}\" -F \"{fx.Archive("Rar5Split.part1.rar")}\"");
 
         Assert.Equal(0, ExitCode);
@@ -862,18 +837,6 @@ public sealed class EndToEndTests(TestDataFixture fx, ITestOutputHelper output)
         output.WriteLine("stdout: " + outputText);
 
         return (process.ExitCode, outputText);
-    }
-
-    /// <summary>WinRAR 缺失时返回 false 并输出跳过原因</summary>
-    private bool RequireWinRAR()
-    {
-        if (fx.HasWinRAR)
-        {
-            return true;
-        }
-
-        output.WriteLine("跳过：未安装 WinRAR，无法生成/验证 RAR 样本");
-        return false;
     }
 
     // 实现集中在 TestProcessRunner（端到端与专项集成用例共用）；这里保留同名薄封装，

@@ -4,7 +4,8 @@ namespace ArchivePasswordTestTool.Tests.Infrastructure;
 
 /// <summary>
 /// 测试样本夹具：确保 TestData 下存在完整样本集合（幂等，缺失才生成）。
-/// 生产动作依赖本机工具：7-Zip CLI 必需；WinRAR 仅影响 RAR 系用例（无则相应用例跳过）。
+/// 生产动作依赖本机工具：7-Zip CLI 必需；RAR 系样本由 <see cref="Rar5ArchiveWriter"/> 纯托管合成，
+/// 不需要 WinRAR（闭源付费且托管 CI 镜像里没有），RAR 用例在 CI 上也真跑。
 /// 生成参数与本次重构实测时使用的完全一致，密码统一为 Correct123!。
 /// </summary>
 public sealed class TestDataFixture
@@ -14,12 +15,7 @@ public sealed class TestDataFixture
     /// <summary>7-Zip CLI 路径（必需）</summary>
     public string SevenZipExe { get; }
 
-    /// <summary>WinRAR Rar.exe 路径（可选，决定 RAR 系用例是否执行）</summary>
-    public string? WinRarExe { get; }
-
     public string TestDataDir { get; }
-
-    public bool HasWinRAR => WinRarExe is not null;
 
     public string Archive(string name) => Path.Combine(TestDataDir, name);
 
@@ -36,10 +32,6 @@ public sealed class TestDataFixture
             ?? throw new InvalidOperationException(
                 "生成测试样本需要 7z.exe：请安装 7-Zip，或用 APTT_SEVEN_ZIP_EXE 指定路径");
 
-        WinRarExe = FindFirstExisting(
-            @"C:\Program Files\WinRAR\Rar.exe",
-            @"C:\Program Files (x86)\WinRAR\Rar.exe");
-
         TestDataDir = TestPaths.TestDataDir;
         Directory.CreateDirectory(TestDataDir);
 
@@ -47,11 +39,7 @@ public sealed class TestDataFixture
         CreateDictionariesIfMissing();
         CreateSevenZipFixtures();
         CreateNonArchiveExeIfMissing();
-
-        if (WinRarExe is not null)
-        {
-            CreateRarFixtures();
-        }
+        CreateRarFixtureFiles();
     }
 
     // ---------- 载荷与字典 ----------
@@ -238,22 +226,104 @@ public sealed class TestDataFixture
         }
     }
 
-    // ---------- RAR 系样本（需 WinRAR） ----------
+    // ---------- RAR 系样本（纯托管合成，不依赖 WinRAR） ----------
 
-    private void CreateRarFixtures()
+    /// <summary>
+    /// RAR5 样本的盐与 IV：全部写死，保证生成的字节每次都一样（可以断言体积与偏移）。
+    /// 每个样本各用一组，避免不同样本共享密钥材料。
+    /// </summary>
+    private static readonly byte[] SingleDataSalt =
+        [0x6B, 0x24, 0x80, 0x07, 0xF1, 0xE7, 0x71, 0x3F, 0x3D, 0xCE, 0xBE, 0x8B, 0xFE, 0xD4, 0x52, 0x49];
+
+    private static readonly byte[] SingleDataIv =
+        [0xA4, 0x2D, 0x69, 0x89, 0xE2, 0x76, 0x92, 0xBC, 0xAF, 0x9B, 0x94, 0xCA, 0xA1, 0xE4, 0xA1, 0x34];
+
+    private static readonly byte[] SplitDataSalt =
+        [0x7D, 0xEC, 0xF2, 0xEA, 0xE9, 0x92, 0xE1, 0x3F, 0xFE, 0x2A, 0xA1, 0xB0, 0xE2, 0x00, 0x6D, 0xF8];
+
+    private static readonly byte[] SplitDataIv =
+        [0xDA, 0x33, 0x5D, 0x21, 0x3D, 0x0A, 0xBD, 0x7E, 0xF1, 0xA7, 0x44, 0x3F, 0x57, 0xE4, 0x40, 0x99];
+
+    private static readonly byte[] HeaderSplitDataSalt =
+        [0x15, 0x8F, 0x97, 0x5A, 0x02, 0x1B, 0x3C, 0xFC, 0x9D, 0x01, 0x04, 0x80, 0x90, 0x03, 0x20, 0x1F];
+
+    private static readonly byte[] HeaderSplitDataIv =
+        [0x43, 0x32, 0xAD, 0x80, 0x4D, 0x1A, 0x9E, 0x3B, 0xC7, 0x25, 0x08, 0x74, 0xB1, 0x6D, 0x03, 0xE9];
+
+    private static readonly byte[] HeaderSalt =
+        [0x53, 0xF9, 0xB2, 0x69, 0xD8, 0x43, 0xF5, 0x43, 0xB4, 0xF4, 0xD5, 0x4D, 0xF8, 0xCF, 0xFF, 0xD2];
+
+    private void CreateRarFixtureFiles()
     {
-        string payload = PayloadPath;
+        byte[] payload = File.ReadAllBytes(PayloadPath);
+        const string entryName = "Payload.bin";
 
-        // 单卷 / 分卷 / header 加密分卷 / SFX。
-        // 注意：RAR -v 同样不接受带 .part1 序号的目标名，需剥离后传入基名
-        CreateIfMissing("Rar5Single.rar",
-            p => RunWinRar($"a -ma5 -p{CorrectPassword} \"{p}\" \"{payload}\""));
-        CreateIfMissing("Rar5Split.part1.rar",
-            p => RunWinRar($"a -ma5 -v8k -p{CorrectPassword} \"{StripVolumeSuffix(p)}\" \"{payload}\""));
-        CreateIfMissing("Rar5HeaderSplit.part1.rar",
-            p => RunWinRar($"a -ma5 -v8k -hp{CorrectPassword} \"{StripVolumeSuffix(p)}\" \"{payload}\""));
-        CreateIfMissing("RarSfx.exe",
-            p => RunWinRar($"a -ma5 -sfx -p{CorrectPassword} \"{p}\" \"{payload}\""));
+        // RAR 样本不用「存在即跳过」：合成一份只要几毫秒，而跳过会留下陈旧状态
+        // （以前用 WinRAR -v8k 生成过 7 个分卷，残留的 partN 会让「为什么是 7 卷」这种问题查很久）。
+        // 每次覆盖写入 + 清掉同类旧分卷，样本集合的内容就只由本方法决定。
+        WriteRarFixture("Rar5Single.rar", new Rar5WriterOptions
+        {
+            EntryName = entryName,
+            Plaintext = payload,
+            Password = CorrectPassword,
+            DataSalt = SingleDataSalt,
+            DataIv = SingleDataIv,
+        });
+
+        WriteRarFixture("Rar5Split.part1.rar", new Rar5WriterOptions
+        {
+            EntryName = entryName,
+            Plaintext = payload,
+            Password = CorrectPassword,
+            DataSalt = SplitDataSalt,
+            DataIv = SplitDataIv,
+            VolumeCount = 3,
+        });
+
+        WriteRarFixture("Rar5HeaderSplit.part1.rar", new Rar5WriterOptions
+        {
+            EntryName = entryName,
+            Plaintext = payload,
+            Password = CorrectPassword,
+            DataSalt = HeaderSplitDataSalt,
+            DataIv = HeaderSplitDataIv,
+            EncryptHeaders = true,
+            HeaderSalt = HeaderSalt,
+            VolumeCount = 3,
+        });
+
+        // SFX 只需要 4 KB 的 MZ 桩：RAR5 允许最多 1 MB 的自解压前缀，7-Zip 靠扫描签名定位
+        var stub = new byte[4096];
+        stub[0] = (byte)'M';
+        stub[1] = (byte)'Z';
+
+        WriteRarFixture("RarSfx.exe", new Rar5WriterOptions
+        {
+            EntryName = entryName,
+            Plaintext = payload,
+            Password = CorrectPassword,
+            DataSalt = SingleDataSalt,
+            DataIv = SingleDataIv,
+            SfxStub = stub,
+        });
+    }
+
+    /// <summary>写出一组 RAR 样本：先删掉同名基线的旧分卷（<c>stem.part*.rar</c>），再生成。</summary>
+    private void WriteRarFixture(string name, Rar5WriterOptions options)
+    {
+        string path = Archive(name);
+        string stem = Path.GetFileNameWithoutExtension(path);
+        if (stem.EndsWith(".part1", StringComparison.OrdinalIgnoreCase))
+        {
+            stem = stem[..^".part1".Length];
+        }
+
+        foreach (string stale in Directory.EnumerateFiles(TestDataDir, $"{stem}.part*.rar"))
+        {
+            File.Delete(stale);
+        }
+
+        _ = Rar5ArchiveWriter.Create(path, options);
     }
 
     // ---------- 工具方法 ----------
@@ -276,8 +346,6 @@ public sealed class TestDataFixture
             : Path.ChangeExtension(firstVolumePath, null);
 
     private void RunSevenZip(string arguments) => RunTool(SevenZipExe, arguments);
-
-    private void RunWinRar(string arguments) => RunTool(WinRarExe!, $" {arguments} -idq");
 
     private static void RunTool(string exe, string arguments)
     {

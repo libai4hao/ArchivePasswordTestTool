@@ -557,7 +557,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 - 样本夹具 `TestDataFixture` 幂等生成 `TestData/`（不入库）：需要 7-Zip CLI；
   可用 `APTT_SEVEN_ZIP_EXE` 指定路径，或把独立 `7za.exe` 放到 `tools\7zip\full\7z.exe`；
   精简版没有 `7z.sfx` 模块时，SFX 样本退化为「PE stub + 7z 数据」合成。
-  RAR 系用例需要 WinRAR，未安装时自动跳过（此时样本生成失败会直接抛异常而非静默通过）
+  RAR 系样本由 `Infrastructure/Rar5ArchiveWriter` 纯托管合成（固定盐/IV，字节可复现），不需要 WinRAR，CI 上照跑
 - 覆盖范围：格式识别（含 SFX 签名偏移）、分卷收集规则、字典消费语义（含并发出队）、
   多进程协议与批大小调度、在线服务交互（内置 fake HTTP server）、多语言资源一致性、
   源码编码与 CET 位、以及针对真实 exe 的端到端矩阵
