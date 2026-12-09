@@ -315,8 +315,20 @@ namespace ArchivePasswordTestTool
     /// </summary>
     internal static class Upgrade
     {
-        private const string RepoUrl = "https://api.github.com/repos/dawn-lc/ArchivePasswordTestTool/releases/latest";
-        private const string ReleasesPageUrl = "https://github.com/dawn-lc/ArchivePasswordTestTool/releases/latest";
+        /// <summary>
+        /// 自更新的数据源必须是**本仓库**（fork），不能是 dawn-lc 上游。
+        /// <para>
+        /// 本项目是 <c>dawn-lc/ArchivePasswordTestTool</c> 的 fork，两者版本号同处一条数字线上。
+        /// 指向上游时，fork 构建一旦检查到上游更高的 tag（如 2.9.x），
+        /// 就会在本次测试结束时把自己替换成上游 exe——fork 独有的能力（候选生成、
+        /// 回退阶梯、自动解压等）会当场消失，且用户看不到任何报错。
+        /// 上游仓库链接只作为署名保留在 <c>AppHomePage</c> 资源里。
+        /// </para>
+        /// </summary>
+        internal const string RepoSlug = "libai4hao/ArchivePasswordTestTool";
+
+        private const string RepoUrl = $"https://api.github.com/repos/{RepoSlug}/releases/latest";
+        private const string ReleasesPageUrl = $"https://github.com/{RepoSlug}/releases/latest";
         private const string ConfigFolderName = "ArchivePasswordTestTool";
         private const string ConfigFileName = "config.json";
 

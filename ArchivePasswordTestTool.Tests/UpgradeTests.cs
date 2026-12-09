@@ -455,6 +455,18 @@ public class UpgradeTests
     }
 
     /// <summary>
+    /// 接线守护：自更新源必须是本仓库（fork）。指向上游时，fork 构建检查到上游更高的
+    /// tag 就会在本次测试结束时把自己替换成上游 exe——fork 独有能力（候选生成、回退阶梯、
+    /// 自动解压）当场消失，且不报任何错。
+    /// </summary>
+    [Fact]
+    public void UpdateSourceIsThisRepositoryNotUpstream()
+    {
+        Assert.Equal("libai4hao/ArchivePasswordTestTool", Upgrade.RepoSlug);
+        Assert.DoesNotContain("dawn-lc", Upgrade.RepoSlug, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// 接线守护：摘要核对必须发生在替换自身之前，否则旁车就只是摆设。
     /// </summary>
     [Fact]
