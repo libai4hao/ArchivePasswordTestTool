@@ -1,3 +1,4 @@
+using ArchivePasswordTestTool.Candidates;
 using ArchivePasswordTestTool.Properties;
 using Spectre.Console;
 
@@ -41,6 +42,43 @@ namespace ArchivePasswordTestTool
         /// <summary>非法成员是否整包失败（-StrictMembers）；默认跳过该成员</summary>
         public bool StrictMembers { get; init; }
 
+        // ---- S3 候选生成参数（v3 §6.2）----
+
+        /// <summary>-p（可重复）：字面候选，按给定顺序最先尝试</summary>
+        public IReadOnlyList<string> LiteralPasswords { get; init; } = [];
+
+        /// <summary>-Mask：hashcat 风格掩码（?l?u?d?s?a?h?H?b?1..?4??）</summary>
+        public string? Mask { get; init; }
+
+        /// <summary>-Charset1..4：自定义字符集，对应掩码 ?1..?4</summary>
+        public string?[] CustomCharsets { get; init; } = new string?[4];
+
+        /// <summary>-Range START END [WIDTH] [STEP]：数值区间（含端点）</summary>
+        public RangeSpec? Range { get; init; }
+
+        /// <summary>-Incremental MAXLEN：增量穷举最大长度（1..MAXLEN，硬上限 12）</summary>
+        public int? IncrementalMaxLen { get; init; }
+
+        /// <summary>-Charset：增量字符集（缺省小写字母+数字）</summary>
+        public string? IncrementalCharset { get; init; }
+
+        /// <summary>-MinLen：增量最小长度（默认 1）</summary>
+        public int IncrementalMinLen { get; init; } = 1;
+
+        /// <summary>-Rules（可重复）：词表规则变换 lower/upper/capitalize/leet</summary>
+        public IReadOnlyList<string> Rules { get; init; } = [];
+
+        /// <summary>-Builtin（可重复）：内置库 common/common-zh/keyboard/all</summary>
+        public IReadOnlyList<string> Builtins { get; init; } = [];
+
+        /// <summary>是否指定了任一生成式候选参数（无 -D 时据此放行并构建源）</summary>
+        public bool HasGeneratedCandidates =>
+            LiteralPasswords.Count > 0 || Mask is not null || Range is not null
+            || IncrementalMaxLen is not null || Rules.Count > 0 || Builtins.Count > 0;
+
+        /// <summary>-Range 解析结果</summary>
+        public sealed record RangeSpec(long Start, long End, int? Width, int Step);
+
         /// <summary>大小写不敏感的开关检测</summary>
         private static bool HasFlag(string[] args, string name)
         {
@@ -68,7 +106,19 @@ namespace ArchivePasswordTestTool
             }
             else
             {
-                dictionaryPaths = ParsePathList(args, "D", allowDirectory: false, Resources.DictionaryFileNotFound);
+                // 指定了生成式候选参数时 -D 可缺省（掩码/区间/增量/内置库等无需字典文件）；
+                // 否则维持旧语义：缺 -D 或路径不存在即 exit 1
+                bool hasGenerated = DetectGenerated(args);
+                var dictRaw = Arguments.GetParameters(args, "D")
+                    .Select(Arguments.NormalizePath)
+                    .Where(path => path.Length > 0)
+                    .ToList();
+                if ((dictRaw.Count == 0 && !hasGenerated) || dictRaw.Any(path => !File.Exists(path)))
+                {
+                    throw new FileNotFoundException(Resources.DictionaryFileNotFound);
+                }
+
+                dictionaryPaths = dictRaw;
                 archiveInputs = ParsePathList(args, "F", allowDirectory: true, Resources.ArchiveFileNotFound);
             }
 
@@ -87,7 +137,70 @@ namespace ArchivePasswordTestTool
                 ExtractRoot = Arguments.GetParameter<string>(args, "X"),
                 ExtractOverwrite = HasFlag(args, "Overwrite"),
                 StrictMembers = HasFlag(args, "StrictMembers"),
+                LiteralPasswords = Arguments.GetParameters(args, "p"),
+                Mask = Arguments.GetParameter<string>(args, "Mask"),
+                CustomCharsets =
+                [
+                    Arguments.GetParameter<string>(args, "Charset1"),
+                    Arguments.GetParameter<string>(args, "Charset2"),
+                    Arguments.GetParameter<string>(args, "Charset3"),
+                    Arguments.GetParameter<string>(args, "Charset4"),
+                ],
+                Range = ParseRange(args),
+                IncrementalMaxLen = ParseOptionalInt(args, "Incremental"),
+                IncrementalCharset = Arguments.GetParameter<string>(args, "Charset"),
+                IncrementalMinLen = Arguments.GetParameter(args, "MinLen", 1),
+                Rules = Arguments.GetParameters(args, "Rules"),
+                Builtins = Arguments.GetParameters(args, "Builtin"),
             };
+        }
+
+        /// <summary>是否出现任一生成式候选参数开关（用于放行缺省 -D）</summary>
+        private static bool DetectGenerated(string[] args)
+        {
+            string[] flags = ["p", "Mask", "Range", "Incremental", "Rules", "Builtin"];
+            return args.Any(arg => flags.Any(flag => arg.Equals("-" + flag, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        /// <summary>可空整数参数：缺省返回 null，给出但非法则抛出（exit 1）</summary>
+        private static int? ParseOptionalInt(string[] args, string flag)
+        {
+            string? raw = Arguments.GetParameter<string>(args, flag);
+            return raw is null ? null : int.Parse(raw);
+        }
+
+        /// <summary>
+        /// -Range START END [WIDTH] [STEP]：读取旗标后最多 4 个非旗标 token。
+        /// 负数 START（如 -5）不被误判为旗标（仅 '-' 后接字母才视为旗标）。
+        /// </summary>
+        private static RangeSpec? ParseRange(string[] args)
+        {
+            int idx = Array.FindIndex(args, a => a.Equals("-Range", StringComparison.OrdinalIgnoreCase));
+            if (idx < 0)
+            {
+                return null;
+            }
+
+            var tokens = new List<string>();
+            for (int i = idx + 1; i < args.Length && tokens.Count < 4; i++)
+            {
+                if (args[i].Length > 1 && args[i][0] == '-' && char.IsLetter(args[i][1]))
+                {
+                    break;
+                }
+                tokens.Add(args[i]);
+            }
+
+            if (tokens.Count < 2)
+            {
+                throw new ArgumentException("-Range needs START END");
+            }
+
+            long start = long.Parse(tokens[0]);
+            long end = long.Parse(tokens[1]);
+            int? width = tokens.Count >= 3 ? int.Parse(tokens[2]) : null;
+            int step = tokens.Count >= 4 ? int.Parse(tokens[3]) : 1;
+            return new RangeSpec(start, end, width, step);
         }
 
         /// <summary>
@@ -123,6 +236,67 @@ namespace ArchivePasswordTestTool
             }
 
             return Path.GetFileNameWithoutExtension(name);
+        }
+
+        /// <summary>
+        /// 由显式生成参数构建候选源列表（顺序：字面 → 掩码 → 区间 → 增量 → 内置库）。
+        /// 规则变换（-Rules）需作用于词表基底，由 S4 阶梯以字典快照接入，此处不含。
+        /// 无任何生成参数时返回空列表。掩码/增量非法时由源构造函数抛出（exit 1）。
+        /// </summary>
+        public IReadOnlyList<ICandidateSource> BuildExplicitSources()
+        {
+            var sources = new List<ICandidateSource>();
+
+            if (LiteralPasswords.Count > 0)
+            {
+                sources.Add(new LiteralSource(LiteralPasswords));
+            }
+
+            if (Mask is not null)
+            {
+                var custom = new Dictionary<int, string>();
+                for (int i = 0; i < CustomCharsets.Length; i++)
+                {
+                    if (!string.IsNullOrEmpty(CustomCharsets[i]))
+                    {
+                        custom[i + 1] = CustomCharsets[i]!;
+                    }
+                }
+                sources.Add(new MaskSource(Mask, custom.Count > 0 ? custom : null));
+            }
+
+            if (Range is { } range)
+            {
+                sources.Add(new NumericRangeSource(range.Start, range.End, range.Width, range.Step));
+            }
+
+            if (IncrementalMaxLen is int maxLen)
+            {
+                string charset = IncrementalCharset ?? "abcdefghijklmnopqrstuvwxyz0123456789";
+                sources.Add(new IncrementalSource(charset, IncrementalMinLen, maxLen));
+            }
+
+            foreach (string builtin in Builtins)
+            {
+                string key = builtin.Trim().ToLowerInvariant();
+                if (key == "all")
+                {
+                    foreach (string name in BuiltinLibraries.Names)
+                    {
+                        sources.Add(BuiltinLibraries.AsSource(name));
+                    }
+                }
+                else if (BuiltinLibraries.Names.Contains(key))
+                {
+                    sources.Add(BuiltinLibraries.AsSource(key));
+                }
+                else
+                {
+                    throw new ArgumentException($"unknown builtin library '{builtin}'");
+                }
+            }
+
+            return sources;
         }
 
         /// <summary>
