@@ -139,6 +139,99 @@ ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBat
 - **限制**：`GetFullPath` 不解析 junction/reparse point，解压根位于重解析点下时前缀校验理论上可被绕；首期不做重解析点解析。
 - 目标非空停手（`-Overwrite` 逐文件覆盖、不清空目录）；空间不足跳过；非法成员默认跳过（`-StrictMembers` 整包失败）。**解压失败不影响退出码**。
 
+## 性能边界与隐式不变量
+
+### 实测吞吐（可复现）
+
+测量条件：16 逻辑核、AOT 产物、数据加密 7z（402 B）、2000 条全错字典、
+`-NoGpu -NoQuery -NoReport -NoFallback`。命令：
+
+```text
+set APTT_PARALLELISM=1 & ArchivePasswordTestTool.exe -D wrong2000.txt -NoFallback -F Secret.7z -NoGpu -NoQuery -NoReport
+ArchivePasswordTestTool.exe -D wrong2000.txt -NoFallback -F Secret.7z -NoGpu -NoQuery -NoReport
+```
+
+| 路径 | 端到端吞吐 | 相对单线程 |
+|------|-----------|-----------|
+| 单线程（`APTT_PARALLELISM=1`） | 102 个/秒 | 1× |
+| 多进程（16 worker，默认） | 698 个/秒 | ≈6.8× |
+| GPU（header 加密 7z，RX 6650 XT，见 USER_GUIDE 实测） | ≈3,900 个/秒（14,459,679 行约 61 分钟） | ≈38× / 对 16 线程 CPU ≈7.6× |
+
+**必须区分两个数**：hashcat 内部候选率 ≈468k/s 是**内核速率**，不是端到端。端到端还受
+stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限制，实测落在 3,900 量级。
+把 468k/s 当端到端会得出「GPU 已 4500×」的错误结论。
+
+### 为什么单密码成本降不下来
+
+- 单密码 ≈9.8ms（102/s），几乎全部是 7zAES `PrepareKey` 的 SHA-256 迭代；
+  `NumCyclesPower` 由归档自身写死，**改代码改不了**。
+- 吞吐 ≈ 并行能力 ÷ 单密码 KDF 成本。CPU 上界 ≈ 核数 × 单核速率；本机 16 逻辑核只拿到 6.8×，
+  差额来自超线程争用与内存带宽。
+- **「优化代码拿 100×」在 CPU 路径不成立**；端到端 100× 在现有实测中也从未出现
+  （多进程 6.8×、GPU 端到端 ≈7–38×，取决于基线是 16 线程还是单线程）。
+- 唯一能到 10³ 量级的是 GPU **内核**速率，它不是端到端，且只对有廉价验证 oracle 的格式生效
+  （header 加密 7z 有 CRC、ZIP AES 有 2 字节 verifier）。数据加密 7z、ZipCrypto、RAR 必须解压校验
+  CRC，GPU 无有效路径，仍受 CPU 的 KDF 上界约束。
+- 推论：任何声称「CPU 上 100×」的方案，必然违反下面某条不变量（跳过候选 / 采信未确认候选 /
+  降低 KDF 迭代）——那是破坏功能，不是优化。
+
+### 隐式不变量（证明见 `InvariantTests`）
+
+「不写下来就会被想当然」的约定。每条都有对应测试；标 ⚠ 的是与直觉相反、最容易理解错的。
+
+| # | 不变量 | 代码位置 | 测试 |
+|---|--------|----------|------|
+| A1 | 合并字典构造期按 Ordinal 去重、保留文件序、重复行只在首现处服务一次 | `PasswordDictionary` ctor | `D1_DedupPreservesFirstOccurrenceOrder` |
+| A2 | `Count` == 可服务数；第 Count+1 次 Pop 防御性返回 null | `PasswordDictionary.Pop` | `D4_CountEqualsExactlyServablePops` |
+| A3 | **单方法**并发消费恰好一次（纯 Pop / 纯 PopBatch 各自） | `Pop` / `PopBatch` | `D5` / `D6` |
+| A4 | ⚠ 线程安全是**逐方法**的：并发混用 Pop/PopBatch 不保证（共享 Cursor，无锁推进 vs 锁内读改） | 同 A3 | `D7`（仅顺序混用） |
+| B1 | `MaterializedCursor.Total` == `dictionary.Count`（含在线密码） | `MaterializedCursor` | `C1` |
+| B2 | ⚠ `Materialized.Prepend` == `dictionary.Reset`：**回到起点**，丢弃已消费进度，不是插队 | `MaterializedCursor.Prepend` | `C2` |
+| B3 | `Materialized.Dispose` 不释放字典（调用方持有，跨包复用） | `MaterializedCursor.Dispose` | `C3` |
+| B4 | `Streaming.Prepend` 抛 `NotSupportedException`（在线密码走独立 stage-0） | `StreamingCursor.Prepend` | `C4` |
+| B5 | 生成源在消费边界过滤 `\r`/`\n`；字典源不过滤（兼容旧版） | `StreamingCursor.ProduceAsync` | `C5` |
+| B6 | `Total == null` → 进度 indeterminate、Plan 取 `long.MaxValue` | `StreamingCursor` / `Runner` | `C6` |
+| C1 | GPU 边界 7z ≥ 25,000、ZIP ≥ 500,000（含等号）；`APTT_GPU_MIN` 可覆盖 | `Planner.GpuWouldBeUsed` | `P1`/`P2`/`P3` |
+| C2 | 多进程仅 7z && count ≥ 256 && workers > 1 | `Planner.Plan` | `M2` + 既有 Planner 测试 |
+| C3 | 批大小 `clamp(ceil(count/(workers×4)), 8, 64)` | `MultiProcess.ResolveBatchSize` | `M1` |
+| C4 | 进程数：`APTT_WORKERS` 显式优先，否则 `min(cores, APTT_PARALLELISM)` | `ResolveWorkerCount` | `M2` |
+| D1 | worker 无回复退出 = 异常（stderr 为空也要报错） | `IsUnexpectedWorkerExit` | `M3` |
+| D2 | 收尾仍有未消费重投 → 必须报错，不得输出「未找到」 | `HasUnconsumedRetries` | `M4` |
+| D3 | ⚠ 全局是 **at-least-once**：崩溃整批重投、GPU 失败新建游标从头重跑 | `WorkerLoop` / `Runner` | 既有 `MultiProcessFailureTests` |
+| D4 | GPU 候选必须经 7z.dll 确认；ZIP AES 有 1/65536 假阳性，靠 `--keep-guessing` 继续 | `HashcatSession.confirm` | 代码 + GPU E2E |
+| D5 | hashcat 退出码 4 = 到点 `Timeout` 不回退；2/3/5 = 失败回退 CPU；0/1 = 耗尽 | `HashcatSession` | S4 E2E |
+| D6 | 120s 无进展看门狗 → 失败并回退 CPU | `HashcatSession` | 代码 |
+| E1 | ⚠ 跨阶段**不去重**：字典词与内置库重叠会各测一次 | `Ladder.Build` | `L1_CrossStageNotDeduped_CORRECTION` |
+| E2 | ⚠ 在线密码在 stage-0 测过后，wordlist 用 `Reset(null)` 仍会再测 | `Runner` / `Reset` | `L2` / `D3_ResetNull…` |
+| E3 | ⚠ `wordlist-rules` 的 `include_original=false` 去掉的是「独立原词 pass」，恒等规则仍会重产原词串；`Total` 是去重前上界 | `RulesSource` | `L3` |
+| E4 | 退出码：完成（含未找到/超时）= 0；包错误 = 1；`-Expect` 不一致 = 1；解压失败不改退出码 | `BatchRunner` / `Runner` | 既有 E2E + AOT 冒烟 |
+| E5 | 非空目标停手、空间不足跳过、非法成员默认跳过（`-StrictMembers` 整包失败） | `ArchiveContext.Extract` / `MemberPathGuard` | 既有 `ExtractionTests` |
+
+### 最容易被误解的几条
+
+1. **「每个密码全局只测一次」**：exactly-once 只在「字典构造期」与「单阶段单方法消费」内成立，
+   跨阶段/回退/重投都是 at-least-once（E1/E2/D3）。重复是设计取舍，不是 bug。
+2. **「Pop/PopBatch 都线程安全 → 可并发混用提速」**：线程安全逐方法成立；并发混用会重复或越界（A4）。
+   生产三模式各自只用一种取法。
+3. **「顺序 = 串行优先级」**：顺序是出队优先级，完成是并发的；`Tested` 是尝试数（含在途收尾），
+   不等于「找到位置」。
+4. **「GPU 报出来就是找到了」**：必须过 7z.dll；ZIP AES 的 verifier 有假阳性（D4）。
+5. **「exit 0 = 找到 / exit 1 = 没找到」**：未找到与超时都是 exit 0（E4）。
+6. **「不重测原词 = 产物绝不含原词」**：恒等规则仍会重产原词，且产物全局去重、`Total` 是上界（E3）。
+7. **「Reset 保留在线密码去重」**：`Reset(null)` 完全回到文件序列（A2/E2）。
+8. **「100× 靠优化代码」**：见上一节，受 KDF × 核数约束。
+
+### 改动这些代码时的检查清单
+
+| 改动对象 | 必跑 |
+|----------|------|
+| `Pop` / `PopBatch` / `Cursor` | `D5`/`D6`/`D7` + 多进程 E2E |
+| `Reset` / `Prepend` / 字典构造 | `D1`–`D4`、`C1`–`C3` + wordlist 阶段相关用例 |
+| `Ladder` 阶段表 / effort | `LadderTests`、`L1`–`L3`、`-Budget`/`-Expect` E2E |
+| 阈值 / 批大小 / 进程数 | `P1`–`P3`、`M1`、`M2` |
+| `MultiProcess` 容错 | `M3`/`M4` + `MultiProcessFailureTests`（漏测必须报错） |
+| `HashcatSession` 退出码 / 看门狗 | S4 E2E（退出码 4 不重跑） |
+
 ## GPU 加速（hashcat）
 
 ### 支持范围与取舍
@@ -490,6 +583,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `LadderTests` | S4 档位阶段表、NoFallback、显式候选优先、wordlist-rules 不含原词（Total=base×4）、ParseEffort |
 | `FailureLogTests` | S4 失败清单 kind 分类、JSONL 追加、`-NoFailureLog` 关闭、找到且解压正常不记录 |
 | `EndToEndTests`（S4 新增 6 例） | `-p` 无字典破解、NoFallback 无源 exit 1、`-Expect` 不一致 exit 1 / 一致 exit 0、`-Mask` 现场建包破解、`-Budget` 超时 exit 0 |
+| `InvariantTests` | 隐式不变量真值表：单方法 exactly-once、Reset/Prepend 语义、`Total` 可空、控制字符过滤、GPU 阈值边界、批大小公式、无静默漏测、跨阶段不去重（30 例，含 6 条 CORRECTION） |
 
 ## 字典编码
 
