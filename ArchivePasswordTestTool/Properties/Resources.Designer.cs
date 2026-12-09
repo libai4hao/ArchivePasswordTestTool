@@ -1270,5 +1270,14 @@ namespace ArchivePasswordTestTool.Properties
                 return EmbeddedResourceManager.GetString("RulesRequireDictionary", resourceCulture);
             }
         }
+
+        /// <summary>查找类似 Expect file not found: {0} 的本地化字符串（-ExpectFile 路径不存在）。</summary>
+        public static string ExpectFileNotFound
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExpectFileNotFound", resourceCulture);
+            }
+        }
     }
 }

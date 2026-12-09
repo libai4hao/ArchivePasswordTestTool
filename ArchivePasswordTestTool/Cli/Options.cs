@@ -130,6 +130,9 @@ namespace ArchivePasswordTestTool
             // ① 解析 7z.dll：已安装 → CWD\7z.dll → -lib；全部缺失即时报错等待确认退出
             string dllPath = ResolveSevenZipDll(args);
 
+            // -ExpectFile 在校验路径前先取出：两条分支（交互/带参）共用，带参分支会校验存在性
+            string? expectFile = Arguments.GetParameter<string>(args, "ExpectFile");
+
             // ② 取得密码字典与压缩包路径：无参数启动走交互引导（可一次拖入多个）
             IReadOnlyList<string> dictionaryPaths;
             IReadOnlyList<string> archiveInputs;
@@ -162,6 +165,18 @@ namespace ArchivePasswordTestTool
 
                 dictionaryPaths = dictRaw;
                 archiveInputs = ParsePathList(args, "F", allowDirectory: true, Resources.ArchiveFileNotFound);
+
+                // -ExpectFile 指向不存在的文件时若静默跳过校验，「校验通过」就变成假象
+                // （与 -D/-F 同样在参数阶段报错；运行期 Runner 仍保留一次存在性判断，
+                //  覆盖「解析后文件被删」的竞态）。
+                if (expectFile is not null)
+                {
+                    expectFile = Arguments.NormalizePath(expectFile);
+                    if (expectFile.Length == 0 || !File.Exists(expectFile))
+                    {
+                        throw new FileNotFoundException(string.Format(Resources.ExpectFileNotFound, expectFile));
+                    }
+                }
             }
 
             return new Options
@@ -198,7 +213,7 @@ namespace ArchivePasswordTestTool
                 NoFallback = HasFlag(args, "NoFallback"),
                 BudgetSeconds = ParseOptionalDouble(args, "Budget"),
                 Expect = Arguments.GetParameter<string>(args, "Expect"),
-                ExpectFile = Arguments.GetParameter<string>(args, "ExpectFile"),
+                ExpectFile = expectFile,
                 FailureLogPath = Arguments.GetParameter<string>(args, "FailureLog"),
                 NoFailureLog = HasFlag(args, "NoFailureLog"),
             };

@@ -460,4 +460,7 @@
   <data name="RulesRequireDictionary" xml:space="preserve">
     <value>-Rules は辞書の単語を変換するオプションです。-D で辞書も指定してください。</value>
   </data>
+  <data name="ExpectFileNotFound" xml:space="preserve">
+    <value>期待値ファイルが見つかりません: {0}</value>
+  </data>
 </root>

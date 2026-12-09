@@ -460,4 +460,7 @@ You can also download it manually from the releases page.</value>
   <data name="RulesRequireDictionary" xml:space="preserve">
     <value>-Rules transforms dictionary words and needs a wordlist: pass -D as well.</value>
   </data>
+  <data name="ExpectFileNotFound" xml:space="preserve">
+    <value>Expect file not found: {0}</value>
+  </data>
 </root>

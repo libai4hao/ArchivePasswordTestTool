@@ -460,4 +460,7 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   <data name="RulesRequireDictionary" xml:space="preserve">
     <value>-Rules transforme les mots du dictionnaire et exige un dictionnaire : indiquez aussi -D.</value>
   </data>
+  <data name="ExpectFileNotFound" xml:space="preserve">
+    <value>Fichier de résultats attendus introuvable : {0}</value>
+  </data>
 </root>

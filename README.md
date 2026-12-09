@@ -109,7 +109,7 @@ ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 | `-NoFallback` | 只跑字典与显式候选，不升级内置阶梯 | 关闭 |
 | `-Budget <秒>` | 全局时间预算，耗尽即停（记超时） | 无 |
 | `-Expect <密码>` | 校验找到的密码是否等于期望值，不一致置退出码 1 | 无 |
-| `-ExpectFile <路径>` | 答案文件：每行 `<压缩包文件名> <密码>`，空格/制表符分隔，按本包文件名（忽略大小写）取匹配行；`-Expect` 优先 | 无 |
+| `-ExpectFile <路径>` | 答案文件：每行 `<压缩包文件名> <密码>`，空格/制表符分隔，按本包文件名（忽略大小写）取匹配行；`-Expect` 优先；文件不存在启动即报错 | 无 |
 | `-FailureLog <路径>` | 失败清单 JSONL 路径 | `<压缩包目录>/aptt-failures.jsonl` |
 | `-NoFailureLog` | 不写失败清单 | 写入 |
 

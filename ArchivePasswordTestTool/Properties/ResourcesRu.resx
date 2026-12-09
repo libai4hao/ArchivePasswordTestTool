@@ -460,4 +460,7 @@
   <data name="RulesRequireDictionary" xml:space="preserve">
     <value>-Rules преобразует слова словаря и требует словарь: укажите также -D.</value>
   </data>
+  <data name="ExpectFileNotFound" xml:space="preserve">
+    <value>Файл ожидаемых ответов не найден: {0}</value>
+  </data>
 </root>

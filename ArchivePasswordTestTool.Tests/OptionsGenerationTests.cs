@@ -150,6 +150,23 @@ public sealed class OptionsGenerationTests : IDisposable
     }
 
     [Fact]
+    public void ParseMissingExpectFileThrows()
+    {
+        // -ExpectFile 不存在时必须启动即报错，否则「校验通过」是假象
+        string missing = Path.Combine(_dir, "no-such-expect.txt");
+        Assert.Throws<FileNotFoundException>(() => ParseWithEmbedded("-p", "a", "-ExpectFile", missing));
+    }
+
+    [Fact]
+    public void ParseExistingExpectFileIsKept()
+    {
+        string file = Path.Combine(_dir, "expect.txt");
+        File.WriteAllText(file, "dummy.7z pw\n");
+        var options = ParseWithEmbedded("-p", "a", "-ExpectFile", file);
+        Assert.Equal(file, options.ExpectFile);
+    }
+
+    [Fact]
     public void ParseWithoutDictionaryOrGenerationThrows()
     {
         Assert.Throws<FileNotFoundException>(() => ParseWithEmbedded());

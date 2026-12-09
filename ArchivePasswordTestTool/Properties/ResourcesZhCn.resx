@@ -460,4 +460,7 @@
   <data name="RulesRequireDictionary" xml:space="preserve">
     <value>-Rules 是词表规则变换，必须同时用 -D 指定词表。</value>
   </data>
+  <data name="ExpectFileNotFound" xml:space="preserve">
+    <value>期望答案文件不存在：{0}</value>
+  </data>
 </root>
