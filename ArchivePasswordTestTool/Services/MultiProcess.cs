@@ -40,7 +40,6 @@ namespace ArchivePasswordTestTool
         private const string StopMarker = "STOP";
         private const string QuitMarker = "QUIT";
         private const string WorkersEnvVar = "APTT_WORKERS";
-        private const string ParallelismEnvVar = "APTT_PARALLELISM";
 
         /// <summary>
         /// 工作进程"就绪"握手的最长等待：包含进程启动 + 加载 7z.dll + 打开归档。
@@ -86,11 +85,7 @@ namespace ArchivePasswordTestTool
                 return explicitWorkers;
             }
 
-            int workers = Environment.ProcessorCount;
-            if (int.TryParse(Environment.GetEnvironmentVariable(ParallelismEnvVar), out var parallelism) && parallelism > 0)
-            {
-                workers = Math.Min(workers, parallelism);
-            }
+            int workers = ParallelismLimit.Apply(Environment.ProcessorCount);
 
             return workers;
         }

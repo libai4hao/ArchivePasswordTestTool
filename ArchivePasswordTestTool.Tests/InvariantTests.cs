@@ -301,6 +301,27 @@ public sealed class InvariantTests : IDisposable
     }
 
     [Theory]
+    [InlineData("8", 16, 8)]      // 上限小于默认 → 收紧
+    [InlineData("8", 4, 4)]       // 上限大于默认 → 不放大（用户上限只能压小）
+    [InlineData("0", 16, 16)]     // 非正数 = 没设上限
+    [InlineData("-4", 16, 16)]
+    [InlineData("abc", 16, 16)]   // 非法值不静默变成 0 线程
+    [InlineData(null, 16, 16)]
+    public void M5_ParallelismCapOnlyTightens(string? cap, int baseline, int expected)
+    {
+        string? old = Environment.GetEnvironmentVariable(ParallelismLimit.EnvVar);
+        try
+        {
+            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, cap);
+            Assert.Equal(expected, ParallelismLimit.Apply(baseline));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, old);
+        }
+    }
+
+    [Theory]
     [InlineData(false, true)]  // 未取消时崩溃退出 = 异常
     [InlineData(true, false)]  // 取消中（已找到/已报错）退出 = 正常收尾
     public void M3_IsUnexpectedWorkerExit(bool cancelled, bool expected)

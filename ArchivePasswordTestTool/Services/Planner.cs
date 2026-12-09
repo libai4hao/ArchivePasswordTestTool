@@ -34,12 +34,8 @@ namespace ArchivePasswordTestTool
             long dictionaryCount,
             bool gpuReady = false)
         {
-            int threadParallelism = Math.Max(1, Environment.ProcessorCount - 1);
-
-            if (int.TryParse(Environment.GetEnvironmentVariable("APTT_PARALLELISM"), out int envParallelism) && envParallelism > 0)
-            {
-                threadParallelism = Math.Min(envParallelism, threadParallelism);
-            }
+            // 线程数默认按逻辑核减一，再由 APTT_PARALLELISM 收紧（解析口径统一在 ParallelismLimit）
+            int threadParallelism = ParallelismLimit.Apply(Math.Max(1, Environment.ProcessorCount - 1));
 
             // GPU 启动（OpenCL 初始化 + 内核编译）有固定成本，小字典交给 CPU 更快
             int gpuMinPasswords = GpuMinPasswordsFor(archiveInfo);
