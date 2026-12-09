@@ -2,6 +2,7 @@
 
 ArchivePasswordTestTool 用 7-Zip 引擎对加密压缩包做密码字典测试，
 支持多字典、多压缩包/文件夹、交互式下一轮，以及可选的 hashcat GPU 加速(已适配AMD显卡)。
+2.6.0 起新增：破解后自动解压、无需字典的候选生成（掩码/区间/增量/规则/内置库）、密码猜不中时的回退阶梯与失败清单。
 构建与打包见 [构建教程](BUILD.md)，架构与取舍见 [开发文档](DEVELOPMENT.md)。
 
 ## 1. 快速开始
@@ -18,15 +19,17 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 
 ## 2. 参数
 
-| 参数 | 说明 |
-|------|------|
-| `-D` | 密码字典文件，可重复；按出现顺序合并并全局去重 |
-| `-F` | 压缩包或文件夹，可重复；文件夹递归扫描 `.7z/.zip/.rar/.exe/.001` |
-| `-lib` | 指定 `7z.dll` 路径（默认：已安装 7-Zip → 程序目录/内嵌版） |
-| `-Api` | 覆盖在线密码共享服务地址（非 HTTPS 且非本机地址时会先提示明文传输风险） |
-| `-NoQuery` | 关闭「测试前按哈希查询在线共享密码」 |
-| `-NoReport` | 关闭「找到密码后自动回传」 |
-| `-NoGpu` | 禁用 GPU/hashcat 加速（等同 `APTT_GPU=0`） |
+| 参数 | 说明 | 默认 |
+|------|------|------|
+| `-D` | 密码字典文件，可重复；按出现顺序合并并全局去重。给出 `-p`/`-Mask` 等候选生成参数时可省略 | 无 |
+| `-F` | 压缩包或文件夹，可重复；文件夹递归扫描 `.7z/.zip/.rar/.exe/.001` | 无 |
+| `-lib` | 指定 `7z.dll` 路径 | 已安装 7-Zip → 程序目录/内嵌版 |
+| `-Api` | 覆盖在线密码共享服务地址（非 HTTPS 且非本机地址时会先提示明文传输风险） | 内置服务地址 |
+| `-NoQuery` | 关闭「测试前按哈希查询在线共享密码」 | 开启 |
+| `-NoReport` | 关闭「找到密码后自动回传」 | 开启 |
+| `-NoGpu` | 禁用 GPU/hashcat 加速（等同 `APTT_GPU=0`） | 自动探测 |
+
+解压、候选生成与回退阶梯的参数分别见 [§4 破解后自动解压](#4-破解后自动解压)、[§5 候选生成](#5-候选生成无需字典)、[§6 回退阶梯](#6-密码猜不中时会发生什么回退阶梯)。
 
 显式传入的文件不做扩展名白名单过滤；文件夹展开时只收白名单扩展名并做签名确认。
 非首卷（`.002` 及以后）会被跳过。
@@ -41,7 +44,132 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | 分卷 | ✅ `.7z.001` / `.zip.001` / `.part1.rar`，传第一卷 |
 | SFX 自解压 | ✅（自动在 PE stub 后定位压缩数据） |
 
-## 4. GPU 加速
+## 4. 破解后自动解压
+
+找到密码后**默认就地解压**，无需再手动解包。单包、批量、交互式统一生效。
+
+- 目标目录：`<压缩包目录>/<压缩包名>/`。压缩包名去掉末尾扩展名；分卷先剥序号后缀（`.001` / `.part1`）再去扩展名。
+  例：`Secret.7z` → `Secret/`；`SecretSplit.7z.001` → `SecretSplit/`；`SecretSfx.exe` → `SecretSfx/`。
+- `-X <目录>` 可改解压根目录（各包仍在其下建 `<压缩包名>/` 子目录）。
+
+| 参数 | 说明 | 默认 |
+|------|------|------|
+| `-NoExtract` | 只报密码、不写盘（等同 `APTT_EXTRACT=0`） | 解压开启 |
+| `-X <目录>` | 指定解压根目录 | 压缩包所在目录 |
+| `-Overwrite` | 目标非空时逐文件覆盖同名文件（**不清空目录**） | 非空即停手 |
+| `-StrictMembers` | 成员路径非法时整包失败 | 跳过该成员继续 |
+
+两条保护提示（原文）：
+
+- 目标目录非空：`目标目录非空，已跳过解压。可用 -Overwrite 覆盖同名文件，或用 -X 更换目录。`
+- 磁盘空间不足：`磁盘空间不足，已跳过解压。`
+
+成员路径护栏：拒绝绝对路径/盘符、`..` 段、ADS 冒号（`file:stream`）、保留设备名（CON/NUL/COM1…）与尾点/尾空格；非法成员默认跳过，`-StrictMembers` 改整包失败。
+
+> **已知限制（junction/重解析点）**：路径规范化不解析 junction/reparse point。若解压根本身位于重解析点下，前缀校验理论上可被绕过（概率低，「非空目标停手」已覆盖多数场景）。首期不做重解析点解析，请避免把解压根设在 junction 下。
+
+**解压失败不影响退出码**——退出码仍按「是否找到密码」判定（见 §6 的 `-Expect` 例外）。
+
+## 5. 候选生成（无需字典）
+
+不依赖 `-D` 也能现场产生候选密码；多个来源按给出顺序依次测试，且优先于内置阶梯。
+
+| 参数 | 说明 | 默认 |
+|------|------|------|
+| `-p <密码>` | 直接给定密码，可重复 | 无 |
+| `-Mask <掩码>` | hashcat 风格掩码（见下） | 无 |
+| `-Charset1..4 <字符>` | 掩码自定义字符集，对应 `?1`–`?4` | 无 |
+| `-Range <起> <止> [宽度] [步长]` | 数字区间，如 `-Range 0 9999 4` → 0000–9999 | 步长 1 |
+| `-Incremental <最大长度>` | 增量爆破（起始长度..最大长度，最大 12） | 无 |
+| `-Charset <字符>` | 增量爆破字符集 | `0123456789abcdefghijklmnopqrstuvwxyz` |
+| `-MinLen <n>` | 增量爆破起始长度 | 1 |
+| `-Rules <规则>` | 对字典逐词变换，可重复 | 无 |
+| `-Builtin <库名>` | 内置常用库，可重复 | 无 |
+
+掩码占位符：`?l` 小写(26) `?u` 大写(26) `?d` 数字(10) `?s` 符号(33) `?a` 全可打印(95) `?b` 全字节(255)；`?1`–`?4` 引用 `-Charset1..4`。其余字符按字面量。
+
+规则（对齐 archpass，单字符变换而非变体展开）：
+
+| 规则 | 效果 | 例 |
+|------|------|----|
+| `lower` / `upper` | 全小写 / 全大写 | `AbC` → `abc` / `ABC` |
+| `capitalize` | 首字母大写、其余小写 | `hELLO` → `Hello` |
+| `swapcase` | 大小写互换 | `AbC` → `aBc` |
+| `leet` | a→4 e→3 i→1 o→0 s→5 t→7（含大写） | `Pass` → `P455` |
+| `reverse` | 反转 | `abc` → `cba` |
+
+内置库：`common`(170 条) / `common-zh`(171 条) / `keyboard`(87 条)，整行去重、跳过 `#` 注释。
+
+```text
+# 掩码：首字母大写 + 4 位小写 + 2 位数字
+ArchivePasswordTestTool.exe -Mask "?u?l?l?l?l?d?d" -F secret.7z
+
+# 4 位 PIN
+ArchivePasswordTestTool.exe -Range 0 9999 4 -F secret.zip
+
+# 字典 + leet 变换
+ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
+
+# 只用内置库（无字典）
+ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
+```
+
+## 6. 密码猜不中时会发生什么（回退阶梯）
+
+字典/显式候选跑完仍未命中时，按档位自动升级尝试更多来源（对齐 archpass 策略），而不是直接报「未找到」。
+
+### 什么时候该显式升档
+
+未指定 `-Effort` 时按格式取默认档：
+
+| 格式 | 默认档 | 理由 |
+|------|--------|------|
+| ZipCrypto ZIP | `standard` | 无 KDF、验证快，可负担更多阶段 |
+| ZIP AES（字典 < 50 万行） | `standard` | 同上 |
+| ZIP AES（字典 ≥ 50 万行） | `quick` | 大字典已耗时，避免再叠加 |
+| 7z / RAR | `quick` | KDF 慢，逐条验证成本高 |
+
+判断建议：
+
+- 密码可能是**生日/纪念日** → 至少 `standard`（含 1970–2035 日期阶段）。
+- 密码可能是**纯数字 PIN** → `standard` 已含 4/6 位 PIN；更长数字用 `-Range` 或 `deep`。
+- 密码可能是**单词+数字**组合 → `deep`（含 `?u?l?l?l?l?d?d` 掩码）。
+- 只想验证自己的字典、不想自动升级 → `-NoFallback`。
+- 时间敏感 → `-Budget <秒>` 设全局预算，耗尽即停。
+
+### 阶段表
+
+| 档位 | 阶段（依次） | 最坏耗时量级（不含字典阶段） |
+|------|--------------|------------------------------|
+| `quick` | common → common-zh → keyboard | 约 3 分钟 |
+| `standard` | quick + dates → pin-4 → mask-llll → pin-6 | 约 10 分钟 |
+| `deep` | standard + mask-dddddd → mask-word-dd → incremental-4 | 约 45 分钟 |
+
+字典存在时，阶梯最前还有 `wordlist`（原词，600s）与 `wordlist-rules`（lower/upper/capitalize/leet 四规则、**不重测原词**，600s）。显式候选（`-p`/`-Mask`/`-Range`/`-Incremental`/`-Builtin`）永远最先。
+
+| 参数 | 说明 | 默认 |
+|------|------|------|
+| `-Effort <档>` | `quick` / `standard` / `deep`（等同 `APTT_EFFORT`） | 按格式取档 |
+| `-NoFallback` | 只跑字典与显式候选，不升级 | 关闭 |
+| `-Budget <秒>` | 全局时间预算，耗尽即停（记超时） | 无 |
+| `-Expect <密码>` | 校验找到的密码是否等于期望值 | 无 |
+| `-ExpectFile <路径>` | 从文件读期望密码（取首行） | 无 |
+| `-FailureLog <路径>` | 失败清单 JSONL 路径 | `<压缩包目录>/aptt-failures.jsonl` |
+| `-NoFailureLog` | 不写失败清单 | 写入 |
+
+### 超时与退出码
+
+- 每阶段有时间上限；超时记 `Timeout` 并继续下一阶段。GPU 阶段剩余预算 < 30 秒不启用；hashcat 自身 `--runtime` 到点退出码 4 记 `Timeout`，**不重跑**。
+- 退出码口径不变：找到密码 → 0；未找到（含超时耗尽）→ 0；格式不识别/缺参 → 1。
+- **`-Expect`/`-ExpectFile` 例外**：找到的密码与期望不一致时记 `PasswordMismatch` 并置退出码 **1**（仍会报出实际找到的密码）。
+
+### 失败清单
+
+未找到/超时/校验不一致/解压失败/包错误的包会追加一条 JSONL 到 `<压缩包目录>/aptt-failures.jsonl`（目录不可写时退到系统临时目录）。字段含 `time/name/path/kind/status/attempts/stage/elapsed/size/reason/password`。
+
+> **明文密码提示**：`password` 字段在「找到但校验不一致/解压失败」时含明文密码，请妥善保管该文件，勿随包分享。`-NoFailureLog` 可关闭。
+
+## 7. GPU 加速
 
 GPU 加速通过外部 **hashcat（推荐 8.0.0）** 完成，程序本身不内置密码学内核。
 把 hashcat 发行包放到**程序目录**：直接放 exe 同目录，或整个解压成一级子目录
@@ -74,6 +202,8 @@ OpenCL\  modules\  bridges\  hashcat.hcstat2
 - 默认阈值：**header 7z ≥ 25,000 行**、**ZIP AES ≥ 500,000 行**；
 - `APTT_GPU_MIN` 可统一覆盖；设为 `0` 可强制小字典也走 GPU（调试用）；
 - 字典低于阈值时程序会打印一行提示，而不是静默显示 CPU。
+
+> 这里的 GPU 阈值是「GPU 回本点」（启动开销 vs 吞吐），与 §6 回退阶梯的 effort 默认档是**两套独立口径**：ZIP AES 的 50 万行在两者都出现，但前者决定「是否启用 GPU」，后者决定「字典未命中后升级到哪一档」，互不替代。阶梯各阶段剩余预算 < 30 秒时不启用 GPU。
 
 hashcat 首次启动需要初始化 OpenCL 并编译内核，通常有 **8–15 秒**固定开销，
 所以小字典走 CPU 往往更快。实测（RX 6650 XT、header 加密 7z）：
@@ -108,7 +238,7 @@ ArchivePasswordTestTool.exe -D small.txt -F secret-header.7z
 > `module_hash_encode` 崩溃/挂起问题；程序已用 `--potfile-disable`、
 > `--status-timer 3600` 和看门狗规避，但升级到 8.x 更稳。
 
-## 5. 多字典与批量
+## 8. 多字典与批量
 
 ```text
 # 多个字典按顺序合并、跨文件去重
@@ -123,7 +253,7 @@ ArchivePasswordTestTool.exe -D dict.txt -F a.7z -F D:\archives -F b.zip
 - 开始前统一询问一次是否保存结果，每包写 `<压缩包名>[results].txt`；
 - 批量结束输出汇总表；只要有一个包失败，退出码为 1。
 
-## 6. 交互模式
+## 9. 交互模式
 
 无参数启动（例如双击 exe）：
 
@@ -135,13 +265,13 @@ ArchivePasswordTestTool.exe -D dict.txt -F a.7z -F D:\archives -F b.zip
 双击启动出现错误时（如未安装 7-Zip 且内嵌 dll 不可用），窗口会等待按键确认；
 从终端启动则直接退出。
 
-## 7. 在线密码共享
+## 10. 在线密码共享
 
 默认开启：计算压缩包哈希后向服务查询共享密码（命中则优先测试），
 找到密码后自动回传。网络失败只提示、不阻断。`-NoQuery` / `-NoReport` 可分别关闭。
 未配置服务地址时自动跳过。
 
-## 8. 环境变量
+## 11. 环境变量
 
 | 变量 | 说明 |
 |------|------|
@@ -151,9 +281,11 @@ ArchivePasswordTestTool.exe -D dict.txt -F a.7z -F D:\archives -F b.zip
 | `APTT_FORCE_EMBEDDED_7Z` | `1` 时跳过系统 7-Zip，强制用内嵌 `7z.dll` |
 | `APTT_GPU` | `0` 禁用 GPU（等同 `-NoGpu`） |
 | `APTT_GPU_MIN` | 统一覆盖 GPU 字典阈值；`0` 强制小字典也走 GPU |
+| `APTT_EFFORT` | 回退阶梯档位 `quick`/`standard`/`deep`（`-Effort` 优先）；缺省按格式取默认档 |
+| `APTT_EXTRACT` | `0` 关闭破解后自动解压（等同 `-NoExtract`） |
 | `APTT_NO_UPGRADE_CHECK` | `1` 跳过启动时后台更新检查 |
 
-## 9. 常见问题
+## 12. 常见问题
 
 | 现象 | 处理 |
 |------|------|
@@ -165,7 +297,7 @@ ArchivePasswordTestTool.exe -D dict.txt -F a.7z -F D:\archives -F b.zip
 | 找不到密码但字典里明明有 | 字典编码自动识别 UTF-8/UTF-16/GBK；确认密码行没有额外空格；分卷请传第一卷 |
 | 没有安装 7-Zip | 程序自带内嵌 `7z.dll`；也可 `-lib` 指定自己的 dll |
 
-## 10. 结果文件
+## 13. 结果文件
 
 需要保存时生成 `<压缩包名>[results].txt`，包含压缩包信息、测试结果与密码行
 （未加密 / 找到 / 未找到三态）。批量模式开始前统一询问一次。
@@ -179,3 +311,5 @@ D:\test\Secret.zip.001     →  D:\test\Secret.zip.001[results].txt
 
 这样同一目录下多个同名压缩包（不同扩展名/分卷）的结果文件不会互相覆盖，
 也不会把 `.txt` 顶替掉原本的扩展名而看不出对应哪个包。
+
+结果文件只追加行、不改既有行序：找到密码时附解压行（`已解压 N 个文件到 …`）；走回退阶梯时附阶段轨迹（逐阶段名称/状态/尝试数/耗时）；`-Expect` 校验不一致时附校验行。批量汇总表新增「阶段」列。另见 §6 的失败清单 `aptt-failures.jsonl`（与结果文件分开，只记失败/异常包）。

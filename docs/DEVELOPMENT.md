@@ -9,9 +9,13 @@ ArchivePasswordTestTool/
 ├─ Program.cs        程序入口：启动模式路由 + 版本号（从程序集元数据读取）
 ├─ Acceleration/     GPU 加速：hashcat 探测、哈希提取（7z2hashcat / ZIP AES）、会话编排
 ├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance）
+├─ Candidates/     候选生成：ICandidateSource / ICandidateCursor 契约与各种源
+│                    （Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、
+│                    流式游标 StreamingCursor、内嵌词表资产 Data/（common/common-zh/keyboard）
 ├─ Interop/          7-Zip 原生互操作：COM 契约与回调、库加载、格式检测、Windows API 汇集、
-│                    内嵌 7z.dll 的提取（EmbeddedSevenZip）
-├─ Services/         业务核心：BatchRunner（批量编排与下一轮）、Runner（单包测密）、
+│                    内嵌 7z.dll 的提取（EmbeddedSevenZip）、解压成员路径护栏（MemberPathGuard）
+├─ Services/         业务核心：BatchRunner（批量编排与下一轮）、Runner（单包测密 + 阶梯编排）、
+│                    Ladder（回退阶梯构建）、FailureLog（失败清单 JSONL）、
 │                    ArchiveEnumerator（文件/文件夹展开）、Planner（执行规划）、
 │                    MultiProcess（多进程引擎）、SevenZip（环境定位）、Sync（在线共享交互）、
 │                    PasswordDictionary（多字典合并）、DictionaryEncoding（字典编码探测）、
@@ -29,13 +33,15 @@ build/                          构建期工具：BuildTasks.cs（csproj 里两�
 ### 职责拆分
 
 ```
-BatchRunner   参数解析（一次）→ ArchiveEnumerator → 逐包 Runner → 汇总 → 下一轮
-Runner        单个压缩包：打开 → 在线查询 → 字典 Reset → 测密 → 返回 TestOutcome
+BatchRunner   参数解析（一次）→ ArchiveEnumerator → 逐包 Runner → 汇总 + 失败清单 → 下一轮
+Runner        单个压缩包：打开 → 在线密码 stage-0 → Ladder.Build → 逐阶段测密 → 解压 → 返回 TestOutcome
+Ladder        按 effort 与格式构建阶段表（显式候选 → 字典 → 规则变体 → 内置库 → 日期/PIN/掩码/增量）
 ```
 
 Runner 不直接退出进程：单包失败返回带 `Error` 的 `TestOutcome`，由 BatchRunner 继续处理其余包，
 最终退出码为「任一包失败 → 1；全部完成（含未找到密码）→ 0」。这样批量里一个损坏的包
-不会吞掉其余包的结果。
+不会吞掉其余包的结果。**例外**：显式给 `-Expect`/`-ExpectFile` 且找到的密码与期望不一致时记
+`PasswordMismatch`，该包置退出码 1（仍报出实际密码）。
 
 ### 多字典
 
@@ -61,6 +67,77 @@ Runner 不直接退出进程：单包失败返回带 `Error` 的 `TestOutcome`�
 - 下一轮沿用上一轮字典与开关，只重新询问压缩包/文件夹；直接按 Enter 结束会话。
 - `Tests/ArchiveEnumeratorTests`、`ArgumentsTests`、`PasswordDictionaryMultiTests`
   守护上述规则；`UpgradeTests` 用源码断言固定「更新提示先于本轮结束时的阻塞确认」。
+
+## 候选生成、回退阶梯与解压
+
+2.6.0 把 archpass 的候选生成与回退策略移植进来，并把「候选从哪来」与「怎么消费」解耦。算法口径以真实 archpass（`candidates.py` / `strategies.py`）为权威，逐条对齐。
+
+### 两层契约：源与游标
+
+```text
+ICandidateSource   纯算法、零 Interop：Name / long? Total / IEnumerable<string> Read()
+ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBatch(n, list) / Prepend(pw)
+```
+
+- **源**（`Candidates/`）惰性产出候选：`LiteralSource`、`MaskSource`、`NumericRangeSource`、`IncrementalSource`、`RulesSource`、`DateSource`、`ChainSource`、`WordlistSource`、`WordlistsSource`、`DictionarySnapshotSource`、`BuiltinLibraries`。能廉价算出总量的给 `Total`，否则 null。
+- **游标**两个实现：`MaterializedCursor`（包 `PasswordDictionary`，`Prepend` = `dictionary.Reset`）与 `StreamingCursor`（包任意源，`Prepend` 抛 `NotSupportedException`）。三个消费点（进程内并行 `Pop`、GPU 喂词 `PopBatch`、多进程分发 `Pop`）只依赖游标接口。
+- `Total == null` 时进度条转 indeterminate，`Planner` 的 count 取 `long.MaxValue`（不触发 GPU 阈值误判）。
+- **并发约束**：`PasswordDictionary.Pop` 无锁、`PopBatch` 锁内读游标，二者**不可并发混用同一游标**（会重复/越界）。生产中三模式各自只用一种取法、从不混用；`CursorTests` 按真实用法覆盖（并发纯 Pop / 并发纯 PopBatch / 顺序混用）。
+
+### 算法保真要点（与 archpass 对齐）
+
+- `leet` 是**单字符 translate**（a→4 e→3 i→1 o→0 s→5 t→7，含大写），不是变体展开；`capitalize` = 首大写 + 其余小写。
+- `RulesSource` 支持 lower/upper/capitalize/swapcase/leet/reverse，`Total = base × multiplier`；`include_original=false` 时不含原词。
+- `DateSource` = compact/dashed/slashed/month 四式、1970–2035 升序、month 仅每月 1 日，总量 **73110**。
+- `IncrementalSource` 不去重字符集、max > 12 拒绝；`WordlistSource` 去重 + 跳空行 + 缺文件抛 `FileNotFoundException`；`WordlistsSource` 跨文件去重 + 按名 lower 排序 + 排除点文件。
+- `BuiltinLibraries` 整行 strip + 跳 `#` 注释 + 去重，内联回退对齐 archpass `_embedded_common` 40 条；内嵌资产 common=170 / common-zh=171 / keyboard=87。
+
+### 回退阶梯（Ladder）
+
+`Ladder.Build(options, info, dictionary?, archivePath)` 产出阶段表，每阶段是「名称 + 游标工厂 + 预算 + 总量」。**工厂重跑时新建游标**而非复用（避免耗尽态污染）。
+
+```text
+① 显式候选（-p/-Mask/-Range/-Incremental/-Builtin）最先
+② -D 词表 → wordlist（600s）
+   NoFallback 到此为止（一个源都没有则返回空，调用方报 NoCandidateSource）
+③ wordlist-rules（lower/upper/capitalize/leet，include_original=false，600s）
+④ common / common-zh / keyboard（各 60s）          ← quick 起
+⑤ dates(120s) / pin-4(30s) / mask-llll(60s) / pin-6(180s)   ← standard 起
+⑥ mask-dddddd(300s) / mask-word-dd(900s) / incremental-4(900s)  ← deep
+```
+
+- **默认档**（`DefaultEffort`）：ZipCrypto = standard；ZIP AES 字典 < 50 万 = standard，否则 quick；7z/RAR = quick。判 AES 用 `ZipAesHashReader.TryRead`（`ArchiveInfo` 无 AES 标志）。`EffortAesDictThreshold = 500_000` 与 GPU 回本点常量**语义独立、勿共用**。
+- **逐阶段预算**：`remaining = min(阶段限, 全局剩余)`；剩余 < 30s 不启 GPU。GPU 失败新建游标回退 CPU；hashcat 退出码 4 记 `Timeout` **不回退**。
+- **阶段状态**：`Found / Exhausted / Timeout / Error / Skipped / Interrupted / PasswordMismatch`。`budgetHit || lastTimedOut → Timeout`，否则 `Exhausted`（对齐 archpass）。
+- `wordlist-rules` 用 `include_original=false` 修掉 archpass「规则阶段重测正本」的缺陷。跨阶段全局去重 HashSet 为 v3 可选项，本期未实现（主缺陷已由 include_original 修复）。
+
+### hashcat 退出码口径
+
+`HashcatSession.Run` 透传 `--runtime <秒>`（阶段预算），`HashcatRunResult` 加 `TimedOut`：
+
+| 退出码 | 含义 | 处理 |
+|--------|------|------|
+| 0 | 找到候选 | 逐条过 7z.dll 确认 |
+| 1 | 耗尽 | 阶段 Exhausted |
+| 4 | `--runtime` 到点 | `Failed=false, TimedOut=true`，记 Timeout，**不重跑** |
+| 2/3/5 | 错误 | 失败，回退 CPU |
+
+### 失败清单（FailureLog）与 AOT 源生成
+
+`FailureLog.Append` 把失败/异常包追加为 JSONL（`<压缩包目录>/aptt-failures.jsonl`，不可写退临时目录）。kind 分类：`not-found / timeout / password-mismatch / extract-failed / archive-error`；找到且解压正常**不记录**。
+
+**AOT 关键**：`FailureRecord` 是走 `JsonSerializer` 的唯一新增类型，**必须登记进 `WorkerJsonContext`**（`[JsonSerializable(typeof(FailureRecord))]`），否则 AOT 下运行期炸。`StageOutcome`/`LadderOutcome`/`ExtractOutcome` 不做 JSON 序列化（阶段明细以文本进结果文件），无需登记。原则：凡走 `JsonSerializer` 必登记，CI AOT 冒烟兜底。
+
+### 多进程协议未变
+
+`-Worker` 行协议不变，新旧主进程/worker 可互操作。S4 仅给 `MultiProcess.RunWorkers` 加 `CancellationToken externalToken = default`（`CreateLinkedTokenSource` 合并阶段取消），未知总量时批大小用 `int.MaxValue → 64`。停等协议、重投容错、stderr 持续消费均不变。
+
+### 解压（S1）
+
+- `ArchiveContext.Extract` 经独立 COM 回调（`ComCallbacks.FileOutStream` / `ExtractToFileCallback`）逐成员写盘，`ExtractOutcome(Destination, FileCount, TotalBytes, Skipped, Error)`。
+- `MemberPathGuard.TryResolve` 写盘前判定成员名安全并解析出落在解压根内的绝对路径：照 archpass `extract.py`（统一分隔符、拒绝对路径/盘符、拒 `..`、前缀校验）+ Windows 特有规则（ADS 冒号、保留设备名、尾点/尾空格）。
+- **限制**：`GetFullPath` 不解析 junction/reparse point，解压根位于重解析点下时前缀校验理论上可被绕；首期不做重解析点解析。
+- 目标非空停手（`-Overwrite` 逐文件覆盖、不清空目录）；空间不足跳过；非法成员默认跳过（`-StrictMembers` 整包失败）。**解压失败不影响退出码**。
 
 ## GPU 加速（hashcat）
 
@@ -407,6 +484,12 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `ResultsWriterTests` | 结果文件密码行三态；保存询问按"已探测"而非"已加密"守卫 |
 | `EmbeddedSevenZipTests` | 内嵌 `7z.dll` / 许可证存在性、提取落地尺寸、缓存复用、并发提取不互相踩踏 |
 | `EndToEndTests.EmbeddedSevenZipWorksWhenNoInstalledSevenZip` | 强制走内嵌 dll 时真的能解包破密（语言无关判据：exit 0 + ASCII 密码命中） |
+| `MemberPathGuardTests` / `ExtractionTests` | S1 解压成员路径护栏（绝对路径/`..`/ADS/设备名/尾点空格）与真实解包 |
+| `CursorTests` | S2 游标契约与并发用法（并发纯 Pop / 并发纯 PopBatch / 顺序混用） |
+| `CandidateSourceTests` / `StreamingCursorTests` / `OptionsGenerationTests` | S3 候选算法保真（掩码/区间/增量/规则/日期/内置库，期望值用真实 archpass 实测）与生成参数解析 |
+| `LadderTests` | S4 档位阶段表、NoFallback、显式候选优先、wordlist-rules 不含原词（Total=base×4）、ParseEffort |
+| `FailureLogTests` | S4 失败清单 kind 分类、JSONL 追加、`-NoFailureLog` 关闭、找到且解压正常不记录 |
+| `EndToEndTests`（S4 新增 6 例） | `-p` 无字典破解、NoFallback 无源 exit 1、`-Expect` 不一致 exit 1 / 一致 exit 0、`-Mask` 现场建包破解、`-Budget` 超时 exit 0 |
 
 ## 字典编码
 
@@ -538,6 +621,7 @@ AOT 产物没有 apphost / bundle 概念，COM 与资源两条链路都需要专
 
 - **COM**：运行时 CCW（`[ComVisible]` + `ClassInterface`）依赖内置封送，AOT 下直接报 `COM Interop requires ComWrapper instance registered for marshalling`。接口改 `[GeneratedComInterface]`、回调类改 `[GeneratedComClass]`，用 `ComInterfaceMarshaller<T>.ConvertToManaged` 取代 `Marshal.GetObjectForIUnknown`。事件不会因为 AOT 而少——反而更严：指针参数必须是 `byte*` / `ulong*` 形式。
 - **资源**：AOT 无法把卫星程序集打进 exe（产物会变成「exe + 语言目录」，与单 exe 自更新替换冲突）。因此各语言 resx 去掉文件名里的 `.Culture` 段、用 `LogicalName` 直接编进主程序集，由 `EmbeddedResourceManager` 按 culture 链查找。默认的 `ResourceManager` 只在卫星程序集里找 culture 资源，这里会静默回退英文。
+- **JSON 源生成**：凡走 `JsonSerializer` 的类型必须登记进 `WorkerJsonContext`（`[JsonSerializable]`），否则 AOT 下运行期炸。2.6.0 新增的失败清单 `FailureRecord` 已登记；阶段明细以文本进结果文件、不做 JSON 序列化，无需登记。
 - **符号**：`DebugType` / `DebugSymbols` 管不到 ILCompiler 的原生符号，由 `CopyOutputSymbolsToPublishDirectory` 控制（默认 true，会多出一个 35 MB 的 .pdb）。
 - **UPX**：在 csproj 的 `UpxCompressNativeBinary` target 里做，挂在 `AfterTargets="CopyNativeBinary"`。不能挂在 `Publish` 上——`CopyNativeBinary` 本身也是 `AfterTargets="Publish"`，两个 target 相对顺序不确定，UPX 跑在前时压缩的是中间产物，随后被「删除 + 复制」覆盖回未压缩文件（日志会显示 "Packed 1 file" 但输出目录仍是 9.4 MB，就这么来的）。`UpxPath` 为空则整个 target 跳过。
 
