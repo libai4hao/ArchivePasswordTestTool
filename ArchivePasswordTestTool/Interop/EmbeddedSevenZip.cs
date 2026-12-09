@@ -71,33 +71,40 @@ namespace ArchivePasswordTestTool
                 Directory.CreateDirectory(CacheDirectory);
 
                 string temporary = target + "." + Environment.ProcessId + ".tmp";
-                using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    resource.CopyTo(output);
-                }
-
                 try
                 {
-                    File.Move(temporary, target, overwrite: true);
-                }
-                catch (IOException)
-                {
-                    // 另一进程刚写完并占住了目标文件：只要落地结果正确就视为成功
-                    TryDelete(temporary);
-                    var settled = new FileInfo(target);
-                    if (!settled.Exists || settled.Length != expectedLength)
+                    using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
                     {
-                        return null;
+                        resource.CopyTo(output);
+                    }
+
+                    try
+                    {
+                        File.Move(temporary, target, overwrite: true);
+                    }
+                    catch (IOException)
+                    {
+                        // 另一进程刚写完并占住了目标文件：只要落地结果正确就视为成功
+                        var settled = new FileInfo(target);
+                        if (!settled.Exists || settled.Length != expectedLength)
+                        {
+                            return null;
+                        }
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        var settled = new FileInfo(target);
+                        if (!settled.Exists || settled.Length != expectedLength)
+                        {
+                            return null;
+                        }
                     }
                 }
-                catch (UnauthorizedAccessException)
+                finally
                 {
+                    // 任何失败路径（磁盘满、杀软拦截、改名被占用）都不留 .tmp：
+                    // 成功改名后临时文件已不存在，TryDelete 是空操作
                     TryDelete(temporary);
-                    var settled = new FileInfo(target);
-                    if (!settled.Exists || settled.Length != expectedLength)
-                    {
-                        return null;
-                    }
                 }
 
                 EnsureLicenseExtracted();
@@ -134,16 +141,23 @@ namespace ArchivePasswordTestTool
                 Directory.CreateDirectory(CacheDirectory);
 
                 string temporary = target + "." + Environment.ProcessId + ".tmp";
-                using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    resource.CopyTo(output);
-                }
-
                 try
                 {
-                    File.Move(temporary, target, overwrite: true);
+                    using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        resource.CopyTo(output);
+                    }
+
+                    try
+                    {
+                        File.Move(temporary, target, overwrite: true);
+                    }
+                    catch (Exception)
+                    {
+                        // 另一进程抢先落地：只要目标已正确存在即可
+                    }
                 }
-                catch (Exception)
+                finally
                 {
                     TryDelete(temporary);
                 }
