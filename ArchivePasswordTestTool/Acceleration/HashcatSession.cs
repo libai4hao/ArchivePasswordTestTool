@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using ArchivePasswordTestTool.Candidates;
 
 namespace ArchivePasswordTestTool
 {
@@ -19,7 +20,7 @@ namespace ArchivePasswordTestTool
             HashcatInstallation installation,
             int mode,
             string hashLine,
-            PasswordDictionary dictionary,
+            ICandidateCursor cursor,
             Func<string, bool> confirm,
             Action<long>? onProgress)
         {
@@ -129,7 +130,7 @@ namespace ArchivePasswordTestTool
                         while (true)
                         {
                             batch.Clear();
-                            int count = dictionary.PopBatch(512, batch);
+                            int count = cursor.PopBatch(512, batch);
                             if (count == 0)
                             {
                                 break;

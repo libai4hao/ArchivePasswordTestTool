@@ -1,3 +1,4 @@
+using ArchivePasswordTestTool.Candidates;
 using ArchivePasswordTestTool.Properties;
 using System.Diagnostics;
 using System.Security.Cryptography;
@@ -124,6 +125,9 @@ namespace ArchivePasswordTestTool
             dictionary.Reset(onlinePassword);
             dictionaryCount = dictionary.Count;
 
+            // 候选消费统一走游标抽象；字典本身仍由 BatchRunner 持有、跨包复用
+            ICandidateCursor cursor = new MaterializedCursor(dictionary);
+
             // 非 UTF-8 字典（典型：简中 Windows 记事本另存的 ANSI/GBK）照旧能正常破解，
             // 但要让用户知道密码文本是按哪种编码解读的，否则看到"怪字符"会以为读错了
             foreach (var source in dictionary.Sources)
@@ -203,11 +207,13 @@ namespace ArchivePasswordTestTool
 
             if (Mode == ExecutionMode.Gpu)
             {
-                if (!RunGpu(gpuJob, gpuInstallation, archiveInfo, dictionary, archiveContext))
+                if (!RunGpu(gpuJob, gpuInstallation, archiveInfo, cursor, archiveContext))
                 {
-                    // hashcat 失败时字典可能已被部分消费：重置后按 CPU 重新跑完整字典
+                    // hashcat 失败时字典可能已被部分消费：重置后按 CPU 重新跑完整字典。
+                    // 生成源语义下重置等于重新迭代，故新建游标而非复用旧游标。
                     dictionary.Reset(onlinePassword);
                     Interlocked.Exchange(ref testedCount, 0);
+                    cursor = new MaterializedCursor(dictionary);
 
                     var cpuPlan = planner.Plan(
                         options.SevenZipDllPath,
@@ -218,21 +224,21 @@ namespace ArchivePasswordTestTool
 
                     if (cpuPlan.Mode == ExecutionMode.MultiProcess)
                     {
-                        RunMultiProcess(options.SevenZipDllPath, dictionary, cpuPlan.WorkerCount);
+                        RunMultiProcess(options.SevenZipDllPath, cursor, cpuPlan.WorkerCount);
                     }
                     else
                     {
-                        RunThreaded(options.SevenZipDllPath, archiveInfo, dictionary, cpuPlan.ThreadParallelism);
+                        RunThreaded(options.SevenZipDllPath, archiveInfo, cursor, cpuPlan.ThreadParallelism);
                     }
                 }
             }
             else if (Mode == ExecutionMode.MultiProcess)
             {
-                RunMultiProcess(options.SevenZipDllPath, dictionary, WorkerCount);
+                RunMultiProcess(options.SevenZipDllPath, cursor, WorkerCount);
             }
             else
             {
-                RunThreaded(options.SevenZipDllPath, archiveInfo, dictionary, ThreadParallelism);
+                RunThreaded(options.SevenZipDllPath, archiveInfo, cursor, ThreadParallelism);
             }
 
             Ui.WriteOutcome(
@@ -373,7 +379,7 @@ namespace ArchivePasswordTestTool
             GpuHashJob job,
             HashcatInstallation installation,
             ArchiveInfo archiveInfo,
-            PasswordDictionary dictionary,
+            ICandidateCursor cursor,
             ArchiveContext archiveContext)
         {
             stopwatch.Restart();
@@ -390,7 +396,7 @@ namespace ArchivePasswordTestTool
                         installation,
                         archivePath,
                         archiveInfo,
-                        dictionary,
+                        cursor,
                         options.SevenZipDllPath,
                         archiveContext,
                         submitted =>
@@ -437,7 +443,7 @@ namespace ArchivePasswordTestTool
         /// N 个自身副本；每个副本加载独立的 7z.dll（独立全局锁），绕开 KDF 串行化。
         /// 进度条由主进程按 worker 回传的批测试计数推进
         /// </summary>
-        private void RunMultiProcess(string dllPath, PasswordDictionary dictionary, int workerCount)
+        private void RunMultiProcess(string dllPath, ICandidateCursor cursor, int workerCount)
         {
             stopwatch.Restart();
 
@@ -450,7 +456,7 @@ namespace ArchivePasswordTestTool
                         Environment.ProcessPath!,
                         dllPath,
                         archivePath,
-                        dictionary,
+                        cursor,
                         workerCount,
                         onTested: acked =>
                         {
@@ -486,7 +492,7 @@ namespace ArchivePasswordTestTool
         /// 进程内并行模式：上下文池复用（非 header 加密）或按密码重开（header 加密），
         /// Parallel.For 消费字典，进度条随测试计数推进
         /// </summary>
-        private void RunThreaded(string dllPath, ArchiveInfo archiveInfo, PasswordDictionary dictionary, int parallelism)
+        private void RunThreaded(string dllPath, ArchiveInfo archiveInfo, ICandidateCursor cursor, int parallelism)
         {
             var isFullyEncrypted = archiveInfo.IsHeaderEncryption;
 
@@ -497,62 +503,68 @@ namespace ArchivePasswordTestTool
                 {
                     var testProgressBar = ctx.AddTask(Resources.TestingPasswordProgress, maxValue: dictionaryCount);
 
-                    Parallel.For(0, dictionaryCount, new ParallelOptions() { MaxDegreeOfParallelism = parallelism }, (i, state) =>
+                    // 固定 parallelism 个长驻 worker 各自从游标拉取，直到耗尽或命中。
+                    // 相比 Parallel.For(0, count)，这种结构不依赖预先知道总量，
+                    // 未知总量的生成源（Total=null）也能跑；语义与逐迭代消费完全一致。
+                    Parallel.For(0, parallelism, new ParallelOptions() { MaxDegreeOfParallelism = parallelism }, (_, state) =>
                     {
-                        ArchiveContext? context = null;
-                        try
+                        while (!state.IsStopped)
                         {
-                            string? password = dictionary.Pop();
+                            // 取词放在 try 之外：耗尽（null）直接 break，不计入已测数
+                            string? password = cursor.Pop();
                             if (password is null)
                             {
-                                // 字典已耗尽（不应发生：迭代数等于 Count），安全跳过
-                                return;
+                                break;
                             }
 
-                            if (!isFullyEncrypted)
+                            ArchiveContext? context = null;
+                            try
                             {
-                                context = planner.RentOrCreate(dllPath, archivePath, archiveInfo);
-                            }
-                            else
-                            {
-                                context = new ArchiveContext(dllPath, archivePath, password, archiveInfo);
-                            }
+                                if (!isFullyEncrypted)
+                                {
+                                    context = planner.RentOrCreate(dllPath, archivePath, archiveInfo);
+                                }
+                                else
+                                {
+                                    context = new ArchiveContext(dllPath, archivePath, password, archiveInfo);
+                                }
 
-                            // 快速测试目标（最小加密文件索引）由 ArchiveContext 打开归档时算好并缓存，
-                            // 这里不再逐密码新建索引数组
-                            if (context.TestPassword(password))
-                            {
-                                foundPassword = password;
-                                stopwatch.Stop();
-                                state.Stop();
+                                // 快速测试目标（最小加密文件索引）由 ArchiveContext 打开归档时算好并缓存，
+                                // 这里不再逐密码新建索引数组
+                                if (context.TestPassword(password))
+                                {
+                                    foundPassword = password;
+                                    stopwatch.Stop();
+                                    state.Stop();
+                                }
                             }
-                        }
-                        catch (ArchivePasswordException)
-                        {
-                            // 只吞"预期内的密码不匹配"（header 加密 / 全加密包在 Open 阶段校验密码）。
-                            // 其余异常（7z.dll 加载失败、OOM、未知格式等）不再静默——
-                            // 否则真实故障会被伪装成"未找到密码"
-                        }
-                        finally
-                        {
-                            if (!isFullyEncrypted && context != null)
+                            catch (ArchivePasswordException)
                             {
-                                planner.Return(context);
+                                // 只吞"预期内的密码不匹配"（header 加密 / 全加密包在 Open 阶段校验密码）。
+                                // 其余异常（7z.dll 加载失败、OOM、未知格式等）不再静默——
+                                // 否则真实故障会被伪装成"未找到密码"
                             }
-                            else
+                            finally
                             {
-                                context?.Dispose();
-                            }
+                                if (!isFullyEncrypted && context != null)
+                                {
+                                    planner.Return(context);
+                                }
+                                else
+                                {
+                                    context?.Dispose();
+                                }
 
-                            long tested = Interlocked.Increment(ref testedCount);
+                                long tested = Interlocked.Increment(ref testedCount);
 
-                            // 进度是给人看的，用不着每个密码都刷新。单进程 ZIP AES 可达数万次/秒，
-                            // 逐次改标题 + 推进度条会把锁竞争和字符串分配全塞进热路径；
-                            // 50ms 一次已足够连续（Spectre 自身刷新约 10Hz）
-                            if (TryAcquireUiRefresh())
-                            {
-                                testProgressBar.Value = tested;
-                                ConsoleTitle.ShowProgress(Resources.TestingPasswordProgress, tested, testProgressBar.MaxValue);
+                                // 进度是给人看的，用不着每个密码都刷新。单进程 ZIP AES 可达数万次/秒，
+                                // 逐次改标题 + 推进度条会把锁竞争和字符串分配全塞进热路径；
+                                // 50ms 一次已足够连续（Spectre 自身刷新约 10Hz）
+                                if (TryAcquireUiRefresh())
+                                {
+                                    testProgressBar.Value = tested;
+                                    ConsoleTitle.ShowProgress(Resources.TestingPasswordProgress, tested, testProgressBar.MaxValue);
+                                }
                             }
                         }
                     });
