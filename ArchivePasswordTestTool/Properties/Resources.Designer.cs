@@ -1261,5 +1261,14 @@ namespace ArchivePasswordTestTool.Properties
                 return EmbeddedResourceManager.GetString("ExtractTargetNotEmpty", resourceCulture);
             }
         }
+
+        /// <summary>查找类似 -Rules transforms dictionary words and needs a wordlist 的本地化字符串（-Rules 缺 -D）。</summary>
+        public static string RulesRequireDictionary
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("RulesRequireDictionary", resourceCulture);
+            }
+        }
     }
 }

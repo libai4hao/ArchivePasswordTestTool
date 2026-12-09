@@ -59,8 +59,14 @@ namespace ArchivePasswordTestTool
         /// <summary>-Incremental MAXLEN：增量穷举最大长度（1..MAXLEN，硬上限 12）</summary>
         public int? IncrementalMaxLen { get; init; }
 
-        /// <summary>-Charset：增量字符集（缺省小写字母+数字）</summary>
+        /// <summary>
+        /// -Charset：增量字符集（缺省数字在前、后接小写字母，即 0-9a-z；
+        /// 与 deep 档 incremental-4 阶段使用的字符集保持同一顺序）
+        /// </summary>
         public string? IncrementalCharset { get; init; }
+
+        /// <summary>缺省增量字符集（顺序即产出顺序：数字在前）</summary>
+        public const string DefaultIncrementalCharset = "0123456789abcdefghijklmnopqrstuvwxyz";
 
         /// <summary>-MinLen：增量最小长度（默认 1）</summary>
         public int IncrementalMinLen { get; init; } = 1;
@@ -71,10 +77,14 @@ namespace ArchivePasswordTestTool
         /// <summary>-Builtin（可重复）：内置库 common/common-zh/keyboard/all</summary>
         public IReadOnlyList<string> Builtins { get; init; } = [];
 
-        /// <summary>是否指定了任一生成式候选参数（无 -D 时据此放行并构建源）</summary>
+        /// <summary>
+        /// 是否指定了任一生成式候选参数（无 -D 时据此放行并构建源）。
+        /// -Rules 不在其中：它只作用于字典阶段（否则没有任何可变换的词），
+        /// 单独给出时必须报参数错误，这些在 <see cref="Parse"/> 里单独校验。
+        /// </summary>
         public bool HasGeneratedCandidates =>
             LiteralPasswords.Count > 0 || Mask is not null || Range is not null
-            || IncrementalMaxLen is not null || Rules.Count > 0 || Builtins.Count > 0;
+            || IncrementalMaxLen is not null || Builtins.Count > 0;
 
         // ---- S4 阶梯 / 预算 / 校验 / 失败清单参数（v3 §4.6）----
 
@@ -136,6 +146,15 @@ namespace ArchivePasswordTestTool
                     .Select(Arguments.NormalizePath)
                     .Where(path => path.Length > 0)
                     .ToList();
+
+                // -Rules 是词表规则变换，只能作用于 -D 的词表：单独给出既没有可变换的词，
+                // 也不产生任何候选，因此在参数阶段就报错，而不是留到 Ladder.Build 抛「无候选源」。
+                var rules = Arguments.GetParameters(args, "Rules");
+                if (rules.Count > 0 && dictRaw.Count == 0)
+                {
+                    throw new ArgumentException(Resources.RulesRequireDictionary);
+                }
+
                 if ((dictRaw.Count == 0 && !hasGenerated) || dictRaw.Any(path => !File.Exists(path)))
                 {
                     throw new FileNotFoundException(Resources.DictionaryFileNotFound);
@@ -200,10 +219,13 @@ namespace ArchivePasswordTestTool
             return raw is null ? null : double.Parse(raw, System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        /// <summary>是否出现任一生成式候选参数开关（用于放行缺省 -D）</summary>
+        /// <summary>
+        /// 是否出现任一生成式候选参数开关（用于放行缺省 -D）。
+        /// -Rules 刻意不在其中：它必须配 -D 才算完整（校验见 Parse）。
+        /// </summary>
         private static bool DetectGenerated(string[] args)
         {
-            string[] flags = ["p", "Mask", "Range", "Incremental", "Rules", "Builtin"];
+            string[] flags = ["p", "Mask", "Range", "Incremental", "Builtin"];
             return args.Any(arg => flags.Any(flag => arg.Equals("-" + flag, StringComparison.OrdinalIgnoreCase)));
         }
 
@@ -317,7 +339,7 @@ namespace ArchivePasswordTestTool
 
             if (IncrementalMaxLen is int maxLen)
             {
-                string charset = IncrementalCharset ?? "abcdefghijklmnopqrstuvwxyz0123456789";
+                string charset = IncrementalCharset ?? DefaultIncrementalCharset;
                 sources.Add(new IncrementalSource(charset, IncrementalMinLen, maxLen));
             }
 

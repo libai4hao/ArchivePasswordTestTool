@@ -457,4 +457,7 @@ You can also download it manually from the releases page.</value>
   <data name="ExtractTargetNotEmpty" xml:space="preserve">
     <value>Target directory is not empty; extraction skipped. Use -Overwrite to overwrite files, or -X to choose another directory.</value>
   </data>
+  <data name="RulesRequireDictionary" xml:space="preserve">
+    <value>-Rules transforms dictionary words and needs a wordlist: pass -D as well.</value>
+  </data>
 </root>

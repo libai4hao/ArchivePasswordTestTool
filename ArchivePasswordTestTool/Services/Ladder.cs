@@ -39,7 +39,8 @@ namespace ArchivePasswordTestTool
     /// <summary>
     /// 回退阶梯构建（archpass strategies.default_stages 对齐，v3 定稿）：
     /// 显式候选（-p/-Mask/-Range/-Incremental/-Builtin）最先；其后按 effort 升级。
-    /// wordlist-rules 固定 lower/upper/capitalize/leet 且 include_original=false（修掉 archpass 重测正本的缺陷）。
+    /// wordlist-rules 默认 lower/upper/capitalize/leet 且 include_original=false（修掉 archpass 重测正本的缺陷）；
+    /// 显式给了 -Rules 时按用户规则（-Rules 必须配 -D，由 Options.Parse 前置校验）。
     /// </summary>
     internal static class Ladder
     {
@@ -111,7 +112,8 @@ namespace ArchivePasswordTestTool
             // ③ wordlist-rules（复用内存词表快照，不带原词）
             if (dictionary is not null)
             {
-                var rules = new RulesSource(new DictionarySnapshotSource(dictionary), WordlistRules, includeOriginal: false);
+                string[] ruleSet = options.Rules.Count > 0 ? [.. options.Rules] : WordlistRules;
+                var rules = new RulesSource(new DictionarySnapshotSource(dictionary), ruleSet, includeOriginal: false);
                 stages.Add(FromSource("wordlist-rules", rules, new StageLimits(null, TimeSpan.FromSeconds(600))));
             }
 
@@ -134,7 +136,7 @@ namespace ArchivePasswordTestTool
             {
                 stages.Add(FromSource("mask-dddddd", new MaskSource("?d?d?d?d?d?d"), Sec(300)));
                 stages.Add(FromSource("mask-word-dd", new MaskSource("?u?l?l?l?l?d?d"), Sec(900)));
-                stages.Add(FromSource("incremental-4", new IncrementalSource("0123456789abcdefghijklmnopqrstuvwxyz", 1, 4), Sec(900)));
+                stages.Add(FromSource("incremental-4", new IncrementalSource(Options.DefaultIncrementalCharset, 1, 4), Sec(900)));
             }
 
             return stages;

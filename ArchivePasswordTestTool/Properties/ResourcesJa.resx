@@ -457,4 +457,7 @@
   <data name="ExtractTargetNotEmpty" xml:space="preserve">
     <value>対象フォルダーが空でないため、解凍をスキップしました。-Overwrite で上書きするか、-X で別のフォルダーを指定してください。</value>
   </data>
+  <data name="RulesRequireDictionary" xml:space="preserve">
+    <value>-Rules は辞書の単語を変換するオプションです。-D で辞書も指定してください。</value>
+  </data>
 </root>

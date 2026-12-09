@@ -1,3 +1,5 @@
+using ArchivePasswordTestTool.Candidates;
+
 namespace ArchivePasswordTestTool.Tests;
 
 /// <summary>S4 阶梯构建：档位阶段表、NoFallback、显式候选优先、wordlist-rules 不带原词。</summary>
@@ -104,5 +106,26 @@ public sealed class LadderTests : IDisposable
     public void ParseEffortRejectsUnknown()
     {
         Assert.ThrowsAny<ArgumentException>(() => Ladder.ParseEffort("bogus"));
+    }
+
+    [Fact]
+    public void ExplicitRulesReplaceDefaultRuleSet()
+    {
+        using var dict = MakeDict(); // 2 words
+        var options = new Options { Effort = Effort.Quick, Rules = ["leet"] };
+        var stages = Ladder.Build(options, Info7z(), dict, "x");
+        LadderStage rules = stages.Single(s => s.Name == "wordlist-rules");
+        // -Rules leet → 只有 1 条规则，include_original=false → 2 词 × 1 = 2
+        Assert.Equal(2, rules.Total);
+        using ICandidateCursor cursor = rules.Factory();
+        Assert.Equal("4", cursor.Pop()); // a → 4（leet 生效）
+    }
+
+    [Fact]
+    public void UnknownRuleFailsAtLadderBuild()
+    {
+        using var dict = MakeDict();
+        var options = new Options { Effort = Effort.Quick, Rules = ["bogus"] };
+        Assert.ThrowsAny<ArgumentException>(() => Ladder.Build(options, Info7z(), dict, "x"));
     }
 }

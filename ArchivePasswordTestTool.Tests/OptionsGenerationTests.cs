@@ -7,12 +7,15 @@ public sealed class OptionsGenerationTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), $"ApttOpt{Guid.NewGuid():N}");
     private readonly string _archive;
+    private readonly string _dict;
 
     public OptionsGenerationTests()
     {
         Directory.CreateDirectory(_dir);
         _archive = Path.Combine(_dir, "dummy.7z");
         File.WriteAllText(_archive, "x"); // -F 仅校验存在性
+        _dict = Path.Combine(_dir, "dict.txt");
+        File.WriteAllText(_dict, "a\n");
     }
 
     public void Dispose()
@@ -121,10 +124,29 @@ public sealed class OptionsGenerationTests : IDisposable
     [Fact]
     public void ParseRepeatableFlags()
     {
-        var options = ParseWithEmbedded("-p", "a", "-p", "b", "-Builtin", "common", "-Rules", "lower");
+        var options = ParseWithEmbedded("-D", _dict, "-p", "a", "-p", "b", "-Builtin", "common", "-Rules", "lower");
         Assert.Equal(new[] { "a", "b" }, options.LiteralPasswords.ToArray());
         Assert.Equal(new[] { "common" }, options.Builtins.ToArray());
         Assert.Equal(new[] { "lower" }, options.Rules.ToArray());
+    }
+
+    [Fact]
+    public void ParseRulesWithoutDictionaryThrows()
+    {
+        // -Rules 只作用于 -D 词表：单独给出必须在参数阶段报错，而不是运行到 Ladder.Build 才抛「无候选源」
+        Assert.Throws<ArgumentException>(() => ParseWithEmbedded("-Rules", "leet"));
+        Assert.Throws<ArgumentException>(() => ParseWithEmbedded("-p", "a", "-Rules", "leet"));
+        Assert.Throws<ArgumentException>(() => ParseWithEmbedded("-Mask", "?l?l", "-Rules", "leet"));
+    }
+
+    [Fact]
+    public void DefaultIncrementalCharsetStartsWithDigits()
+    {
+        // -Charset 缺省与 deep 档 incremental-4 阶段同一顺序：0-9 后接 a-z
+        var options = new Options { IncrementalMaxLen = 1 };
+        var source = options.BuildExplicitSources().Single();
+        Assert.Equal(Options.DefaultIncrementalCharset, "0123456789abcdefghijklmnopqrstuvwxyz");
+        Assert.Equal("0", source.Read().First());
     }
 
     [Fact]
