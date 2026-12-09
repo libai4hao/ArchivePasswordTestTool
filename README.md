@@ -14,7 +14,8 @@
 - **多个密码字典按顺序合并测试**：`-D` 可重复，前一个字典的密码优先测试，跨文件自动去重
 - **批量处理**：`-F` 可重复，既可传多个压缩包，也可传文件夹（递归扫描，只收 7z/zip/rar/SFX/分卷首卷）
 - **交互式下一轮**：无参数启动时，处理完成后可继续选择新的压缩包，沿用上一轮字典
-- **无需字典也能猜**：`-p` 直给密码、`-Mask` 掩码、`-Range` 数字区间、`-Incremental` 增量爆破、`-Rules` 字典规则变换、`-Builtin` 内置常用库（common / common-zh / keyboard）
+- **无需字典也能猜**：`-p` 直给密码、`-Mask` 掩码、`-Range` 数字区间、`-Incremental` 增量爆破、`-Builtin` 内置常用库（common / common-zh / keyboard / all）
+- **字典规则变换**：`-D dict.txt -Rules leet` 对词表逐词做 `lower/upper/capitalize/swapcase/leet/reverse` 变换；必须与 `-D` 同用（它变换的是词典，单独给出会直接报参数错误）
 - **密码猜不中时自动升级（回退阶梯）**：字典跑完未命中时按 `quick / standard / deep` 档位依次尝试规则变体、内置库、日期、PIN、掩码与增量；未指定 `-Effort` 时按格式取默认档（ZipCrypto / ZIP AES → standard，7z / RAR → quick），`-NoFallback` 可退回「只跑字典」
 - **可选 GPU 加速（AMD/OpenCL）**：header 加密 7z 与 WinZip AES ZIP 可交给同目录的 hashcat 计算；
   候选密码仍由 7z.dll 最终确认，`-NoGpu` 可强制回退 CPU
@@ -32,7 +33,7 @@ ArchivePasswordTestTool.exe -D <字典文件> [-D <字典文件> ...] -F <压缩
 
 | 参数 | 说明 | 默认 |
 |------|------|------|
-| `-D` | 密码字典文件，可重复；按出现顺序合并并去重，每行一个密码。给出 `-p`/`-Mask` 等候选生成参数时可省略 | 无 |
+| `-D` | 密码字典文件，可重复；按出现顺序合并并去重，每行一个密码。给出 `-p`/`-Mask` 等候选生成参数时可省略（`-Rules` 除外，它必须有 `-D`） | 无 |
 | `-F` | 要测试的压缩包路径或文件夹，可重复；分卷包请传入第一个分卷 | 无 |
 | `-lib` | 指定 7z.dll 路径 | 自动查找已安装 7-Zip → 内嵌版 |
 | `-Api` | 覆盖在线密码共享服务地址 | `OnlineService.DefaultServiceUrl` |
@@ -73,10 +74,11 @@ ArchivePasswordTestTool.exe -D <字典文件> [-D <字典文件> ...] -F <压缩
 | `-Charset1..4 <字符>` | 掩码自定义字符集（对应 `?1`–`?4`） | 无 |
 | `-Range <起> <止> [宽度] [步长]` | 数字区间，如 `-Range 0 9999 4` 生成 0000–9999 | 步长 1 |
 | `-Incremental <最大长度>` | 增量爆破（1..最大长度，最大 12） | 无 |
-| `-Charset <字符>` | 增量爆破字符集 | `0-9a-z` |
+| `-Charset <字符>` | 增量爆破字符集（顺序即产出顺序） | `0123456789abcdefghijklmnopqrstuvwxyz`（0-9 后接 a-z） |
 | `-MinLen <n>` | 增量爆破起始长度 | 1 |
-| `-Rules <规则>` | 对字典逐词变换，可重复：`lower/upper/capitalize/swapcase/leet/reverse` | 无 |
-| `-Builtin <库名>` | 内置常用库，可重复：`common`(170) / `common-zh`(171) / `keyboard`(87) | 无 |
+| `-Builtin <库名>` | 内置常用库，可重复：`common`(170) / `common-zh`(171) / `keyboard`(87)；`all` 依次跑三库 | 无 |
+
+`-Rules` 不在此表：它变换的是 `-D` 词表，必须与 `-D` 同用（规则名 `lower/upper/capitalize/swapcase/leet/reverse`，见[回退阶梯](#回退阶梯密码猜不中时)）。
 
 ```text
 # 掩码：首字母大写 + 4 位小写 + 2 位数字
@@ -85,7 +87,7 @@ ArchivePasswordTestTool.exe -Mask "?u?l?l?l?l?d?d" -F secret.7z
 # 4 位 PIN
 ArchivePasswordTestTool.exe -Range 0 9999 4 -F secret.zip
 
-# 字典 + leet 变换（Pass → P455）
+# 字典 + leet 变换（Pass → P455）；-Rules 必须配 -D
 ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 ```
 
@@ -99,7 +101,7 @@ ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 | `standard` | quick + 日期(1970–2035) / 4 位 PIN / `?l?l?l?l` / 6 位 PIN | 约 10 分钟 |
 | `deep` | standard + 6 位数字掩码 / 词+2 位数字掩码 / 4 位增量(36 字符) | 约 45 分钟 |
 
-字典存在时，阶梯最前还有 `wordlist`（原词）与 `wordlist-rules`（lower/upper/capitalize/leet 四规则、**不重测原词**）两阶段。
+字典存在时，阶梯最前还有 `wordlist`（原词）与 `wordlist-rules`（默认 lower/upper/capitalize/leet 四规则、**不重测原词**；给了 `-Rules` 则按给定规则）两阶段。
 
 | 参数 | 说明 | 默认 |
 |------|------|------|
@@ -107,7 +109,7 @@ ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 | `-NoFallback` | 只跑字典与显式候选，不升级内置阶梯 | 关闭 |
 | `-Budget <秒>` | 全局时间预算，耗尽即停（记超时） | 无 |
 | `-Expect <密码>` | 校验找到的密码是否等于期望值，不一致置退出码 1 | 无 |
-| `-ExpectFile <路径>` | 从文件读期望密码（取首行） | 无 |
+| `-ExpectFile <路径>` | 答案文件：每行 `<压缩包文件名> <密码>`，空格/制表符分隔，按本包文件名（忽略大小写）取匹配行；`-Expect` 优先 | 无 |
 | `-FailureLog <路径>` | 失败清单 JSONL 路径 | `<压缩包目录>/aptt-failures.jsonl` |
 | `-NoFailureLog` | 不写失败清单 | 写入 |
 

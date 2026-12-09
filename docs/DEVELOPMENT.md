@@ -100,7 +100,8 @@ ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBat
 ① 显式候选（-p/-Mask/-Range/-Incremental/-Builtin）最先
 ② -D 词表 → wordlist（600s）
    NoFallback 到此为止（一个源都没有则返回空，调用方报 NoCandidateSource）
-③ wordlist-rules（lower/upper/capitalize/leet，include_original=false，600s）
+③ wordlist-rules（默认 lower/upper/capitalize/leet，include_original=false，600s；
+   显式给 -Rules 时按给定规则，-Rules 必须配 -D，缺 -D 在 Options.Parse 阶段报错）
 ④ common / common-zh / keyboard（各 60s）          ← quick 起
 ⑤ dates(120s) / pin-4(30s) / mask-llll(60s) / pin-6(180s)   ← standard 起
 ⑥ mask-dddddd(300s) / mask-word-dd(900s) / incremental-4(900s)  ← deep
@@ -332,9 +333,11 @@ $zip2$*0*<mode>*0*<salt>*<verify>*<cipherLen>*<cipher>*<auth>*$/zip2$
 
 ### 阈值与探测成本
 
-阈值按本机实测折算（RX 6650 XT）：
+阈值按本机实测折算（RX 6650 XT）。**下表 GPU 列是 hashcat 内核候选率，不是端到端吞吐**——
+端到端另受 stdin 喂词、outfile 轮询与逐条过 7z.dll 限制，实测约 3,900 个/秒（详见上方
+「性能边界与隐式不变量」章），两者不可混用：
 
-| 格式 | CPU | GPU | 固定开销 | 回本点 | 默认阈值 |
+| 格式 | CPU | GPU 内核速率 | 固定开销 | 回本点 | 默认阈值 |
 |------|-----|-----|----------|--------|----------|
 | header 7z | ≈1.2k/s | ≈468k/s | ≈13 s | ≈16k 行 | 25,000 |
 | ZIP AES | ≈33k/s | ≈1.34M/s | ≈13 s | ≈440k 行 | 500,000 |
@@ -579,8 +582,8 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `EndToEndTests.EmbeddedSevenZipWorksWhenNoInstalledSevenZip` | 强制走内嵌 dll 时真的能解包破密（语言无关判据：exit 0 + ASCII 密码命中） |
 | `MemberPathGuardTests` / `ExtractionTests` | S1 解压成员路径护栏（绝对路径/`..`/ADS/设备名/尾点空格）与真实解包 |
 | `CursorTests` | S2 游标契约与并发用法（并发纯 Pop / 并发纯 PopBatch / 顺序混用） |
-| `CandidateSourceTests` / `StreamingCursorTests` / `OptionsGenerationTests` | S3 候选算法保真（掩码/区间/增量/规则/日期/内置库，期望值用真实 archpass 实测）与生成参数解析 |
-| `LadderTests` | S4 档位阶段表、NoFallback、显式候选优先、wordlist-rules 不含原词（Total=base×4）、ParseEffort |
+| `CandidateSourceTests` / `StreamingCursorTests` / `OptionsGenerationTests` | S3 候选算法保真（掩码/区间/增量/规则/日期/内置库，期望值用真实 archpass 实测）与生成参数解析（含 `-Rules` 缺 `-D` 报错、`-Charset` 缺省 0-9 在前） |
+| `LadderTests` | S4 档位阶段表、NoFallback、显式候选优先、wordlist-rules 不含原词（Total=base×4）、`-Rules` 覆盖默认规则集、未知规则报错、ParseEffort |
 | `FailureLogTests` | S4 失败清单 kind 分类、JSONL 追加、`-NoFailureLog` 关闭、找到且解压正常不记录 |
 | `EndToEndTests`（S4 新增 6 例） | `-p` 无字典破解、NoFallback 无源 exit 1、`-Expect` 不一致 exit 1 / 一致 exit 0、`-Mask` 现场建包破解、`-Budget` 超时 exit 0 |
 | `InvariantTests` | 隐式不变量真值表：单方法 exactly-once、Reset/Prepend 语义、`Total` 可空、控制字符过滤、GPU 阈值边界、批大小公式、无静默漏测、跨阶段不去重（30 例，含 6 条 CORRECTION） |

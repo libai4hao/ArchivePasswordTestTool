@@ -2,7 +2,7 @@
 
 ArchivePasswordTestTool 用 7-Zip 引擎对加密压缩包做密码字典测试，
 支持多字典、多压缩包/文件夹、交互式下一轮，以及可选的 hashcat GPU 加速(已适配AMD显卡)。
-2.6.0 起新增：破解后自动解压、无需字典的候选生成（掩码/区间/增量/规则/内置库）、密码猜不中时的回退阶梯与失败清单。
+2.6.0 起新增：破解后自动解压、无需字典的候选生成（掩码/区间/增量/内置库）、字典规则变换（`-Rules`，需配 `-D`）、密码猜不中时的回退阶梯与失败清单。
 构建与打包见 [构建教程](BUILD.md)，架构与取舍见 [开发文档](DEVELOPMENT.md)。
 
 ## 1. 快速开始
@@ -21,7 +21,7 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 
 | 参数 | 说明 | 默认 |
 |------|------|------|
-| `-D` | 密码字典文件，可重复；按出现顺序合并并全局去重。给出 `-p`/`-Mask` 等候选生成参数时可省略 | 无 |
+| `-D` | 密码字典文件，可重复；按出现顺序合并并全局去重。给出 `-p`/`-Mask` 等候选生成参数时可省略（`-Rules` 除外，它必须配 `-D`） | 无 |
 | `-F` | 压缩包或文件夹，可重复；文件夹递归扫描 `.7z/.zip/.rar/.exe/.001` | 无 |
 | `-lib` | 指定 `7z.dll` 路径 | 已安装 7-Zip → 程序目录/内嵌版 |
 | `-Api` | 覆盖在线密码共享服务地址（非 HTTPS 且非本机地址时会先提示明文传输风险） | 内置服务地址 |
@@ -81,14 +81,15 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `-Charset1..4 <字符>` | 掩码自定义字符集，对应 `?1`–`?4` | 无 |
 | `-Range <起> <止> [宽度] [步长]` | 数字区间，如 `-Range 0 9999 4` → 0000–9999 | 步长 1 |
 | `-Incremental <最大长度>` | 增量爆破（起始长度..最大长度，最大 12） | 无 |
-| `-Charset <字符>` | 增量爆破字符集 | `0123456789abcdefghijklmnopqrstuvwxyz` |
+| `-Charset <字符>` | 增量爆破字符集（顺序即产出顺序） | `0123456789abcdefghijklmnopqrstuvwxyz`（0-9 后接 a-z） |
 | `-MinLen <n>` | 增量爆破起始长度 | 1 |
-| `-Rules <规则>` | 对字典逐词变换，可重复 | 无 |
-| `-Builtin <库名>` | 内置常用库，可重复 | 无 |
+| `-Builtin <库名>` | 内置常用库，可重复；`all` 依次跑三库 | 无 |
+
+`-Rules` 不在此表：它变换的是 `-D` 词表，必须与 `-D` 同用——单独给出会在参数阶段报错（`-Rules 是词表规则变换，必须同时用 -D 指定词表。`）。它也不作用于 `-p`/`-Mask` 的字面候选。
 
 掩码占位符：`?l` 小写(26) `?u` 大写(26) `?d` 数字(10) `?s` 符号(33) `?a` 全可打印(95) `?b` 全字节(255)；`?1`–`?4` 引用 `-Charset1..4`。其余字符按字面量。
 
-规则（对齐 archpass，单字符变换而非变体展开）：
+规则（`-Rules <规则>`，可重复；对齐 archpass，单字符变换而非变体展开）：
 
 | 规则 | 效果 | 例 |
 |------|------|----|
@@ -98,7 +99,7 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `leet` | a→4 e→3 i→1 o→0 s→5 t→7（含大写） | `Pass` → `P455` |
 | `reverse` | 反转 | `abc` → `cba` |
 
-内置库：`common`(170 条) / `common-zh`(171 条) / `keyboard`(87 条)，整行去重、跳过 `#` 注释。
+内置库：`common`(170 条) / `common-zh`(171 条) / `keyboard`(87 条)，整行去重、跳过 `#` 注释；`-Builtin all` 依次跑三库。
 
 ```text
 # 掩码：首字母大写 + 4 位小写 + 2 位数字
@@ -145,7 +146,7 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
 | `standard` | quick + dates → pin-4 → mask-llll → pin-6 | 约 10 分钟 |
 | `deep` | standard + mask-dddddd → mask-word-dd → incremental-4 | 约 45 分钟 |
 
-字典存在时，阶梯最前还有 `wordlist`（原词，600s）与 `wordlist-rules`（lower/upper/capitalize/leet 四规则、**不重测原词**，600s）。显式候选（`-p`/`-Mask`/`-Range`/`-Incremental`/`-Builtin`）永远最先。
+字典存在时，阶梯最前还有 `wordlist`（原词，600s）与 `wordlist-rules`（默认 lower/upper/capitalize/leet 四规则、**不重测原词**，600s；给了 `-Rules` 时按给定规则、`include_original` 仍为 false）。显式候选（`-p`/`-Mask`/`-Range`/`-Incremental`/`-Builtin`）永远最先。
 
 | 参数 | 说明 | 默认 |
 |------|------|------|
@@ -153,7 +154,7 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
 | `-NoFallback` | 只跑字典与显式候选，不升级 | 关闭 |
 | `-Budget <秒>` | 全局时间预算，耗尽即停（记超时） | 无 |
 | `-Expect <密码>` | 校验找到的密码是否等于期望值 | 无 |
-| `-ExpectFile <路径>` | 从文件读期望密码（取首行） | 无 |
+| `-ExpectFile <路径>` | 答案文件：每行 `<压缩包文件名> <密码>`（空格/制表符分隔），按本包文件名忽略大小写取匹配行；`-Expect` 优先；文件缺失或无匹配行时不校验 | 无 |
 | `-FailureLog <路径>` | 失败清单 JSONL 路径 | `<压缩包目录>/aptt-failures.jsonl` |
 | `-NoFailureLog` | 不写失败清单 | 写入 |
 
