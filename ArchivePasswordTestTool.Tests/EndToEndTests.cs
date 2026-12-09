@@ -152,6 +152,68 @@ public sealed class EndToEndTests(TestDataFixture fx, ITestOutputHelper output)
         }
     }
 
+    // ---- S4 回退阶梯 / 生成源 / 预算 / 校验 ----
+
+    [Fact]
+    public void LiteralPasswordCracksWithoutDictionary()
+    {
+        var (ExitCode, Output) = RunTool(
+            $"-p {TestDataFixture.CorrectPassword} -F \"{fx.Archive("Secret.7z")}\" -NoFallback -NoQuery -NoExtract");
+        Assert.Equal(0, ExitCode);
+        Assert.Contains(TestDataFixture.CorrectPassword, Output);
+    }
+
+    [Fact]
+    public void NoFallbackWithoutAnySourceFails()
+    {
+        var (ExitCode, _) = RunTool($"-F \"{fx.Archive("Secret.7z")}\" -NoFallback -NoQuery -NoExtract");
+        Assert.Equal(1, ExitCode);
+    }
+
+    [Fact]
+    public void ExpectMismatchSetsExitOneButReportsActualPassword()
+    {
+        var (ExitCode, Output) = RunTool(
+            $"-p {TestDataFixture.CorrectPassword} -F \"{fx.Archive("Secret.7z")}\" -NoFallback -NoQuery -NoExtract -Expect DefinitelyWrong");
+        Assert.Equal(1, ExitCode);
+        Assert.Contains(TestDataFixture.CorrectPassword, Output);
+    }
+
+    [Fact]
+    public void ExpectMatchKeepsExitZero()
+    {
+        var (ExitCode, _) = RunTool(
+            $"-p {TestDataFixture.CorrectPassword} -F \"{fx.Archive("Secret.7z")}\" -NoFallback -NoQuery -NoExtract -Expect {TestDataFixture.CorrectPassword}");
+        Assert.Equal(0, ExitCode);
+    }
+
+    [Fact]
+    public void MaskGeneratesAndCracksPassword()
+    {
+        string archivePath = Path.Combine(Path.GetTempPath(), $"ApttMask{Guid.NewGuid():N}.7z");
+        try
+        {
+            CreateArchiveWithPassword(archivePath, "ab12");
+            var (ExitCode, Output) = RunTool(
+                $"-Mask \"?l?l?d?d\" -F \"{archivePath}\" -NoFallback -NoQuery -NoExtract");
+            Assert.Equal(0, ExitCode);
+            Assert.Contains("ab12", Output);
+        }
+        finally
+        {
+            File.Delete(archivePath);
+        }
+    }
+
+    [Fact]
+    public void GlobalBudgetStopsLadderWithTimeout()
+    {
+        // 巨大键空间 + 1 秒全局预算：到点停止，未找到 → exit 0（无 -Expect）
+        var (ExitCode, _) = RunTool(
+            $"-Mask \"?l?l?l?l?l?l\" -F \"{fx.Archive("Secret.7z")}\" -NoFallback -NoQuery -NoExtract -NoGpu -Budget 1");
+        Assert.Equal(0, ExitCode);
+    }
+
     /// <summary>用 7-Zip CLI 现场创建一个指定密码的压缩包（密码通过 ArgumentList 传递，不经 shell）</summary>
     private void CreateArchiveWithPassword(string archivePath, string password)
     {

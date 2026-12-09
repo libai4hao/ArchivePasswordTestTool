@@ -1,0 +1,148 @@
+using ArchivePasswordTestTool.Candidates;
+
+namespace ArchivePasswordTestTool
+{
+    /// <summary>阶段状态（archpass CrackStatus 对齐，另加 PasswordMismatch 供 -Expect）</summary>
+    internal enum StageStatus
+    {
+        Found,
+        Exhausted,
+        Timeout,
+        Error,
+        Skipped,
+        Interrupted,
+        PasswordMismatch,
+    }
+
+    /// <summary>单阶段结果</summary>
+    internal sealed record StageOutcome(string Name, StageStatus Status, long Attempts, TimeSpan Elapsed, string? Password);
+
+    /// <summary>整条阶梯结果</summary>
+    internal sealed record LadderOutcome(
+        StageStatus Status, string? Password, string Stage, long Attempts,
+        IReadOnlyList<StageOutcome> Stages, string? Error);
+
+    /// <summary>阶段预算：尝试数软上限 + 时间上限</summary>
+    internal readonly record struct StageLimits(long? MaxAttempts, TimeSpan? TimeLimit);
+
+    /// <summary>阶梯档位</summary>
+    internal enum Effort
+    {
+        Quick,
+        Standard,
+        Deep,
+    }
+
+    /// <summary>一级阶梯：名称 + 游标工厂（重跑时新建而非复用）+ 预算 + 总量</summary>
+    internal sealed record LadderStage(string Name, Func<ICandidateCursor> Factory, StageLimits Limits, long? Total);
+
+    /// <summary>
+    /// 回退阶梯构建（archpass strategies.default_stages 对齐，v3 定稿）：
+    /// 显式候选（-p/-Mask/-Range/-Incremental/-Builtin）最先；其后按 effort 升级。
+    /// wordlist-rules 固定 lower/upper/capitalize/leet 且 include_original=false（修掉 archpass 重测正本的缺陷）。
+    /// </summary>
+    internal static class Ladder
+    {
+        /// <summary>effort 档判定用的 ZIP AES 字典阈值（与 GPU 回本点常量语义独立，勿共用）</summary>
+        private const long EffortAesDictThreshold = 500_000;
+
+        private static readonly string[] WordlistRules = ["lower", "upper", "capitalize", "leet"];
+
+        public static Effort ParseEffort(string? value)
+        {
+            return (value ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "quick" => Effort.Quick,
+                "standard" => Effort.Standard,
+                "deep" => Effort.Deep,
+                "" => Effort.Standard, // 占位，实际由 DefaultEffort 覆盖
+                _ => throw new ArgumentException($"unknown effort '{value}' (choose from quick, standard, deep)"),
+            };
+        }
+
+        /// <summary>按格式取默认档（v3 §4.3.3）：ZipCrypto=standard；ZIP AES=standard(&lt;50万)/quick；7z/RAR=quick</summary>
+        public static Effort DefaultEffort(ArchiveInfo info, string archivePath, long dictionaryCount)
+        {
+            if (info.Type == SevenZipGuids.CLSID_CFormatZip)
+            {
+                bool aes = ZipAesHashReader.TryRead(archivePath, out _, out _);
+                if (aes)
+                {
+                    return dictionaryCount < EffortAesDictThreshold ? Effort.Standard : Effort.Quick;
+                }
+                return Effort.Standard;
+            }
+
+            return Effort.Quick;
+        }
+
+        /// <summary>
+        /// 构建阶段表。dictionary 为 null 时跳过 wordlist/wordlist-rules。
+        /// NoFallback 时只保留显式候选（含 -D 词表），不升级；一个都没有则返回空（调用方报错）。
+        /// </summary>
+        public static List<LadderStage> Build(Options options, ArchiveInfo info, PasswordDictionary? dictionary, string archivePath)
+        {
+            var stages = new List<LadderStage>();
+            long dictCount = dictionary?.WordCount ?? 0;
+
+            // ① 显式候选最先（-p/-Mask/-Range/-Incremental/-Builtin）
+            foreach (ICandidateSource source in options.BuildExplicitSources())
+            {
+                stages.Add(FromSource(source.Name, source, new StageLimits(null, null)));
+            }
+
+            // ② -D 词表作为 wordlist 阶段（无论是否 NoFallback）
+            if (dictionary is not null)
+            {
+                stages.Add(new LadderStage(
+                    "wordlist",
+                    () => { dictionary.Reset(null); return new MaterializedCursor(dictionary); },
+                    new StageLimits(null, TimeSpan.FromSeconds(600)),
+                    dictCount));
+            }
+
+            if (options.NoFallback)
+            {
+                return stages;
+            }
+
+            Effort effort = options.Effort ?? DefaultEffort(info, archivePath, dictCount);
+
+            // ③ wordlist-rules（复用内存词表快照，不带原词）
+            if (dictionary is not null)
+            {
+                var rules = new RulesSource(new DictionarySnapshotSource(dictionary), WordlistRules, includeOriginal: false);
+                stages.Add(FromSource("wordlist-rules", rules, new StageLimits(null, TimeSpan.FromSeconds(600))));
+            }
+
+            // ④ 内置库（quick 起）
+            stages.Add(FromSource("common", BuiltinLibraries.AsSource("common"), Sec(60)));
+            stages.Add(FromSource("common-zh", BuiltinLibraries.AsSource("common-zh"), Sec(60)));
+            stages.Add(FromSource("keyboard", BuiltinLibraries.AsSource("keyboard"), Sec(60)));
+
+            // ⑤ standard 起
+            if (effort is Effort.Standard or Effort.Deep)
+            {
+                stages.Add(FromSource("dates", new DateSource(1970, 2035), Sec(120)));
+                stages.Add(FromSource("pin-4", new NumericRangeSource(0, 9999, width: 4), Sec(30)));
+                stages.Add(FromSource("mask-llll", new MaskSource("?l?l?l?l"), Sec(60)));
+                stages.Add(FromSource("pin-6", new NumericRangeSource(0, 999999, width: 6), Sec(180)));
+            }
+
+            // ⑥ deep
+            if (effort is Effort.Deep)
+            {
+                stages.Add(FromSource("mask-dddddd", new MaskSource("?d?d?d?d?d?d"), Sec(300)));
+                stages.Add(FromSource("mask-word-dd", new MaskSource("?u?l?l?l?l?d?d"), Sec(900)));
+                stages.Add(FromSource("incremental-4", new IncrementalSource("0123456789abcdefghijklmnopqrstuvwxyz", 1, 4), Sec(900)));
+            }
+
+            return stages;
+        }
+
+        private static StageLimits Sec(int seconds) => new(null, TimeSpan.FromSeconds(seconds));
+
+        private static LadderStage FromSource(string name, ICandidateSource source, StageLimits limits) =>
+            new(name, () => new StreamingCursor(source), limits, source.Total);
+    }
+}

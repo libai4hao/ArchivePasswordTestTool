@@ -1172,6 +1172,69 @@ namespace ArchivePasswordTestTool.Properties
             }
         }
 
+        /// <summary>查找类似 No candidate source given. 的本地化字符串（-NoFallback 且无候选源）。</summary>
+        public static string NoCandidateSource
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("NoCandidateSource", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Stage: {0} 的本地化字符串（阶梯阶段开始提示）。</summary>
+        public static string StageStarting
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("StageStarting", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Stage {0} failed. 的本地化字符串（阶段执行错误）。</summary>
+        public static string StageFailed
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("StageFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Stage: {0} ({1}) 的本地化字符串（结果文件命中阶段行）。</summary>
+        public static string StageResultLine
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("StageResultLine", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似   {0}: {1}, {2} tested, {3} 的本地化字符串（结果文件逐阶段明细）。</summary>
+        public static string StageDetailLine
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("StageDetailLine", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Expected password does not match 的本地化字符串（-Expect 校验结论）。</summary>
+        public static string ExpectMismatchLine
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExpectMismatchLine", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Stage 的本地化字符串（批量汇总表阶段列）。</summary>
+        public static string BatchSummaryStage
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("BatchSummaryStage", resourceCulture);
+            }
+        }
+
         /// <summary>查找类似 Extracted to {0}: {1} file(s), {2} byte(s) 的本地化字符串（结果文件解压行）。</summary>
         public static string ExtractResultLine
         {

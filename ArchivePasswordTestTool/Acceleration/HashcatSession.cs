@@ -8,7 +8,8 @@ namespace ArchivePasswordTestTool
         string? Password,
         long Submitted,
         bool Failed,
-        string Error);
+        string Error,
+        bool TimedOut = false);
 
     /// <summary>
     /// 一次 hashcat 会话：把字典按顺序经 stdin 灌入，轮询 outfile 获取候选，
@@ -22,7 +23,8 @@ namespace ArchivePasswordTestTool
             string hashLine,
             ICandidateCursor cursor,
             Func<string, bool> confirm,
-            Action<long>? onProgress)
+            Action<long>? onProgress,
+            int? runtimeSeconds = null)
         {
             string tempDirectory = Path.Combine(
                 Path.GetTempPath(),
@@ -101,6 +103,13 @@ namespace ArchivePasswordTestTool
                 {
                     Add("-d");
                     Add(deviceId.ToString());
+                }
+
+                // 阶段/全局预算到点由 hashcat 自行退出（退出码 4），不触发 CPU 重跑
+                if (runtimeSeconds is int runtime && runtime > 0)
+                {
+                    Add("--runtime");
+                    Add(runtime.ToString());
                 }
 
                 process = Process.Start(startInfo);
@@ -264,6 +273,13 @@ namespace ArchivePasswordTestTool
                 if (process.ExitCode is 0 or 1)
                 {
                     return new HashcatRunResult(null, totalSubmitted, false, string.Empty);
+                }
+
+                // 4=aborted by runtime（--runtime 到点正常停止）：记 Timeout，不触发 CPU 重跑。
+                // 2/3/5 等视同异常停止，仍按失败回退（保守）。
+                if (process.ExitCode == 4)
+                {
+                    return new HashcatRunResult(null, totalSubmitted, false, string.Empty, TimedOut: true);
                 }
 
                 return new HashcatRunResult(

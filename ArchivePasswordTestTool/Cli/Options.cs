@@ -76,6 +76,29 @@ namespace ArchivePasswordTestTool
             LiteralPasswords.Count > 0 || Mask is not null || Range is not null
             || IncrementalMaxLen is not null || Rules.Count > 0 || Builtins.Count > 0;
 
+        // ---- S4 阶梯 / 预算 / 校验 / 失败清单参数（v3 §4.6）----
+
+        /// <summary>-Effort / APTT_EFFORT：阶梯档位；null = 按格式取默认</summary>
+        public Effort? Effort { get; init; }
+
+        /// <summary>-NoFallback：只跑显式候选，不升级阶梯</summary>
+        public bool NoFallback { get; init; }
+
+        /// <summary>-Budget：全局预算（秒），从首阶段计时</summary>
+        public double? BudgetSeconds { get; init; }
+
+        /// <summary>-Expect：期望密码，不一致记 PasswordMismatch 且 exit 1</summary>
+        public string? Expect { get; init; }
+
+        /// <summary>-ExpectFile：期望答案文件（一行「文件名 密码」）</summary>
+        public string? ExpectFile { get; init; }
+
+        /// <summary>-FailureLog：失败清单 JSONL 路径（缺省 &lt;目标目录&gt;/aptt-failures.jsonl）</summary>
+        public string? FailureLogPath { get; init; }
+
+        /// <summary>-NoFailureLog：关闭失败清单</summary>
+        public bool NoFailureLog { get; init; }
+
         /// <summary>-Range 解析结果</summary>
         public sealed record RangeSpec(long Start, long End, int? Width, int Step);
 
@@ -152,7 +175,29 @@ namespace ArchivePasswordTestTool
                 IncrementalMinLen = Arguments.GetParameter(args, "MinLen", 1),
                 Rules = Arguments.GetParameters(args, "Rules"),
                 Builtins = Arguments.GetParameters(args, "Builtin"),
+                Effort = ParseEffortOption(args),
+                NoFallback = HasFlag(args, "NoFallback"),
+                BudgetSeconds = ParseOptionalDouble(args, "Budget"),
+                Expect = Arguments.GetParameter<string>(args, "Expect"),
+                ExpectFile = Arguments.GetParameter<string>(args, "ExpectFile"),
+                FailureLogPath = Arguments.GetParameter<string>(args, "FailureLog"),
+                NoFailureLog = HasFlag(args, "NoFailureLog"),
             };
+        }
+
+        /// <summary>-Effort 优先，其次 APTT_EFFORT；都缺省返回 null（按格式取默认档）</summary>
+        private static Effort? ParseEffortOption(string[] args)
+        {
+            string? raw = Arguments.GetParameter<string>(args, "Effort")
+                ?? Environment.GetEnvironmentVariable("APTT_EFFORT");
+            return string.IsNullOrWhiteSpace(raw) ? null : Ladder.ParseEffort(raw);
+        }
+
+        /// <summary>可空浮点参数：缺省 null，给出但非法则抛出（exit 1）</summary>
+        private static double? ParseOptionalDouble(string[] args, string flag)
+        {
+            string? raw = Arguments.GetParameter<string>(args, flag);
+            return raw is null ? null : double.Parse(raw, System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>是否出现任一生成式候选参数开关（用于放行缺省 -D）</summary>

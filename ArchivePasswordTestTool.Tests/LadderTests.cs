@@ -1,0 +1,108 @@
+namespace ArchivePasswordTestTool.Tests;
+
+/// <summary>S4 阶梯构建：档位阶段表、NoFallback、显式候选优先、wordlist-rules 不带原词。</summary>
+public sealed class LadderTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"ApttLadder{Guid.NewGuid():N}");
+
+    public LadderTests() => Directory.CreateDirectory(_dir);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); } catch { }
+    }
+
+    private PasswordDictionary MakeDict()
+    {
+        string path = Path.Combine(_dir, "d.txt");
+        File.WriteAllText(path, "a\nb\n");
+        return new PasswordDictionary(path);
+    }
+
+    private static ArchiveInfo Info7z() => new() { Type = SevenZipGuids.CLSID_CFormat7z };
+
+    private static List<string> Names(List<LadderStage> stages) => stages.Select(s => s.Name).ToList();
+
+    [Fact]
+    public void NoFallbackWithoutSourcesIsEmpty()
+    {
+        var options = new Options { NoFallback = true };
+        Assert.Empty(Ladder.Build(options, Info7z(), null, "x"));
+    }
+
+    [Fact]
+    public void NoFallbackWithLiteralOnlyRunsLiteral()
+    {
+        var options = new Options { NoFallback = true, LiteralPasswords = ["x"] };
+        Assert.Equal(new[] { "literals" }, Names(Ladder.Build(options, Info7z(), null, "x")));
+    }
+
+    [Fact]
+    public void QuickWithoutDictionaryHasBuiltinsOnly()
+    {
+        var options = new Options { Effort = Effort.Quick };
+        Assert.Equal(new[] { "common", "common-zh", "keyboard" }, Names(Ladder.Build(options, Info7z(), null, "x")));
+    }
+
+    [Fact]
+    public void QuickWithDictionaryPrependsWordlistStages()
+    {
+        using var dict = MakeDict();
+        var options = new Options { Effort = Effort.Quick };
+        Assert.Equal(
+            new[] { "wordlist", "wordlist-rules", "common", "common-zh", "keyboard" },
+            Names(Ladder.Build(options, Info7z(), dict, "x")));
+    }
+
+    [Fact]
+    public void StandardAddsDatesPinsAndMask()
+    {
+        var options = new Options { Effort = Effort.Standard };
+        Assert.Equal(
+            new[] { "common", "common-zh", "keyboard", "dates", "pin-4", "mask-llll", "pin-6" },
+            Names(Ladder.Build(options, Info7z(), null, "x")));
+    }
+
+    [Fact]
+    public void DeepAddsHeavyStages()
+    {
+        var options = new Options { Effort = Effort.Deep };
+        var names = Names(Ladder.Build(options, Info7z(), null, "x"));
+        Assert.Equal(new[] { "mask-dddddd", "mask-word-dd", "incremental-4" }, names[^3..]);
+    }
+
+    [Fact]
+    public void ExplicitSourcesRunFirst()
+    {
+        var options = new Options { Effort = Effort.Quick, LiteralPasswords = ["x"] };
+        Assert.Equal(
+            new[] { "literals", "common", "common-zh", "keyboard" },
+            Names(Ladder.Build(options, Info7z(), null, "x")));
+    }
+
+    [Fact]
+    public void WordlistRulesExcludesOriginalSoTotalIsBaseTimesFour()
+    {
+        using var dict = MakeDict(); // 2 words
+        var options = new Options { Effort = Effort.Quick };
+        var stages = Ladder.Build(options, Info7z(), dict, "x");
+        LadderStage rules = stages.Single(s => s.Name == "wordlist-rules");
+        // include_original=false → 4 规则 × 2 词 = 8（不含原词）
+        Assert.Equal(8, rules.Total);
+    }
+
+    [Theory]
+    [InlineData("quick", "Quick")]
+    [InlineData("STANDARD", "Standard")]
+    [InlineData("deep", "Deep")]
+    public void ParseEffortAcceptsKnown(string text, string expected)
+    {
+        Assert.Equal(Enum.Parse<Effort>(expected), Ladder.ParseEffort(text));
+    }
+
+    [Fact]
+    public void ParseEffortRejectsUnknown()
+    {
+        Assert.ThrowsAny<ArgumentException>(() => Ladder.ParseEffort("bogus"));
+    }
+}

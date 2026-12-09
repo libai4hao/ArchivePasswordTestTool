@@ -177,6 +177,7 @@ namespace ArchivePasswordTestTool
 
             table.AddColumn($"[grey]{Escape(Resources.BatchSummaryArchive)}[/]");
             table.AddColumn($"[grey]{Escape(Resources.BatchSummaryResult)}[/]");
+            table.AddColumn($"[grey]{Escape(Resources.BatchSummaryStage)}[/]");
             table.AddColumn($"[grey]{Escape(Resources.BatchSummaryElapsed)}[/]");
             table.AddColumn($"[grey]{Escape(Resources.BatchSummaryExtract)}[/]");
 
@@ -203,6 +204,7 @@ namespace ArchivePasswordTestTool
                         : outcome.Password is { Length: > 0 } && outcome.Encrypted
                             ? $"[green]{Escape(result)}[/]"
                             : $"[grey]{Escape(result)}[/]",
+                    $"[white]{Escape(outcome.Stage.Length > 0 ? outcome.Stage : "-")}[/]",
                     $"[white]{Escape(outcome.Elapsed.ToString())}[/]",
                     $"[white]{Escape(extract)}[/]");
             }

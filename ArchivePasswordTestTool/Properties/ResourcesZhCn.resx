@@ -427,6 +427,27 @@
   <data name="ExtractNoteSuccess" xml:space="preserve">
     <value>已解压 {0} 个文件到 {1}</value>
   </data>
+  <data name="NoCandidateSource" xml:space="preserve">
+    <value>未提供任何候选源。请用 -D、-p、-Mask、-Range、-Incremental 或 -Builtin 指定。</value>
+  </data>
+  <data name="StageStarting" xml:space="preserve">
+    <value>阶段：{0}</value>
+  </data>
+  <data name="StageFailed" xml:space="preserve">
+    <value>阶段 {0} 失败。</value>
+  </data>
+  <data name="StageResultLine" xml:space="preserve">
+    <value>阶段：{0}（{1}）</value>
+  </data>
+  <data name="StageDetailLine" xml:space="preserve">
+    <value>  {0}：{1}，已测 {2}，耗时 {3}</value>
+  </data>
+  <data name="ExpectMismatchLine" xml:space="preserve">
+    <value>期望密码与上方实际密码不一致。</value>
+  </data>
+  <data name="BatchSummaryStage" xml:space="preserve">
+    <value>阶段</value>
+  </data>
   <data name="ExtractResultLine" xml:space="preserve">
     <value>已解压到 {0}：{1} 个文件，{2} 字节</value>
   </data>

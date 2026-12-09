@@ -427,6 +427,27 @@ You can also download it manually from the releases page.</value>
   <data name="ExtractNoteSuccess" xml:space="preserve">
     <value>Extracted {0} file(s) to {1}</value>
   </data>
+  <data name="NoCandidateSource" xml:space="preserve">
+    <value>No candidate source given. Provide -D, -p, -Mask, -Range, -Incremental or -Builtin.</value>
+  </data>
+  <data name="StageStarting" xml:space="preserve">
+    <value>Stage: {0}</value>
+  </data>
+  <data name="StageFailed" xml:space="preserve">
+    <value>Stage {0} failed.</value>
+  </data>
+  <data name="StageResultLine" xml:space="preserve">
+    <value>Stage: {0} ({1})</value>
+  </data>
+  <data name="StageDetailLine" xml:space="preserve">
+    <value>  {0}: {1}, {2} tested, {3}</value>
+  </data>
+  <data name="ExpectMismatchLine" xml:space="preserve">
+    <value>Expected password does not match the actual password shown above.</value>
+  </data>
+  <data name="BatchSummaryStage" xml:space="preserve">
+    <value>Stage</value>
+  </data>
   <data name="ExtractResultLine" xml:space="preserve">
     <value>Extracted to {0}: {1} file(s), {2} byte(s)</value>
   </data>

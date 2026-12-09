@@ -27,6 +27,21 @@ namespace ArchivePasswordTestTool
             testOut.WriteLine(string.Format(Resources.TestResultArchiveHash, outcome.ArchiveHash));
             testOut.WriteLine(BuildPasswordLine(outcome.Password, outcome.Encrypted));
 
+            // 阶梯明细：命中阶段 + 逐阶段状态/已测/耗时（出了"没找到"也能看出停在哪一级）
+            if (outcome.Stages is { Count: > 0 } stages)
+            {
+                testOut.WriteLine(string.Format(Resources.StageResultLine, outcome.Stage, outcome.Status));
+                foreach (StageOutcome stage in stages)
+                {
+                    testOut.WriteLine(string.Format(Resources.StageDetailLine, stage.Name, stage.Status, stage.Attempts, stage.Elapsed));
+                }
+            }
+
+            if (outcome.Status == StageStatus.PasswordMismatch)
+            {
+                testOut.WriteLine(Resources.ExpectMismatchLine);
+            }
+
             if (outcome.Extract is { } extract)
             {
                 testOut.WriteLine(extract.Error is not null

@@ -67,7 +67,8 @@ namespace ArchivePasswordTestTool
             ICandidateCursor cursor,
             string dllPath,
             ArchiveContext archiveContext,
-            Action<long> onProgress)
+            Action<long> onProgress,
+            int? runtimeSeconds = null)
         {
             bool Confirm(string candidate)
             {
@@ -95,7 +96,8 @@ namespace ArchivePasswordTestTool
                 job.HashLine,
                 cursor,
                 Confirm,
-                onProgress);
+                onProgress,
+                runtimeSeconds);
         }
     }
 }

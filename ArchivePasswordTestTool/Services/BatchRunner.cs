@@ -74,8 +74,11 @@ namespace ArchivePasswordTestTool
                 bool saveResults = interactive
                     && InteractivePrompts.ConfirmSingleKey(Resources.SaveTestResultsPrompt, true);
 
-                // 字典只构建一次（合并/去重/编码探测），每个压缩包开始前 Reset 回起点
-                using var dictionary = new PasswordDictionary(options.DictionaryPaths);
+                // 字典只构建一次（合并/去重/编码探测），每个压缩包开始前 Reset 回起点；
+                // 生成源-only（无 -D）时为 null，阶梯仅跑显式候选与内置库等
+                using PasswordDictionary? dictionary = options.DictionaryPaths.Count > 0
+                    ? new PasswordDictionary(options.DictionaryPaths)
+                    : null;
 
                 int exitCode = 0;
 
@@ -84,6 +87,12 @@ namespace ArchivePasswordTestTool
                     var outcomes = RunBatch(enumeration.Archives, options, dictionary, saveResults);
 
                     if (outcomes.Any(outcome => outcome.Error is not null))
+                    {
+                        exitCode = 1;
+                    }
+
+                    // -Expect 校验不一致：仅当显式给定期望答案时改变退出码语义
+                    if (outcomes.Any(outcome => outcome.Status == StageStatus.PasswordMismatch))
                     {
                         exitCode = 1;
                     }
@@ -145,7 +154,7 @@ namespace ArchivePasswordTestTool
         private static List<TestOutcome> RunBatch(
             IReadOnlyList<string> archives,
             Options options,
-            PasswordDictionary dictionary,
+            PasswordDictionary? dictionary,
             bool saveResults)
         {
             var outcomes = new List<TestOutcome>(archives.Count);
@@ -158,6 +167,8 @@ namespace ArchivePasswordTestTool
                 var outcome = new Runner(new TestJob(archivePath, dictionary, options)).Run(saveResults);
                 outcomes.Add(outcome);
 
+                FailureLog.Append(outcome, options);
+
                 if (outcome.Error is not null)
                 {
                     Ui.WriteError($"{archivePath}: {outcome.Error}");
@@ -168,7 +179,7 @@ namespace ArchivePasswordTestTool
                 {
                     try
                     {
-                        ResultsWriter.Write(outcome, dictionary.DisplayPath);
+                        ResultsWriter.Write(outcome, dictionary?.DisplayPath ?? "(generated)");
                     }
                     catch (Exception ex)
                     {
