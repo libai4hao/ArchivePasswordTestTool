@@ -1135,5 +1135,68 @@ namespace ArchivePasswordTestTool.Properties
                 return EmbeddedResourceManager.GetString("WorkerStartupTimeout", resourceCulture);
             }
         }
+
+        /// <summary>查找类似 Extract 的本地化字符串（批量汇总表解压列）。</summary>
+        public static string BatchSummaryExtract
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("BatchSummaryExtract", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Extraction failed: {0} 的本地化字符串。</summary>
+        public static string ExtractFailedLine
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractFailedLine", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Not enough disk space for extraction; skipped. 的本地化字符串。</summary>
+        public static string ExtractInsufficientSpace
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractInsufficientSpace", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Extracted {0} file(s) to {1} 的本地化字符串。</summary>
+        public static string ExtractNoteSuccess
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractNoteSuccess", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Extracted to {0}: {1} file(s), {2} byte(s) 的本地化字符串（结果文件解压行）。</summary>
+        public static string ExtractResultLine
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractResultLine", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 {0} file(s), {1} B 的本地化字符串（汇总表解压单元格）。</summary>
+        public static string ExtractSummaryCell
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractSummaryCell", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Target directory is not empty; extraction skipped. 的本地化字符串。</summary>
+        public static string ExtractTargetNotEmpty
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractTargetNotEmpty", resourceCulture);
+            }
+        }
     }
 }

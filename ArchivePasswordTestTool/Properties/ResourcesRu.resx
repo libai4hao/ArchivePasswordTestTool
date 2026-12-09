@@ -415,4 +415,25 @@
   <data name="WorkerReplyTimeout" xml:space="preserve">
     <value>Рабочий процесс не отвечает {0} с; работа прервана, чтобы не зависнуть.</value>
   </data>
+  <data name="BatchSummaryExtract" xml:space="preserve">
+    <value>Распаковка</value>
+  </data>
+  <data name="ExtractFailedLine" xml:space="preserve">
+    <value>Ошибка распаковки: {0}</value>
+  </data>
+  <data name="ExtractInsufficientSpace" xml:space="preserve">
+    <value>Недостаточно места на диске; распаковка пропущена.</value>
+  </data>
+  <data name="ExtractNoteSuccess" xml:space="preserve">
+    <value>Извлечено файлов: {0} в {1}</value>
+  </data>
+  <data name="ExtractResultLine" xml:space="preserve">
+    <value>Распаковано в {0}: файлов {1}, байт {2}</value>
+  </data>
+  <data name="ExtractSummaryCell" xml:space="preserve">
+    <value>{0} файл(ов), {1} Б</value>
+  </data>
+  <data name="ExtractTargetNotEmpty" xml:space="preserve">
+    <value>Целевая папка не пуста; распаковка пропущена. Используйте -Overwrite для перезаписи файлов или -X для выбора другой папки.</value>
+  </data>
 </root>

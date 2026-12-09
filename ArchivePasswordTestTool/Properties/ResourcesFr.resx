@@ -415,4 +415,25 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   <data name="WorkerReplyTimeout" xml:space="preserve">
     <value>Le processus de travail ne répond plus depuis {0} secondes ; abandon pour éviter un blocage.</value>
   </data>
+  <data name="BatchSummaryExtract" xml:space="preserve">
+    <value>Extraction</value>
+  </data>
+  <data name="ExtractFailedLine" xml:space="preserve">
+    <value>Échec de l'extraction : {0}</value>
+  </data>
+  <data name="ExtractInsufficientSpace" xml:space="preserve">
+    <value>Espace disque insuffisant ; extraction ignorée.</value>
+  </data>
+  <data name="ExtractNoteSuccess" xml:space="preserve">
+    <value>{0} fichier(s) extrait(s) vers {1}</value>
+  </data>
+  <data name="ExtractResultLine" xml:space="preserve">
+    <value>Extrait vers {0} : {1} fichier(s), {2} octet(s)</value>
+  </data>
+  <data name="ExtractSummaryCell" xml:space="preserve">
+    <value>{0} fichier(s), {1} o</value>
+  </data>
+  <data name="ExtractTargetNotEmpty" xml:space="preserve">
+    <value>Le dossier cible n'est pas vide ; extraction ignorée. Utilisez -Overwrite pour écraser les fichiers, ou -X pour choisir un autre dossier.</value>
+  </data>
 </root>

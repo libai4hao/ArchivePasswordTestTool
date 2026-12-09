@@ -21,7 +21,8 @@ namespace ArchivePasswordTestTool
         long Tested,
         TimeSpan Elapsed,
         string ArchiveHash,
-        string? Error)
+        string? Error,
+        ExtractOutcome? Extract = null)
     {
         public static TestOutcome Failed(string archivePath, string error) =>
             new(archivePath, false, true, null, 0, TimeSpan.Zero, string.Empty, error);
@@ -54,6 +55,7 @@ namespace ArchivePasswordTestTool
         private long dictionaryCount;
         private long testedCount;
         private string? foundPassword;
+        private ExtractOutcome? extractOutcome;
 
         /// <summary>进度刷新节流：50ms 一次足够让进度条与窗口标题看起来连续（Spectre 自身刷新约 10Hz）</summary>
         private const long UiRefreshIntervalMilliseconds = 50;
@@ -257,6 +259,31 @@ namespace ArchivePasswordTestTool
                 Sync.ReportFoundPassword(options.OnlineServiceUrl, archiveHashHex, foundPassword);
             }
 
+            // 破解后默认就地解压（仅主进程；Runner 即主进程路径，worker 不走这里）。
+            // 解压失败不影响破解结果，仅附 ExtractError。
+            if (options.ExtractEnabled && !string.IsNullOrEmpty(foundPassword))
+            {
+                string root = options.ExtractRoot
+                    ?? Path.GetDirectoryName(Path.GetFullPath(archivePath))!;
+                string destination = Path.Combine(root, Options.ArchiveStem(archivePath));
+                extractOutcome = ArchiveContext.Extract(
+                    options.SevenZipDllPath,
+                    archivePath,
+                    foundPassword,
+                    destination,
+                    new ExtractOptions(options.ExtractOverwrite, SkipUnsafeMembers: !options.StrictMembers));
+
+                if (extractOutcome.Error is not null)
+                {
+                    Ui.WriteWarning(string.Format(Resources.ExtractFailedLine, extractOutcome.Error));
+                }
+                else
+                {
+                    Ui.WriteNote(string.Format(
+                        Resources.ExtractNoteSuccess, extractOutcome.FileCount, extractOutcome.Destination));
+                }
+            }
+
             // 结果文件需要 Base64 哈希；放在最后，只有确实要保存时才多读一遍文件
             if (saveResults)
             {
@@ -276,7 +303,8 @@ namespace ArchivePasswordTestTool
                 Interlocked.Read(ref testedCount),
                 stopwatch.Elapsed,
                 archiveHash,
-                Error: null);
+                Error: null,
+                Extract: extractOutcome);
         }
 
         /// <summary>

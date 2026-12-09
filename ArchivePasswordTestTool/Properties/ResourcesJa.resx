@@ -415,4 +415,25 @@
   <data name="WorkerReplyTimeout" xml:space="preserve">
     <value>作業プロセスが {0} 秒間応答しませんでした。メインの停止を避けるため中止しました。</value>
   </data>
+  <data name="BatchSummaryExtract" xml:space="preserve">
+    <value>解凍</value>
+  </data>
+  <data name="ExtractFailedLine" xml:space="preserve">
+    <value>解凍に失敗しました: {0}</value>
+  </data>
+  <data name="ExtractInsufficientSpace" xml:space="preserve">
+    <value>ディスク容量が不足しているため、解凍をスキップしました。</value>
+  </data>
+  <data name="ExtractNoteSuccess" xml:space="preserve">
+    <value>{0} 個のファイルを {1} に解凍しました</value>
+  </data>
+  <data name="ExtractResultLine" xml:space="preserve">
+    <value>解凍先 {0}: {1} ファイル、{2} バイト</value>
+  </data>
+  <data name="ExtractSummaryCell" xml:space="preserve">
+    <value>{0} ファイル / {1} B</value>
+  </data>
+  <data name="ExtractTargetNotEmpty" xml:space="preserve">
+    <value>対象フォルダーが空でないため、解凍をスキップしました。-Overwrite で上書きするか、-X で別のフォルダーを指定してください。</value>
+  </data>
 </root>

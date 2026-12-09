@@ -26,6 +26,13 @@ namespace ArchivePasswordTestTool
             testOut.WriteLine(string.Format(Resources.TestResultElapsedTime, outcome.Elapsed));
             testOut.WriteLine(string.Format(Resources.TestResultArchiveHash, outcome.ArchiveHash));
             testOut.WriteLine(BuildPasswordLine(outcome.Password, outcome.Encrypted));
+
+            if (outcome.Extract is { } extract)
+            {
+                testOut.WriteLine(extract.Error is not null
+                    ? string.Format(Resources.ExtractFailedLine, extract.Error)
+                    : string.Format(Resources.ExtractResultLine, extract.Destination, extract.FileCount, extract.TotalBytes));
+            }
         }
 
         /// <summary>单包批量结束后的"是否打开报告"确认；非交互终端静默跳过</summary>

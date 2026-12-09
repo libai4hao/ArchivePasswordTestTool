@@ -415,4 +415,25 @@ You can also download it manually from the releases page.</value>
   <data name="WorkerReplyTimeout" xml:space="preserve">
     <value>The working process stopped responding for {0} seconds; aborted to avoid a hang.</value>
   </data>
+  <data name="BatchSummaryExtract" xml:space="preserve">
+    <value>Extract</value>
+  </data>
+  <data name="ExtractFailedLine" xml:space="preserve">
+    <value>Extraction failed: {0}</value>
+  </data>
+  <data name="ExtractInsufficientSpace" xml:space="preserve">
+    <value>Not enough disk space for extraction; skipped.</value>
+  </data>
+  <data name="ExtractNoteSuccess" xml:space="preserve">
+    <value>Extracted {0} file(s) to {1}</value>
+  </data>
+  <data name="ExtractResultLine" xml:space="preserve">
+    <value>Extracted to {0}: {1} file(s), {2} byte(s)</value>
+  </data>
+  <data name="ExtractSummaryCell" xml:space="preserve">
+    <value>{0} file(s), {1} B</value>
+  </data>
+  <data name="ExtractTargetNotEmpty" xml:space="preserve">
+    <value>Target directory is not empty; extraction skipped. Use -Overwrite to overwrite files, or -X to choose another directory.</value>
+  </data>
 </root>

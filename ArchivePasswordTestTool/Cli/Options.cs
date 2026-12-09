@@ -29,6 +29,18 @@ namespace ArchivePasswordTestTool
         /// <summary>禁用 GPU/hashcat 加速（-NoGpu 或 APTT_GPU=0）</summary>
         public bool NoGpu { get; init; }
 
+        /// <summary>破解后是否就地解压（默认开启，-NoExtract 或 APTT_EXTRACT=0 关闭）</summary>
+        public bool ExtractEnabled { get; init; } = true;
+
+        /// <summary>解压根目录（-X）；为空时用压缩包所在目录。实际解压到 根目录/压缩包名/</summary>
+        public string? ExtractRoot { get; init; }
+
+        /// <summary>目标非空时是否强行覆盖（-Overwrite）；逐文件覆盖，不清空目录</summary>
+        public bool ExtractOverwrite { get; init; }
+
+        /// <summary>非法成员是否整包失败（-StrictMembers）；默认跳过该成员</summary>
+        public bool StrictMembers { get; init; }
+
         /// <summary>大小写不敏感的开关检测</summary>
         private static bool HasFlag(string[] args, string name)
         {
@@ -70,7 +82,47 @@ namespace ArchivePasswordTestTool
                 ReportOnline = !HasFlag(args, "NoReport"),
                 NoGpu = HasFlag(args, "NoGpu")
                     || Environment.GetEnvironmentVariable("APTT_GPU") == "0",
+                ExtractEnabled = !HasFlag(args, "NoExtract")
+                    && Environment.GetEnvironmentVariable("APTT_EXTRACT") != "0",
+                ExtractRoot = Arguments.GetParameter<string>(args, "X"),
+                ExtractOverwrite = HasFlag(args, "Overwrite"),
+                StrictMembers = HasFlag(args, "StrictMembers"),
             };
+        }
+
+        /// <summary>
+        /// 解压目录名：取压缩包名去掉末尾扩展名；分卷先剥序号后缀（.001 / .part1）再去扩展名。
+        /// 例：Secret.7z → Secret；SecretSplit.7z.001 → SecretSplit；SecretSfx.exe → SecretSfx。
+        /// </summary>
+        public static string ArchiveStem(string archivePath)
+        {
+            string name = Path.GetFileName(archivePath);
+
+            // 分卷序号后缀：.001 / .01（2-3 位纯数字）
+            int dot = name.LastIndexOf('.');
+            if (dot > 0)
+            {
+                string suffix = name[(dot + 1)..];
+                if (suffix.Length is 2 or 3 && suffix.All(char.IsAsciiDigit))
+                {
+                    name = name[..dot];
+                }
+            }
+
+            // RAR 分卷：.part1.rar → 剥 .part1
+            int partIdx = name.LastIndexOf(".part", StringComparison.OrdinalIgnoreCase);
+            if (partIdx > 0)
+            {
+                string between = name[(partIdx + ".part".Length)..];
+                int nextDot = between.IndexOf('.');
+                string digits = nextDot >= 0 ? between[..nextDot] : between;
+                if (digits.Length > 0 && digits.All(char.IsAsciiDigit))
+                {
+                    name = name[..partIdx] + (nextDot >= 0 ? between[nextDot..] : string.Empty);
+                }
+            }
+
+            return Path.GetFileNameWithoutExtension(name);
         }
 
         /// <summary>

@@ -415,4 +415,25 @@
   <data name="WorkerReplyTimeout" xml:space="preserve">
     <value>工作进程 {0} 秒无响应，为避免主进程一起挂死，已终止本次测试。</value>
   </data>
+  <data name="BatchSummaryExtract" xml:space="preserve">
+    <value>解压</value>
+  </data>
+  <data name="ExtractFailedLine" xml:space="preserve">
+    <value>解压失败：{0}</value>
+  </data>
+  <data name="ExtractInsufficientSpace" xml:space="preserve">
+    <value>磁盘空间不足，已跳过解压。</value>
+  </data>
+  <data name="ExtractNoteSuccess" xml:space="preserve">
+    <value>已解压 {0} 个文件到 {1}</value>
+  </data>
+  <data name="ExtractResultLine" xml:space="preserve">
+    <value>已解压到 {0}：{1} 个文件，{2} 字节</value>
+  </data>
+  <data name="ExtractSummaryCell" xml:space="preserve">
+    <value>{0} 个文件 / {1} 字节</value>
+  </data>
+  <data name="ExtractTargetNotEmpty" xml:space="preserve">
+    <value>目标目录非空，已跳过解压。可用 -Overwrite 覆盖同名文件，或用 -X 更换目录。</value>
+  </data>
 </root>
