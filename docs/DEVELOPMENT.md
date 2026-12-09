@@ -562,6 +562,18 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
   多进程协议与批大小调度、在线服务交互（内置 fake HTTP server）、多语言资源一致性、
   源码编码与 CET 位、以及针对真实 exe 的端到端矩阵
 
+### 测试稳定性（flake 防治）
+
+用例要在「慢一点、换个时序」的机器上同样通过：
+
+- **不猜瞬时状态**：断言「最终不存在」时给上限（如 3 秒）轮询，而不是 sleep 一个固定值后断言一次。
+- **失败路径也要清理**：产品侧写临时文件一律 `try/finally`，任何异常路径都不留 `.tmp`；
+  否则「偶发失败」会被误判成排程概率问题——`EmbeddedSevenZipTests` 就踩过一次：同一提交
+  CI 失败、Release 成功，最后定位到产品侧清理与断言之间的时间差。
+- **样本自己造**：归档样本由 `Rar5ArchiveWriter` 或 7-Zip CLI 现场合成，不依赖本机装了什么。
+  依赖外部工具的真实代价是「CI 上没有 → 用例静默 return → 永远绿但什么都没验」。
+- **不写绝对耗时断言**：性能用例只断言正确性与相对关系，绝对耗时会随机型、负载、杀毒软件波动。
+
 ### 断言必须与界面语言无关
 
 - E2E 判据统一使用 ASCII 密码 `Correct123!`，绝不断言中文文案
