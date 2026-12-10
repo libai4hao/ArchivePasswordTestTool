@@ -101,6 +101,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Archive appears truncated — expected {0} bytes, found {1} 的本地化字符串。
+        /// </summary>
+        public static string ArchiveTruncated
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ArchiveTruncated", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 {0} is not an encrypted archive. 的本地化字符串。
         /// </summary>
         public static string ArchiveNotEncrypted

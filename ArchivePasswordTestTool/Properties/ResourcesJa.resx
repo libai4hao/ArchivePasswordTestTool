@@ -148,6 +148,9 @@
   <data name="ArchiveVolumesMissing" xml:space="preserve">
     <value>分割アーカイブが不完全です。不足しているファイル: {0}</value>
   </data>
+  <data name="ArchiveTruncated" xml:space="preserve">
+    <value>アーカイブが切り詰められている可能性があります（想定 {0} バイト、実際 {1} バイト）</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>インストール済みの 7-Zip を使用します: {0}</value>
   </data>

@@ -115,21 +115,9 @@ public sealed class VolumeSetTests : IDisposable
 
         var (exitCode, output) = TestProcessRunner.RunTool(
             $"-D \"{dict}\" -F \"{part1}\" -NoGpu -NoQuery -NoReport",
-            new SilentOutput());
+            new SilentTestOutput());
 
         Assert.Equal(1, exitCode);
         Assert.Contains("gap.part2.rar", output);
-    }
-
-    /// <summary>把主程序输出吞掉的 <see cref="ITestOutputHelper"/>：本用例只断言退出码与关键串</summary>
-    private sealed class SilentOutput : ITestOutputHelper
-    {
-        public void WriteLine(string message)
-        {
-        }
-
-        public void WriteLine(string format, params object[] args)
-        {
-        }
     }
 }

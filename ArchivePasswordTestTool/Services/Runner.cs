@@ -92,6 +92,15 @@ namespace ArchivePasswordTestTool
                     string.Format(Resources.ArchiveVolumesMissing, string.Join(", ", missingVolumes)));
             }
 
+            // 文件被截断 / 尾卷缺失：7z 仍能 Open 但条目数为 0，会被当成 header 加密，
+            // 于是每个密码都被判错。7z 的明文起始头能精确算出应有的总长度，直接比对。
+            ArchiveTruncation.Result truncation = ArchiveTruncation.Inspect(archivePath);
+            if (truncation.IsTruncated)
+            {
+                throw new InvalidOperationException(string.Format(
+                    Resources.ArchiveTruncated, truncation.ExpectedBytes, truncation.ActualBytes));
+            }
+
             using var archiveContext = new ArchiveContext(options.SevenZipDllPath, archivePath, password: null);
             var archiveInfo = archiveContext.Info;
 

@@ -148,6 +148,9 @@ Please download and install 7-Zip first.</value>
   <data name="ArchiveVolumesMissing" xml:space="preserve">
     <value>Incomplete volume set — missing: {0}</value>
   </data>
+  <data name="ArchiveTruncated" xml:space="preserve">
+    <value>Archive appears truncated — expected {0} bytes, found {1}</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Using installed 7-Zip: {0}</value>
   </data>

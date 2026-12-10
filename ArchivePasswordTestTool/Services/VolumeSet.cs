@@ -153,8 +153,11 @@ namespace ArchivePasswordTestTool
             return true;
         }
 
-        /// <summary>解析 <c>stem.NNN</c> 数字分卷名；<paramref name="number"/> 为卷号</summary>
-        private static bool TryNumericPart(string fileName, out string stem, out int width, out int number)
+        /// <summary>
+        /// 解析 <c>stem.NNN</c> 数字分卷名；<paramref name="number"/> 为卷号。
+        /// internal：<see cref="ArchiveTruncation"/> 也要按同一规则汇总各卷长度，规则只能有一份。
+        /// </summary>
+        internal static bool TryNumericPart(string fileName, out string stem, out int width, out int number)
         {
             stem = string.Empty;
             width = 0;
