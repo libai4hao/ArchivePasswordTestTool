@@ -7,14 +7,17 @@ namespace ArchivePasswordTestTool.Tests;
 /// 于是每个候选都被判错，最后以退出码 0 报「未找到正确的解压密码」。
 /// </para>
 /// </summary>
-public sealed class ArchiveTruncationTests : IDisposable
+[Collection(TestDataCollection.Name)]
+public sealed class ArchiveTruncationTests(TestDataFixture fixture) : IDisposable
 {
-    private readonly TestDataFixture fixture = new();
+    private readonly string directory = CreateTempDirectory();
 
-    private readonly string directory = Path.Combine(
-        Path.GetTempPath(), "aptt-trunc-" + Guid.NewGuid().ToString("N"));
-
-    public ArchiveTruncationTests() => Directory.CreateDirectory(directory);
+    private static string CreateTempDirectory()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "aptt-trunc-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
 
     public void Dispose()
     {

@@ -12,6 +12,9 @@ public sealed class TestDataFixture
 {
     public const string CorrectPassword = "Correct123!";
 
+    /// <summary>生成样本的进程内互斥：多个测试类并行构造夹具时，同一批 7z 只让一批真正执行</summary>
+    private static readonly object Gate = new();
+
     /// <summary>7-Zip CLI 路径（必需）</summary>
     public string SevenZipExe { get; }
 
@@ -23,23 +26,29 @@ public sealed class TestDataFixture
 
     public TestDataFixture()
     {
-        // 查找顺序：环境变量 → 仓库内解包的完整版（本地/离线验证用）→ 系统安装
-        SevenZipExe = FindFirstExisting(
-            Environment.GetEnvironmentVariable("APTT_SEVEN_ZIP_EXE"),
-            Path.Combine(TestPaths.RepoRoot, "tools", "7zip", "full", "7z.exe"),
-            @"C:\Program Files\7-Zip\7z.exe",
-            @"C:\Program Files (x86)\7-Zip\7z.exe")
-            ?? throw new InvalidOperationException(
-                "生成测试样本需要 7z.exe：请安装 7-Zip，或用 APTT_SEVEN_ZIP_EXE 指定路径");
+        // 同一进程里可能有多个测试类各自 new 一个夹具（未加入 TestDataCollection 的类就是如此），
+        // 它们会并行跑 7z 生成同一批样本：后到的那个撞上「文件已存在」直接 exit=2，CI 全红。
+        // 生成动作串行化，配合各 Create*IfMissing 的存在判断，同一批样本只生成一次。
+        lock (Gate)
+        {
+            // 查找顺序：环境变量 → 仓库内解包的完整版（本地/离线验证用）→ 系统安装
+            SevenZipExe = FindFirstExisting(
+                Environment.GetEnvironmentVariable("APTT_SEVEN_ZIP_EXE"),
+                Path.Combine(TestPaths.RepoRoot, "tools", "7zip", "full", "7z.exe"),
+                @"C:\Program Files\7-Zip\7z.exe",
+                @"C:\Program Files (x86)\7-Zip\7z.exe")
+                ?? throw new InvalidOperationException(
+                    "生成测试样本需要 7z.exe：请安装 7-Zip，或用 APTT_SEVEN_ZIP_EXE 指定路径");
 
-        TestDataDir = TestPaths.TestDataDir;
-        Directory.CreateDirectory(TestDataDir);
+            TestDataDir = TestPaths.TestDataDir;
+            Directory.CreateDirectory(TestDataDir);
 
-        CreatePayloadIfMissing();
-        CreateDictionariesIfMissing();
-        CreateSevenZipFixtures();
-        CreateNonArchiveExeIfMissing();
-        CreateRarFixtureFiles();
+            CreatePayloadIfMissing();
+            CreateDictionariesIfMissing();
+            CreateSevenZipFixtures();
+            CreateNonArchiveExeIfMissing();
+            CreateRarFixtureFiles();
+        }
     }
 
     // ---------- 载荷与字典 ----------
