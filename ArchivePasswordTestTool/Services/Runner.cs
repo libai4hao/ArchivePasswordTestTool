@@ -111,6 +111,13 @@ namespace ArchivePasswordTestTool
                     : string.Format(Resources.ArchiveTruncated, zipTruncation.ExpectedBytes, zipTruncation.ActualBytes));
             }
 
+            // RAR 没有「应有总长」字段，只能顺块链走：块跨过末尾即残缺。
+            RarTruncation.Result rarTruncation = RarTruncation.Inspect(archivePath);
+            if (rarTruncation.IsTruncated)
+            {
+                throw new InvalidOperationException(string.Format(Resources.ArchiveRarTruncated, rarTruncation.Offset));
+            }
+
             using var archiveContext = new ArchiveContext(options.SevenZipDllPath, archivePath, password: null);
             var archiveInfo = archiveContext.Info;
 

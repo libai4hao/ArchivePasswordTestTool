@@ -154,6 +154,9 @@
   <data name="ArchiveEndRecordMissing" xml:space="preserve">
     <value>ZIP 归档不完整：缺少中央目录结束记录，文件可能被截断</value>
   </data>
+  <data name="ArchiveRarTruncated" xml:space="preserve">
+    <value>RAR 归档不完整（疑似被截断）：偏移 {0} 处的块被切断</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>使用已安装的7-Zip: {0}</value>
   </data>

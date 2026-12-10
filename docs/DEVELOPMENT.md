@@ -217,6 +217,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E6 | 分卷断档：只认第一分卷为入口；序列中间缺卷时**开测前**报错（退出码 1，点名缺失文件），不会跑完再报「未找到密码」 | `VolumeSet` / `Runner.RunCore` | `VolumeSetTests` |
 | E7 | 7z 截断/尾卷缺失：用 32 字节明文起始头的 `nextHeaderOffset/Size` 推算应有长度，短于预期即报错（退出码 1，给出应有/实际字节数）；比预期长（夹带数据）不报 | `ArchiveTruncation` | `ArchiveTruncationTests` |
 | E8 | ZIP 截断/尾卷缺失：找 EOCD（中央目录结束记录），`EOCD 位置 + 22 + 注释长度` 或 `cdOffset + cdSize` 超过实际字节数即报错（退出码 1）；EOCD 整个消失时报「缺少结束记录」；ZIP64 在 EOCD64 取值，解析不出则退回旧行为 | `ZipTruncation` / `Runner.RunCore` | `ZipTruncationTests` |
+| E9 | RAR 截断/尾卷缺失：RAR 头里没有「应有总长」，改为顺块链走（RAR5 `CRC + vint 头体长度 + type/flags/[extraSize]/[dataSize]`，RAR4 固定 7 字节头 + 可选 ADD_SIZE），块跨过末尾即报错（退出码 1，给出块偏移）；多卷每卷自带结束头时按卷签名继续；头加密/SFX/未知块一律不适用 | `RarTruncation` / `Runner.RunCore` | `RarTruncationTests` |
 
 ### 最容易被误解的几条
 

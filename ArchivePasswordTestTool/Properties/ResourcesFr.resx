@@ -154,6 +154,9 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
   <data name="ArchiveEndRecordMissing" xml:space="preserve">
     <value>ZIP incomplet : enregistrement de fin de répertoire central absent — fichier probablement tronqué</value>
   </data>
+  <data name="ArchiveRarTruncated" xml:space="preserve">
+    <value>Archive RAR incomplète (probablement tronquée) : le bloc à l'offset {0} est coupé</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Utilisation de 7-Zip installé : {0}</value>
   </data>

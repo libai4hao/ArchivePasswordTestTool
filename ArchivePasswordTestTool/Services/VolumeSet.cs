@@ -84,6 +84,29 @@ namespace ArchivePasswordTestTool
                 string directory = Path.GetDirectoryName(firstPath) ?? ".";
                 string name = Path.GetFileName(firstPath);
 
+                if (TryRarPart(name, out string rarStem, out int rarWidth, out int rarNumber) && rarNumber == 1)
+                {
+                    var parts = new List<(int Number, string Path)>();
+
+                    foreach (string file in Directory.EnumerateFiles(directory))
+                    {
+                        if (!TryRarPart(Path.GetFileName(file), out string otherStem, out int otherWidth, out int otherNumber))
+                        {
+                            continue;
+                        }
+
+                        if (otherWidth == rarWidth && string.Equals(otherStem, rarStem, StringComparison.OrdinalIgnoreCase))
+                        {
+                            parts.Add((otherNumber, file));
+                        }
+                    }
+
+                    if (parts.Count > 0)
+                    {
+                        return parts.OrderBy(v => v.Number).Select(v => v.Path).ToList();
+                    }
+                }
+
                 if (TryNumericPart(name, out string stem, out int width, out int number) && number == 1)
                 {
                     var volumes = new List<(int Number, string Path)>();

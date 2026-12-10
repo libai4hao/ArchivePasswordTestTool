@@ -154,6 +154,9 @@
   <data name="ArchiveEndRecordMissing" xml:space="preserve">
     <value>ZIP-архив неполон: нет записи конца центрального каталога — вероятно, файл обрезан</value>
   </data>
+  <data name="ArchiveRarTruncated" xml:space="preserve">
+    <value>RAR-архив неполон (вероятно, обрезан): блок по смещению {0} обрывается</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Используется установленный 7-Zip: {0}</value>
   </data>

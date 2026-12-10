@@ -154,6 +154,9 @@
   <data name="ArchiveEndRecordMissing" xml:space="preserve">
     <value>ZIP アーカイブが不完全です。中央ディレクトリ終端レコードがありません（切り詰められた可能性）</value>
   </data>
+  <data name="ArchiveRarTruncated" xml:space="preserve">
+    <value>RAR アーカイブが不完全です（切り詰められた可能性）：オフセット {0} のブロックが途中で切れています</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>インストール済みの 7-Zip を使用します: {0}</value>
   </data>

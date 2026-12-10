@@ -123,6 +123,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Incomplete RAR archive (probably truncated): the block at offset {0} is cut off 的本地化字符串。
+        /// </summary>
+        public static string ArchiveRarTruncated
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ArchiveRarTruncated", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 {0} is not an encrypted archive. 的本地化字符串。
         /// </summary>
         public static string ArchiveNotEncrypted

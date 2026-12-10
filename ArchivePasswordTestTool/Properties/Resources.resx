@@ -154,6 +154,9 @@ Please download and install 7-Zip first.</value>
   <data name="ArchiveEndRecordMissing" xml:space="preserve">
     <value>Incomplete ZIP: the end-of-central-directory record is missing — the file is probably truncated</value>
   </data>
+  <data name="ArchiveRarTruncated" xml:space="preserve">
+    <value>Incomplete RAR archive (probably truncated): the block at offset {0} is cut off</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Using installed 7-Zip: {0}</value>
   </data>
