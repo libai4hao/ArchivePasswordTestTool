@@ -22,6 +22,8 @@ ArchivePasswordTestTool/
 ├─ Interop/          7-Zip 原生互操作：COM 契约与回调、库加载、格式检测（含前置杂数据扫描）、Windows API 汇集、
 │                    CPU 拓扑（CpuTopology）、内嵌 7z.dll 的提取（EmbeddedSevenZip）、解压成员路径护栏（MemberPathGuard）、
 │                    SevenZipAesKeyDerivation / Rar4KeyDerivation（快筛用的 7zAES 与 RAR4 密钥派生，走 CNG）
+├─ Proof/            在线共享防伪（PoW）算法层：Argon2d / Blake2b / MemoryHardPow / MerkleCommitment、
+│                    PowSeed / ProofCanonical / ProofFormat / ProofMaterial（暂无调用方，见「在线共享防伪」）
 ├─ Services/         业务核心：BatchRunner（批量编排与下一轮）、Runner（单包测密 + 阶梯编排）、
 │                    Ladder（回退阶梯构建）、FailureLog（失败清单 JSONL）、
 │                    ArchiveEnumerator（文件/文件夹展开）、Planner（执行规划）、
@@ -650,6 +652,26 @@ GitHub 会为 Release 资产提供 digest（现网发布都带），缺失只出
 部署实际服务后修改 `OnlineService.DefaultServiceUrl`（默认占位地址指向本机保留端口，
 未修改时提示"未配置"并跳过，保证离线环境不会因超时拖慢启动）。
 
+### 在线共享防伪（PoW，仅算法层）
+
+上游把提交门槛从「算个哈希」换成了「证明自己算过内存硬函数」：客户端按归档前几块算出
+验证材料 → 材料规范化得到 id → 对 id 做 Argon2d + 默克尔承诺，服务端按同一套规则复算。
+之所以只有算过才知道，是因为 Argon2d 的生产参数要填 4 GiB 内存，批量伪造在主板上不划算。
+
+本仓**只移植了算法层**（`Proof/`：Argon2d、Blake2b、MemoryHardPow、MerkleCommitment、
+PowSeed、ProofCanonical、ProofFormat、ProofMaterial），测试用 1–4 MiB 小参数覆盖
+篡改/锚点/多 lane/往返，与生产参数走完全相同的代码路径。
+
+尚未移植的两段（按需再上）：
+
+- `ProofMaterialReader` + `Formats/LzmaDecoder`：从归档里取材料（7z 多文件的编码头要先解压）
+- 协议接线：`Sync` / `OnlineService` 的键从「整文件哈希」改成「材料 id」，并改造服务端契约
+
+现状因此是**库无调用方**：不接协议就只是几万行不通电的代码。默认参数（4 GiB 填充）
+单次证明在本机（i5-13400F，Debug）实测 **33 s**，比一次完整测密还贵——真接上去必须
+只在「确实要提交」时算一次，不能放进测密循环。上游的 scaling 基准（`HeavyFact`，
+需要 `APTT_HEAVY_TESTS=1`）本仓未跑。
+
 ## 测试
 
 ```text
@@ -701,6 +723,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `FastFilterTests` / `FastFilterEndToEndTests` | 快筛适用边界（AES / 压缩条目 / 未知扩展名 / 非 ASCII 密码一律退回完整解密）、候选上限是保险丝、探针异常退回复核；端到端对照 `APTT_NO_FAST_FILTER`、`-FallbackFullDecode` 与「按签名排除」提示 |
 | `SevenZipStoreProbeTests` / `Rar4FastFilterTests` | 7z 与 RAR4 两档的探针判定与端到端：正确/错误密码、非 Copy 编码与 `-mhe` 一律不适用、`APTT_NO_FAST_FILTER` 对照、全错字典给出「按签名排除」提示 |
 | `Rar4TruncationTests` | RAR4 块链走法：完整档不误报、切尾报残缺、头加密判「不适用」（`Rar4ArchiveWriter` 现场合成样本） |
+| `Argon2dTests` / `MemoryHardPowTests` / `PowDemoTests` | PoW 算法层：Argon2d 与 BLAKE2b 对照、篡改/锚点/多 lane/往返、默克尔承诺；`HeavyFact` 五例为生产参数基准，默认跳过 |
 | `UpgradeTests` | 版本比较/节流/每版本只处置一次、下载门槛（认证元数据 + sha256 摘要）、候选地址顺序、自更新的退出时机（后台静默下载 → 备用屏退出后替换 → 重启标记只报版本号、不重跑） |
 | `MultiProcessBatchSizeTests` | 每个工作进程至少分到一批活 |
 | `MultiProcessFailureTests` | worker 无回复退出按异常报错、收尾时重投队列不得残留（漏测不许报"未找到"） |
