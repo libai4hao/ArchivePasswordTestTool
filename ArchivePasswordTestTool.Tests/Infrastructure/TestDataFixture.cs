@@ -29,6 +29,10 @@ public sealed class TestDataFixture
         // 同一进程里可能有多个测试类各自 new 一个夹具（未加入 TestDataCollection 的类就是如此），
         // 它们会并行跑 7z 生成同一批样本：后到的那个撞上「文件已存在」直接 exit=2，CI 全红。
         // 生成动作串行化，配合各 Create*IfMissing 的存在判断，同一批样本只生成一次。
+        //
+        // 注意：RAR 样本是**每次构造都覆盖重写**的（见 CreateRarFixtureFiles）。因此任何
+        // 自己 new 夹具的测试类都必须加入 TestDataCollection —— 否则它的构造会与集合内的
+        // 读样本用例并行，读者可能拷到刚被截断/删除的分卷（本地已稳定复现）。
         lock (Gate)
         {
             // 查找顺序：环境变量 → 仓库内解包的完整版（本地/离线验证用）→ 系统安装

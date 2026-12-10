@@ -18,6 +18,12 @@ namespace ArchivePasswordTestTool.Tests;
 /// 对照 7-Zip 源码后才解出明文。这类偏差只有「真实样本 + 7-Zip 能解开」才能兜住。
 /// </para>
 /// </summary>
+// 必须进 TestData 集合：本类自带 Lazy<TestDataFixture>，而夹具构造会把 TestData 下的
+// RAR 样本整体重写一遍（TestDataFixture.CreateRarFixtureFiles 刻意覆盖）。与集合内的
+// 截断/端到端用例并行时，读者会拷到正被重写的文件——本地可稳定复现
+// RarTruncationTests.CompleteRarIsNotFlagged(Rar5Split.part1.rar) 失败，
+// CI 上表现为 JunkPrefixedCutTailIsDetected 偶发 Applies=false。
+[Collection(TestDataCollection.Name)]
 public sealed class SevenZipStoreProbeTests
 {
     private const string CorrectPassword = "Correct123!";

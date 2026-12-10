@@ -755,6 +755,11 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
   CI 失败、Release 成功，最后定位到产品侧清理与断言之间的时间差。
 - **样本自己造**：归档样本由 `Rar5ArchiveWriter` 或 7-Zip CLI 现场合成，不依赖本机装了什么。
   依赖外部工具的真实代价是「CI 上没有 → 用例静默 return → 永远绿但什么都没验」。
+- **共享夹具只许串行**：`TestDataFixture` 每次构造都会**覆盖重写** RAR 样本（清掉旧分卷）。
+  自己 `new TestDataFixture()` 的测试类必须加入 `TestDataCollection`，否则它的构造会与集合内的
+  读样本用例并行，读者可能拷到刚被截断的文件——本地稳定复现
+  `RarTruncationTests.CompleteRarIsNotFlagged(Rar5Split.part1.rar)`，CI 上表现为
+  `JunkPrefixedCutTailIsDetected` 偶发 `Applies=false`。
 - **不写绝对耗时断言**：性能用例只断言正确性与相对关系，绝对耗时会随机型、负载、杀毒软件波动。
 
 ### 断言必须与界面语言无关
