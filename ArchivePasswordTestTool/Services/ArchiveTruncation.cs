@@ -91,31 +91,7 @@ namespace ArchivePasswordTestTool
         /// 实际字节数：第一分卷（<c>name.7z.001</c>）按同目录同宽度序号求和，其余情况就是文件本身。
         /// 求和是「已存在的各卷之和」——少了尾卷时它必然小于预期总长，这正是要抓的情形。
         /// </summary>
-        private static long SumVolumeLengths(string firstPath)
-        {
-            if (!VolumeSet.TryNumericPart(Path.GetFileName(firstPath), out string stem, out int width, out int number)
-                || number != 1)
-            {
-                return new FileInfo(firstPath).Length;
-            }
-
-            string directory = Path.GetDirectoryName(firstPath) ?? ".";
-            long total = 0;
-
-            foreach (string file in Directory.EnumerateFiles(directory))
-            {
-                if (!VolumeSet.TryNumericPart(Path.GetFileName(file), out string otherStem, out int otherWidth, out _))
-                {
-                    continue;
-                }
-
-                if (otherWidth == width && string.Equals(otherStem, stem, StringComparison.OrdinalIgnoreCase))
-                {
-                    total += new FileInfo(file).Length;
-                }
-            }
-
-            return total;
-        }
+        private static long SumVolumeLengths(string firstPath) =>
+            VolumeSet.EnumeratePresent(firstPath).Sum(path => new FileInfo(path).Length);
     }
 }

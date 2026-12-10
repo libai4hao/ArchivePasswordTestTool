@@ -151,6 +151,9 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
   <data name="ArchiveTruncated" xml:space="preserve">
     <value>Archive probablement tronquée — attendu {0} octets, trouvé {1}</value>
   </data>
+  <data name="ArchiveEndRecordMissing" xml:space="preserve">
+    <value>ZIP incomplet : enregistrement de fin de répertoire central absent — fichier probablement tronqué</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Utilisation de 7-Zip installé : {0}</value>
   </data>

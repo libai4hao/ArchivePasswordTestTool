@@ -151,6 +151,9 @@ Please download and install 7-Zip first.</value>
   <data name="ArchiveTruncated" xml:space="preserve">
     <value>Archive appears truncated — expected {0} bytes, found {1}</value>
   </data>
+  <data name="ArchiveEndRecordMissing" xml:space="preserve">
+    <value>Incomplete ZIP: the end-of-central-directory record is missing — the file is probably truncated</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Using installed 7-Zip: {0}</value>
   </data>

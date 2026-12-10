@@ -101,6 +101,16 @@ namespace ArchivePasswordTestTool
                     Resources.ArchiveTruncated, truncation.ExpectedBytes, truncation.ActualBytes));
             }
 
+            // ZIP 同理：EOCD 声明的结尾落后于实际字节数，或结束记录整个消失（尾部被切掉），
+            // 也会被当成 header 加密——每个密码都判错。
+            ZipTruncation.Result zipTruncation = ZipTruncation.Inspect(archivePath);
+            if (zipTruncation.IsTruncated)
+            {
+                throw new InvalidOperationException(zipTruncation.EndRecordMissing
+                    ? Resources.ArchiveEndRecordMissing
+                    : string.Format(Resources.ArchiveTruncated, zipTruncation.ExpectedBytes, zipTruncation.ActualBytes));
+            }
+
             using var archiveContext = new ArchiveContext(options.SevenZipDllPath, archivePath, password: null);
             var archiveInfo = archiveContext.Info;
 

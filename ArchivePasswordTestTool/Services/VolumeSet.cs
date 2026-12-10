@@ -64,6 +64,57 @@ namespace ArchivePasswordTestTool
             }
         }
 
+        /// <summary>
+        /// 按命名规则列出「第一分卷所在序列里实际存在」的全部卷（升序）。
+        /// 非分卷、或传进来的不是第一分卷时，返回只含该文件本身的单元素列表。
+        /// <para>
+        /// 供完整性与截断检查共用：长度求和、读尾部结束记录都要同一份卷列表，
+        /// 两处各写一遍必然出现「一处认 2 位、一处认 3 位」这类偏差。
+        /// </para>
+        /// </summary>
+        internal static IReadOnlyList<string> EnumeratePresent(string firstPath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(firstPath) || !File.Exists(firstPath))
+                {
+                    return [];
+                }
+
+                string directory = Path.GetDirectoryName(firstPath) ?? ".";
+                string name = Path.GetFileName(firstPath);
+
+                if (TryNumericPart(name, out string stem, out int width, out int number) && number == 1)
+                {
+                    var volumes = new List<(int Number, string Path)>();
+
+                    foreach (string file in Directory.EnumerateFiles(directory))
+                    {
+                        if (!TryNumericPart(Path.GetFileName(file), out string otherStem, out int otherWidth, out int otherNumber))
+                        {
+                            continue;
+                        }
+
+                        if (otherWidth == width && string.Equals(otherStem, stem, StringComparison.OrdinalIgnoreCase))
+                        {
+                            volumes.Add((otherNumber, file));
+                        }
+                    }
+
+                    if (volumes.Count > 0)
+                    {
+                        return volumes.OrderBy(v => v.Number).Select(v => v.Path).ToList();
+                    }
+                }
+
+                return [firstPath];
+            }
+            catch (Exception)
+            {
+                return [firstPath];
+            }
+        }
+
         private static IReadOnlyList<string> FindMissingRar(string directory, string stem, int width)
         {
             var present = new HashSet<int>();

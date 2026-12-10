@@ -216,6 +216,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E5 | 非空目标停手、空间不足跳过、非法成员默认跳过（`-StrictMembers` 整包失败） | `ArchiveContext.Extract` / `MemberPathGuard` | 既有 `ExtractionTests` |
 | E6 | 分卷断档：只认第一分卷为入口；序列中间缺卷时**开测前**报错（退出码 1，点名缺失文件），不会跑完再报「未找到密码」 | `VolumeSet` / `Runner.RunCore` | `VolumeSetTests` |
 | E7 | 7z 截断/尾卷缺失：用 32 字节明文起始头的 `nextHeaderOffset/Size` 推算应有长度，短于预期即报错（退出码 1，给出应有/实际字节数）；比预期长（夹带数据）不报 | `ArchiveTruncation` | `ArchiveTruncationTests` |
+| E8 | ZIP 截断/尾卷缺失：找 EOCD（中央目录结束记录），`EOCD 位置 + 22 + 注释长度` 或 `cdOffset + cdSize` 超过实际字节数即报错（退出码 1）；EOCD 整个消失时报「缺少结束记录」；ZIP64 在 EOCD64 取值，解析不出则退回旧行为 | `ZipTruncation` / `Runner.RunCore` | `ZipTruncationTests` |
 
 ### 最容易被误解的几条
 

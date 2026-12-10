@@ -112,6 +112,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Incomplete ZIP: the end-of-central-directory record is missing — the file is probably truncated 的本地化字符串。
+        /// </summary>
+        public static string ArchiveEndRecordMissing
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ArchiveEndRecordMissing", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 {0} is not an encrypted archive. 的本地化字符串。
         /// </summary>
         public static string ArchiveNotEncrypted

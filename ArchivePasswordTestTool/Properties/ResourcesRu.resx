@@ -151,6 +151,9 @@
   <data name="ArchiveTruncated" xml:space="preserve">
     <value>Архив, вероятно, обрезан — ожидалось байт: {0}, найдено: {1}</value>
   </data>
+  <data name="ArchiveEndRecordMissing" xml:space="preserve">
+    <value>ZIP-архив неполон: нет записи конца центрального каталога — вероятно, файл обрезан</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Используется установленный 7-Zip: {0}</value>
   </data>

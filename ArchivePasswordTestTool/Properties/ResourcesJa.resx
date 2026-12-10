@@ -151,6 +151,9 @@
   <data name="ArchiveTruncated" xml:space="preserve">
     <value>アーカイブが切り詰められている可能性があります（想定 {0} バイト、実際 {1} バイト）</value>
   </data>
+  <data name="ArchiveEndRecordMissing" xml:space="preserve">
+    <value>ZIP アーカイブが不完全です。中央ディレクトリ終端レコードがありません（切り詰められた可能性）</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>インストール済みの 7-Zip を使用します: {0}</value>
   </data>

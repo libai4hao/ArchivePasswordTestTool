@@ -151,6 +151,9 @@
   <data name="ArchiveTruncated" xml:space="preserve">
     <value>归档不完整（疑似被截断）：应有 {0} 字节，实际 {1} 字节</value>
   </data>
+  <data name="ArchiveEndRecordMissing" xml:space="preserve">
+    <value>ZIP 归档不完整：缺少中央目录结束记录，文件可能被截断</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>使用已安装的7-Zip: {0}</value>
   </data>
