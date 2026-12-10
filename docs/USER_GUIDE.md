@@ -202,6 +202,9 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
   `-Budget` 是全局上限。GPU 阶段剩余预算不足 30 秒时不会启用。
 - **GPU 只覆盖两种格式**：header 加密 7z 与 WinZip AES ZIP；普通 7z、ZipCrypto、RAR、分卷 7z 走 CPU。
 - **CPU 上界 ≈ 核数 × 单核速率**：`APTT_WORKERS` 调超过物理核数不会更快；笔记本长时间满载会降频。
+- **线程模式的默认并行度 = 物理核数**，不是逻辑核数：全量解密是内存与 AES 吞吐密集型，按超线程数开线程会
+  超订、实测反而更慢（8 核 16 线程机器上 8 线程 9.6–11.2 个/秒，15 线程只有 6.4–7.3）。被任务管理器
+  「设置相关性」限制过的进程按实际可用的逻辑核再收一次；`APTT_PARALLELISM` 只能往下压。
 - **退出码不是「找到/没找到」**：未找到与超时都是 0；包错误或 `-Expect` 不一致才是 1（见 §6）。
 
 ### 想更快时的正确做法
