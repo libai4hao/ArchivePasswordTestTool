@@ -26,6 +26,9 @@ public sealed class SevenZipStoreProbeTests
 
     private static string SevenZipExe => Fixture.Value.SevenZipExe;
 
+    private static string DllPath =>
+        SevenZip.LocateInstalledLibrary() ?? EmbeddedSevenZip.TryExtractDll()!;
+
     /// <summary>正确密码必须命中，错误密码必须不命中</summary>
     [Fact]
     public void ProbeMatchesCorrectPasswordAndRejectsWrongOne()
@@ -109,6 +112,23 @@ public sealed class SevenZipStoreProbeTests
         using var sample = new SevenZipStoreSample(4096, extraArguments: ["-mhe=on"]);
 
         Assert.Null(SevenZipStoreProbe.TryCreate(sample.Path, sample.Info));
+    }
+
+    /// <summary>
+    /// 部分加密（同一包里既有明文条目又有加密条目）不建探针：7-Zip 只需测那个小的加密条目，
+    /// 完整路径本来就不贵。这里用真实 7z.exe 造混合包、再走真实 <see cref="ArchiveContext"/>
+    /// 取 <c>SupportsQuickTest</c>——手写 Info 会把「这个门槛到底有没有生效」测成假象。
+    /// </summary>
+    [Fact]
+    public void PartiallyEncryptedArchiveIsNotEligible()
+    {
+        using var sample = new SevenZipStoreSample(4096, partialEncryption: true);
+
+        using var context = new ArchiveContext(DllPath, sample.Path, password: null);
+
+        Assert.True(context.Info.IsEncrypted);
+        Assert.True(context.Info.SupportsQuickTest);
+        Assert.Null(SevenZipStoreProbe.TryCreate(sample.Path, context.Info));
     }
 
     /// <summary>
@@ -279,7 +299,8 @@ public sealed class SevenZipStoreProbeTests
             string entryName = "Sample.mp4",
             string[]? extraArguments = null,
             bool additionalFile = false,
-            bool emptyFirstFile = false)
+            bool emptyFirstFile = false,
+            bool partialEncryption = false)
         {
             _directory = System.IO.Path.Combine(
                 System.IO.Path.GetTempPath(), $"Aptt7z{Guid.NewGuid():N}");
@@ -321,7 +342,19 @@ public sealed class SevenZipStoreProbeTests
                 arguments.AddRange(extraArguments);
             }
 
-            RunSevenZip(arguments);
+            if (!partialEncryption)
+            {
+                RunSevenZip(arguments);
+                return;
+            }
+
+            // 部分加密：先放一个明文条目（不带 -p），再用 -p 追加加密条目。
+            // 7-Zip 允许同一包里混合加密与未加密条目，Encrypted 属性按条目给出。
+            string plain = System.IO.Path.Combine(_directory, "Plain.mp4");
+            File.WriteAllBytes(plain, CreateMp4LikePlaintext(1024));
+            RunSevenZip(["a", "-t7z", method, "-y", Path, plain]);
+            RunSevenZip(["a", "-t7z", method, "-p" + password, "-y", Path, _payloadPath]);
+            Info.FileCount = 2;
         }
 
         public string Path { get; }

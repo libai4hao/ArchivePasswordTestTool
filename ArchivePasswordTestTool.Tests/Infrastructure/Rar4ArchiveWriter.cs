@@ -96,6 +96,24 @@ internal static class Rar4ArchiveWriter
     /// </summary>
     public static void AppendStoredEncrypted(string path, string entryName, byte[] plaintext, string password, byte[] salt)
     {
+        byte[] cipher = Encrypt(plaintext, PasswordBytes(password), salt);
+        byte[] fileHeader = BuildFileHeader(entryName, plaintext, cipher, salt, MethodStored);
+        AppendEntry(path, fileHeader, cipher);
+    }
+
+    /// <summary>
+    /// 向已有存档追加一个「不加密 + 存储模式」的条目，用于构造「部分加密」样本：
+    /// 这种包 7-Zip 只需测那个小的加密条目，快筛必须让位（见 <c>ArchiveInfo.SupportsQuickTest</c>）。
+    /// </summary>
+    public static void AppendStored(string path, string entryName, byte[] plaintext)
+    {
+        byte[] fileHeader = BuildFileHeader(entryName, plaintext, plaintext, salt: [], MethodStored);
+        AppendEntry(path, fileHeader, plaintext);
+    }
+
+    /// <summary>抹掉末尾结束头，追加「文件头 + 数据 + 新结束头」</summary>
+    private static void AppendEntry(string path, byte[] fileHeader, byte[] data)
+    {
         byte[] existing = File.ReadAllBytes(path);
         const int EndHeaderSize = 7;
         if (existing.Length <= EndHeaderSize || existing[^5] != EndHeadType)
@@ -103,13 +121,10 @@ internal static class Rar4ArchiveWriter
             throw new InvalidOperationException("目标存档没有以结束头结尾，无法追加。");
         }
 
-        byte[] cipher = Encrypt(plaintext, PasswordBytes(password), salt);
-        byte[] fileHeader = BuildFileHeader(entryName, plaintext, cipher, salt, MethodStored);
-
         using var output = File.Create(path);
         output.Write(existing, 0, existing.Length - EndHeaderSize);
         output.Write(fileHeader);
-        output.Write(cipher);
+        output.Write(data);
         output.Write(BuildEndHeader());
     }
 

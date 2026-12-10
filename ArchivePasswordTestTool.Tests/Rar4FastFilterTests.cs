@@ -23,6 +23,9 @@ public sealed class Rar4FastFilterTests
 
     private static readonly byte[] FixedSalt = [0x90, 0xBB, 0xAE, 0xF8, 0xD1, 0xC9, 0x0B, 0xC2];
 
+    private static string DllPath =>
+        SevenZip.LocateInstalledLibrary() ?? EmbeddedSevenZip.TryExtractDll()!;
+
     /// <summary>
     /// 物理核数必须落在 (0, 逻辑核数] 区间；探测失败时退回逻辑核数也不能是 0
     /// </summary>
@@ -148,6 +151,28 @@ public sealed class Rar4FastFilterTests
     }
 
     /// <summary>
+    /// 部分加密（加密条目 + 明文条目）不建探针：7-Zip 只需测那个小的加密条目，
+    /// 完整路径本来就不贵。用真实 <see cref="ArchiveContext"/> 取 <c>SupportsQuickTest</c>，
+    /// 而不是手写 Info——否则测的只是「赋值」而不是「计算口径」。
+    /// </summary>
+    [Fact]
+    public void PartiallyEncryptedArchiveIsNotEligible()
+    {
+        using var sample = new SyntheticRar4(
+            EntryName,
+            Rar4ArchiveWriter.CreateMp4LikePlaintext(),
+            CorrectPassword,
+            FixedSalt,
+            appendPlainEntry: true);
+
+        using var context = new ArchiveContext(DllPath, sample.Path, password: null);
+
+        Assert.True(context.Info.IsEncrypted);
+        Assert.True(context.Info.SupportsQuickTest);
+        Assert.Null(Rar4StoreProbe.TryCreate(sample.Path, context.Info));
+    }
+
+    /// <summary>
     /// 端到端：快速筛选命中后仍由 7-Zip 完整确认，结果与直接完整测密一致。
     /// 关闭快速筛选的那一次同时验证了 KDF 实现（见类注释）。
     /// </summary>
@@ -217,7 +242,8 @@ public sealed class Rar4FastFilterTests
             string password,
             byte[] salt,
             bool compressed = false,
-            string? appendEntryName = null)
+            string? appendEntryName = null,
+            bool appendPlainEntry = false)
         {
             Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"ApttRar4{Guid.NewGuid():N}.rar");
 
@@ -234,6 +260,12 @@ public sealed class Rar4FastFilterTests
             {
                 Rar4ArchiveWriter.AppendStoredEncrypted(
                     Path, appendEntryName, Encoding.ASCII.GetBytes("second entry"), password, SecondSalt);
+                Info.FileCount = 2;
+            }
+
+            if (appendPlainEntry)
+            {
+                Rar4ArchiveWriter.AppendStored(Path, "readme.txt", Encoding.ASCII.GetBytes("plain entry"));
                 Info.FileCount = 2;
             }
         }
