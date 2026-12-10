@@ -320,7 +320,16 @@
     <value>Онлайн-сервис ещё не настроен (измените OnlineService.DefaultServiceUrl или укажите -Api).</value>
   </data>
   <data name="OnlineInsecureTransport" xml:space="preserve">
-    <value>Адрес онлайн-сервиса работает не по HTTPS ({0}): хеш архива и пароль в открытом виде передаются без шифрования. Используйте только в доверенной сети.</value>
+    <value>Адрес онлайн-сервиса работает не по HTTPS ({0}): материал доказательства и пароль в открытом виде передаются без шифрования. Используйте только в доверенной сети.</value>
+  </data>
+  <data name="OnlineMaterialUnavailable" xml:space="preserve">
+    <value>Не удалось извлечь материал доказательства из этого архива: онлайн-обмен пропущен.</value>
+  </data>
+  <data name="OnlinePowComputing" xml:space="preserve">
+    <value>Вычисление ресурсоёмкого доказательства работы (около 4 ГиБ памяти, десятки секунд)…</value>
+  </data>
+  <data name="OnlineIdMismatch" xml:space="preserve">
+    <value>Сервер пересчитал другой id ({0}): нормализация на двух сторонах расходится. Пароль отправлен, но поиск может не находить его.</value>
   </data>
   <data name="InteractiveDictionaryPrompt" xml:space="preserve">
     <value>[bold cyan]Перетащите словарь паролей в это окно.[/]

@@ -773,13 +773,46 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
-        ///   查找类似 Online service is not using HTTPS ({0}): the archive hash and the plaintext password are sent unencrypted. 的本地化字符串。
+        ///   查找类似 Online service is not using HTTPS ({0}): the proof material and the plaintext password are sent unencrypted. 的本地化字符串。
         /// </summary>
         public static string OnlineInsecureTransport
         {
             get
             {
                 return EmbeddedResourceManager.GetString("OnlineInsecureTransport", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 No proof material can be extracted from this archive: online sharing is skipped. 的本地化字符串。
+        /// </summary>
+        public static string OnlineMaterialUnavailable
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("OnlineMaterialUnavailable", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Computing the memory-hard proof of work (about 4 GiB of RAM, tens of seconds)... 的本地化字符串。
+        /// </summary>
+        public static string OnlinePowComputing
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("OnlinePowComputing", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The server recomputed a different id ({0}): the two sides no longer canonicalize identically. 的本地化字符串。
+        /// </summary>
+        public static string OnlineIdMismatch
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("OnlineIdMismatch", resourceCulture);
             }
         }
 

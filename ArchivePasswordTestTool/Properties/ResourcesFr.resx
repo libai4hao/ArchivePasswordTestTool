@@ -320,7 +320,16 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
     <value>Le service en ligne n'est pas encore configuré (modifiez OnlineService.DefaultServiceUrl ou passez -Api).</value>
   </data>
   <data name="OnlineInsecureTransport" xml:space="preserve">
-    <value>Le service en ligne n'utilise pas HTTPS ({0}) : le hachage de l'archive et le mot de passe en clair sont transmis sans chiffrement. À n'utiliser que sur un réseau de confiance.</value>
+    <value>Le service en ligne n'utilise pas HTTPS ({0}) : le matériel de preuve et le mot de passe en clair sont transmis sans chiffrement. À n'utiliser que sur un réseau de confiance.</value>
+  </data>
+  <data name="OnlineMaterialUnavailable" xml:space="preserve">
+    <value>Impossible d'extraire le matériel de preuve de cette archive : le partage en ligne est ignoré.</value>
+  </data>
+  <data name="OnlinePowComputing" xml:space="preserve">
+    <value>Calcul de la preuve de travail à mémoire dure (environ 4 Gio de RAM, plusieurs dizaines de secondes)...</value>
+  </data>
+  <data name="OnlineIdMismatch" xml:space="preserve">
+    <value>Le serveur a recalculé un id différent ({0}) : la normalisation des deux côtés diverge. Le mot de passe a été transmis, mais les recherches peuvent échouer.</value>
   </data>
   <data name="InteractiveDictionaryPrompt" xml:space="preserve">
     <value>[bold cyan]Veuillez glisser le dictionnaire de mots de passe dans cette fenêtre.[/]

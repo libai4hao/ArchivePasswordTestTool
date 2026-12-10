@@ -2,8 +2,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using ArchivePasswordTestTool.Proof;
 using ArchivePasswordTestTool.Properties;
 using ArchivePasswordTestTool.Tests.Infrastructure;
 
@@ -11,23 +12,29 @@ namespace ArchivePasswordTestTool.Tests;
 
 /// <summary>
 /// 在线服务功能端到端测试：本地 HttpListener 模拟服务端。
-/// 契约（一个哈希对应一个密码）：GET {url}?hash={sha256hex} → {"password":"..."}（无记录 404）；
-/// POST {url} body {"hash":...,"password":...}。
+/// 新契约（索引键由服务端从材料重算，不用整文件哈希）：
+/// GET {url}?id={proofId} → {"password":"..."}（无记录 404）；
+/// POST {url} body {"format","header","sample","password","pow","result"} → {"id":"..."}。
 /// 验证：在线下发的共享密码被优先测试（本地字典不含正确密码也能破出）；
-/// 找到密码后自动回传；-NoQuery / -NoReport 关闭后零网络请求。
+/// 找到密码后自动回传，且回传的材料能让服务端重算出同一个 id、PoW 能验过；
+/// -NoQuery / -NoReport 关闭后零网络请求。
+/// <para>
+/// <b>代价提示</b>：回传要算生产参数的内存硬证明（4 GiB / 数十秒），所以这两条端到端用例
+/// 各自会吃掉一次这样的成本——这是被移植行为本身的代价，不是测试写慢了。
+/// </para>
 /// </summary>
 [Collection(TestDataCollection.Name)]
 public sealed class OnlineServiceTests(TestDataFixture fx)
 {
-    private static string ComputeHashHex(string path)
-    {
-        return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
-    }
-
-    /// <summary> Fake 服务端：GET 返回共享密码（null → 404 无记录），POST 记录请求体。
-    /// <paramref name="reportStatus"/> 决定回传响应码（非 2xx 触发客户端失败提示，用于正向对照测试）。
-    /// 返回 (端口, 请求数, 抓到的 POST 请求体, 抓到的 User-Agent, 停止) </summary>
-    private static (int Port, Func<int> RequestCount, Func<List<string>> CapturedBodies, Func<List<string>> CapturedUserAgents, Action Stop) StartFakeServer(string? onlinePassword, int reportStatus = 200)
+    /// <summary>
+    /// Fake 服务端：GET 返回共享密码（null → 404 无记录），POST 把请求体交给
+    /// <paramref name="onReport"/> 处理（默认回空对象）。
+    /// 返回 (端口, 请求数, POST 体, User-Agent, 查询串, 停止)
+    /// </summary>
+    private static (int Port, Func<int> RequestCount, Func<List<string>> CapturedBodies, Func<List<string>> CapturedUserAgents, Func<List<string>> CapturedQueries, Action Stop) StartFakeServer(
+        string? onlinePassword,
+        int reportStatus = 200,
+        Func<string, string?>? onReport = null)
     {
         // 用 TcpListener 抢一个空闲端口，再让 HttpListener 绑定同一端口
         int port;
@@ -56,6 +63,7 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
         var requestCount = 0;
         var capturedBodies = new List<string>();
         var capturedUserAgents = new List<string>();
+        var capturedQueries = new List<string>();
 
         var serverTask = Task.Run(() =>
         {
@@ -83,11 +91,16 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
 
                     if (context.Request.HttpMethod == "GET")
                     {
+                        lock (capturedQueries)
+                        {
+                            capturedQueries.Add(context.Request.Url?.Query ?? string.Empty);
+                        }
+
                         context.Response.StatusCode = onlinePassword is null
                             ? (int)HttpStatusCode.NotFound
                             : (int)HttpStatusCode.OK;
 
-                        var json = "{\"password\":" + System.Text.Json.JsonSerializer.Serialize(onlinePassword) + "}";
+                        var json = "{\"password\":" + JsonSerializer.Serialize(onlinePassword) + "}";
                         var buffer = Encoding.UTF8.GetBytes(json);
                         context.Response.ContentType = "application/json";
                         context.Response.ContentLength64 = buffer.Length;
@@ -96,17 +109,21 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
                     else
                     {
                         using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
+                        string body = reader.ReadToEnd();
                         lock (capturedBodies)
                         {
-                            capturedBodies.Add(reader.ReadToEnd());
+                            capturedBodies.Add(body);
                         }
+
+                        string reply = (onReport is null ? null : onReport(body)) ?? "{}";
 
                         context.Response.StatusCode = reportStatus;
                         if (reportStatus == (int)HttpStatusCode.OK)
                         {
+                            var buffer = Encoding.UTF8.GetBytes(reply);
                             context.Response.ContentType = "application/json";
-                            context.Response.ContentLength64 = 2;
-                            context.Response.OutputStream.Write("{}"u8.ToArray());
+                            context.Response.ContentLength64 = buffer.Length;
+                            context.Response.OutputStream.Write(buffer);
                         }
                         else
                         {
@@ -128,6 +145,7 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
             () => Interlocked.CompareExchange(ref requestCount, 0, 0),
             () => capturedBodies,
             () => capturedUserAgents,
+            () => capturedQueries,
             () =>
             {
                 try
@@ -150,10 +168,42 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
         );
     }
 
+    /// <summary>
+    /// 服务端侧验算：从回传的材料重算 id，再用同一份密码校验 PoW。
+    /// 这等于把服务端的判据（§5）在本机实现一份——客户端算的 id 与证明必须真的自洽。
+    /// </summary>
+    private static (string Id, bool PowValid) VerifyReport(string body, PowParameters parameters)
+    {
+        using var document = JsonDocument.Parse(body);
+        JsonElement root = document.RootElement;
+
+        var format = (ProofFormat)root.GetProperty("format").GetInt32();
+        byte[] header = Convert.FromBase64String(root.GetProperty("header").GetString() ?? string.Empty);
+        byte[] sample = Convert.FromBase64String(root.GetProperty("sample").GetString() ?? string.Empty);
+        string password = root.GetProperty("password").GetString() ?? string.Empty;
+        string pow = root.GetProperty("pow").GetString() ?? string.Empty;
+
+        ProofMaterial? material = ProofMaterial.TryCreate(format, header, sample);
+        if (material is null)
+        {
+            return (string.Empty, false);
+        }
+
+        return (material.Id, MemoryHardPow.Verify(parameters, material.Id, password, pow));
+    }
+
     [Fact]
     public void OnlinePasswordWinsAndPasswordIsReported()
     {
-        var (port, requestCount, capturedBodies, capturedUserAgents, stop) = StartFakeServer(TestDataFixture.CorrectPassword);
+        // 服务端用材料重算 id：能验过 PoW 才回真实 id，否则回一个不可能的 id（客户端会告警）
+        var (port, requestCount, capturedBodies, capturedUserAgents, capturedQueries, stop) = StartFakeServer(
+            TestDataFixture.CorrectPassword,
+            onReport: body =>
+            {
+                var (id, powValid) = VerifyReport(body, MemoryHardPow.Production);
+                return "{\"id\":\"" + (powValid ? id : "pow-mismatch") + "\"}";
+            });
+
         try
         {
             // 本地字典只有错误密码：破出正确密码必然来自在线下发的共享密码
@@ -168,20 +218,35 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
                 Assert.Equal(0, exitCode);
                 Assert.Contains(TestDataFixture.CorrectPassword, output);
 
-                // 回传必须成功结束：输出不得出现任何语言版本的失败提示。
+                // 回传必须成功结束：输出不得出现任何语言版本的失败提示，也不得出现 id 漂移告警。
                 // 文案直接取自各语言资源，新增语言时自动纳入覆盖——
                 // 写死少数几种语言会在其它 UI 语言下漏检（曾经的实现只查中文+英文，
                 // 在日/法/俄系统上这条断言等于失效，失败被 2xx 之外的错误静默吞掉）。
                 AssertNoLocalizedText(output, "OnlineReportFailed");
+                AssertNoLocalizedText(output, "OnlineIdMismatch");
 
-                var expectedHash = ComputeHashHex(fx.Archive("Secret.7z"));
+                // 回传前必须先说明「要算几十秒」：这段停顿必然存在，不给提示就等于卡死
+                string normalized = NormalizeWhitespace(output);
+                Assert.Contains(
+                    LocalizedPrefixes("OnlinePowComputing"),
+                    prefix => normalized.Contains(prefix, StringComparison.Ordinal));
 
                 // GET 1 次（查询），POST 1 次（回传）
                 Assert.Equal(2, requestCount());
 
                 var body = Assert.Single(capturedBodies());
                 Assert.Contains(TestDataFixture.CorrectPassword, body);
-                Assert.Contains(expectedHash, body);
+                Assert.Contains("\"pow\":", body);
+                Assert.Contains("\"result\":\"ok\"", body);
+                Assert.DoesNotContain("sha256", body, StringComparison.OrdinalIgnoreCase);
+
+                // 服务端重算的 id 必须与客户端查询时用的 id 完全一致（两端规范化自洽）
+                var (serverId, powValid) = VerifyReport(body, MemoryHardPow.Production);
+                Assert.True(powValid, "服务端没能验过回传的工作量证明");
+                Assert.False(string.IsNullOrEmpty(serverId));
+
+                string query = Assert.Single(capturedQueries());
+                Assert.Contains("?id=" + serverId, query, StringComparison.Ordinal);
 
                 // 查询与回传都必须带统一版本标识：HttpTransport 是唯一装配点，
                 // 任何绕过工厂自建 HttpClient 的写法都会在这里暴露（历史上 OnlineService 就漏了 UA）
@@ -190,8 +255,6 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
                 var userAgents = capturedUserAgents();
                 Assert.Equal(2, userAgents.Count);
                 Assert.All(userAgents, userAgent => Assert.Equal(expectedUserAgent, userAgent));
-
-                File.Delete(localDictPath);
             }
             finally
             {
@@ -207,7 +270,7 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
     [Fact]
     public void NoQueryAndNoReportFlagsDisableServerCalls()
     {
-        var (port, requestCount, capturedBodies, capturedUserAgents, stop) = StartFakeServer(null);
+        var (port, requestCount, capturedBodies, _, _, stop) = StartFakeServer(null);
         try
         {
             // -NoQuery -NoReport：全程不应有任何网络请求（本地字典全错 → 未找到，exit 0）
@@ -233,7 +296,7 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
     [Fact]
     public void ReportFailureProducesLocalizedWarning()
     {
-        var (port, _, _, _, stop) = StartFakeServer(TestDataFixture.CorrectPassword, reportStatus: 500);
+        var (port, _, _, _, _, stop) = StartFakeServer(TestDataFixture.CorrectPassword, reportStatus: 500);
         try
         {
             string localDictPath = Path.Combine(Path.GetTempPath(), $"ApttOnlineFail{Guid.NewGuid():N}.txt");
@@ -257,6 +320,49 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
             {
                 File.Delete(localDictPath);
             }
+        }
+        finally
+        {
+            stop();
+        }
+    }
+
+    /// <summary>
+    /// 契约级检查（不起子进程、用小参数算 PoW）：请求体字段齐全，
+    /// 服务端能用同一份材料重算出 id 并验过证明，客户端也能读回服务端给的 id。
+    /// </summary>
+    [Fact]
+    public void ReportCarriesMaterialAndVerifiableProof()
+    {
+        byte[] header = Enumerable.Range(0, 64).Select(i => (byte)i).ToArray();
+        byte[] sample = Enumerable.Repeat((byte)0x5A, 96).ToArray();
+        ProofMaterial material = ProofMaterial.TryCreate(ProofFormat.ZipCrypto, header, sample)!;
+
+        // 测试只关心契约与自洽，用小参数（生产参数在端到端用例里已经真跑过）
+        var parameters = new PowParameters(blockCount: 256, revealCount: 4, passes: 1, laneCount: 1);
+
+        var (port, _, capturedBodies, _, _, stop) = StartFakeServer(
+            null,
+            onReport: body =>
+            {
+                var (id, powValid) = VerifyReport(body, parameters);
+                return "{\"id\":\"" + (powValid ? id : "pow-mismatch") + "\"}";
+            });
+
+        try
+        {
+            string? serverId = OnlineService.ReportPassword(
+                $"http://127.0.0.1:{port}", material, "Secret123", found: false, parameters);
+
+            Assert.Equal(material.Id, serverId);
+
+            using var document = JsonDocument.Parse(Assert.Single(capturedBodies()));
+            JsonElement root = document.RootElement;
+            Assert.Equal((int)ProofFormat.ZipCrypto, root.GetProperty("format").GetInt32());
+            Assert.Equal(Convert.ToBase64String(header), root.GetProperty("header").GetString());
+            Assert.Equal(Convert.ToBase64String(sample), root.GetProperty("sample").GetString());
+            Assert.Equal("wrong", root.GetProperty("result").GetString());
+            Assert.False(string.IsNullOrEmpty(root.GetProperty("pow").GetString()));
         }
         finally
         {
@@ -302,7 +408,7 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
         string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>
-    /// 明文传输提示只在"会出网的明文地址"上触发：回传内容是压缩包哈希 + 明文密码，
+    /// 明文传输提示只在"会出网的明文地址"上触发：回传内容是验证材料 + 明文密码，
     /// 环回地址不出网卡、HTTPS 已加密，两者都不该打扰用户。
     /// </summary>
     [Theory]
@@ -339,7 +445,9 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
         var stdoutTask = process!.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
 
-        Assert.True(process.WaitForExit(60_000), $"主程序执行超时：{arguments}");
+        // 回传要算生产参数的内存硬证明（4 GiB / 本机 Debug 实测约 33 s）：
+        // 超时必须给足，否则这条用例会在慢机上变成"主程序超时"的假失败
+        Assert.True(process.WaitForExit(300_000), $"主程序执行超时：{arguments}");
         var output = stdoutTask.GetAwaiter().GetResult() + stderrTask.GetAwaiter().GetResult();
 
         return (process.ExitCode, output);

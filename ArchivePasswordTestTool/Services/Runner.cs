@@ -1,4 +1,5 @@
 using ArchivePasswordTestTool.Candidates;
+using ArchivePasswordTestTool.Proof;
 using ArchivePasswordTestTool.Properties;
 using System.Diagnostics;
 using System.Security.Cryptography;
@@ -47,9 +48,12 @@ namespace ArchivePasswordTestTool
         private readonly Planner planner = new();
 
         private string archiveHash = string.Empty;
-        private string archiveHashHex = string.Empty;
         private bool hashComputed;
         private bool archiveEncrypted = true;
+
+        /// <summary>在线共享用的验证材料：提取一次、查询与回传共用（提取失败即为 null，不再重试）</summary>
+        private ProofMaterial? proofMaterial;
+        private bool proofMaterialRead;
 
         private long testedCount;
         private string? foundPassword;
@@ -147,15 +151,29 @@ namespace ArchivePasswordTestTool
                 return BuildOutcome(inspected: true);
             }
 
-            // 在线共享密码：作为独立 stage-0 最先测一次（不注入后续阶段）
+            // 在线共享密码：作为独立 stage-0 最先测一次（不注入后续阶段）。
+            // 索引键是材料算出的 id，不是整文件哈希——所以这里只读归档头（≤1 MiB），
+            // 不再把几十 GB 的包整个读一遍。
             string? onlinePassword = null;
             if (options.QueryOnline)
             {
                 if (onlineEnabled)
                 {
-                    ComputeArchiveHash();
+                    ProofMaterial? material = ReadProofMaterial();
+                    if (material is null)
+                    {
+                        AnsiConsole.MarkupLine($"[grey]{Resources.OnlineMaterialUnavailable}[/]");
+                    }
+                    else
+                    {
+                        onlinePassword = Sync.RequestOnlinePassword(options.OnlineServiceUrl, material);
+                    }
                 }
-                onlinePassword = Sync.RequestOnlinePassword(options.OnlineServiceUrl, archiveHashHex);
+                else
+                {
+                    // 未配置服务：只提示一次，不去提取材料（读头虽然便宜，但没必要）
+                    AnsiConsole.MarkupLine($"[grey]{Resources.OnlineNotConfigured}[/]");
+                }
             }
 
             if (archiveInfo.IsHeaderEncryption)
@@ -305,8 +323,15 @@ namespace ArchivePasswordTestTool
 
             if (!string.IsNullOrEmpty(foundPassword) && options.ReportOnline && onlineEnabled)
             {
-                ComputeArchiveHash();
-                Sync.ReportFoundPassword(options.OnlineServiceUrl, archiveHashHex, foundPassword);
+                ProofMaterial? material = ReadProofMaterial();
+                if (material is null)
+                {
+                    AnsiConsole.MarkupLine($"[grey]{Resources.OnlineMaterialUnavailable}[/]");
+                }
+                else
+                {
+                    Sync.ReportFoundPassword(options.OnlineServiceUrl, material, foundPassword, found: true);
+                }
             }
 
             if (options.ExtractEnabled && !string.IsNullOrEmpty(foundPassword))
@@ -699,11 +724,41 @@ namespace ArchivePasswordTestTool
                 HashAlgorithm.TransformFinalBlock([], 0, 0);
                 var hashBytes = HashAlgorithm.Hash!;
                 archiveHash = Convert.ToBase64String(hashBytes);
-                archiveHashHex = Convert.ToHexString(hashBytes).ToLowerInvariant();
                 hashTask.Value = hashTask.MaxValue;
             });
 
             hashComputed = true;
+        }
+
+        /// <summary>
+        /// 提取在线共享的验证材料（分卷按逻辑流读）。
+        /// <para>
+        /// 只读归档头与一小段密文，成本与归档体积无关；失败即返回 null 并由调用方跳过共享——
+        /// 没有材料就没有 id，猜一个去查只会得到无意义的 miss。
+        /// </para>
+        /// </summary>
+        private ProofMaterial? ReadProofMaterial()
+        {
+            if (proofMaterialRead)
+            {
+                return proofMaterial;
+            }
+
+            proofMaterialRead = true;
+
+            try
+            {
+                var (format, offset) = ArchiveFormatDetector.DetectArchiveFormat(archivePath);
+                IReadOnlyList<string> volumes = VolumeSet.EnumeratePresent(archivePath);
+                proofMaterial = ProofMaterialReader.TryRead(volumes, format, offset);
+            }
+            catch (Exception)
+            {
+                // 材料只是附加能力：读不出来就跳过共享，绝不影响测密
+                proofMaterial = null;
+            }
+
+            return proofMaterial;
         }
 
         /// <summary>GPU 模式：hashcat 派生密钥，7z.dll 最终确认。返回结果含 TimedOut（退出码 4）。</summary>

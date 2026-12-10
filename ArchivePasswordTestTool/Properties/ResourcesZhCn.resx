@@ -320,7 +320,16 @@
     <value>在线服务地址尚未配置（修改 OnlineService.DefaultServiceUrl 或使用 -Api 指定）。</value>
   </data>
   <data name="OnlineInsecureTransport" xml:space="preserve">
-    <value>在线服务地址未启用 HTTPS（{0}）：压缩包哈希与明文密码将以明文传输，请仅在可信网络下使用。</value>
+    <value>在线服务地址未启用 HTTPS（{0}）：验证材料与明文密码将以明文传输，请仅在可信网络下使用。</value>
+  </data>
+  <data name="OnlineMaterialUnavailable" xml:space="preserve">
+    <value>无法从该压缩包提取验证材料：已跳过在线共享。</value>
+  </data>
+  <data name="OnlinePowComputing" xml:space="preserve">
+    <value>正在计算内存硬工作量证明（约需 4 GiB 内存、数十秒）…</value>
+  </data>
+  <data name="OnlineIdMismatch" xml:space="preserve">
+    <value>服务端重算出的 id 与本机不同（{0}）：两端的规范化实现已不一致，密码已回传但可能查不中。</value>
   </data>
   <data name="InteractiveDictionaryPrompt" xml:space="preserve">
     <value>[bold cyan]请将“密码本”拖入本窗口！[/]

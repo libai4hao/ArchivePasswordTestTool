@@ -320,7 +320,16 @@
     <value>オンラインサービスがまだ設定されていません（OnlineService.DefaultServiceUrl を編集するか、-Api を指定してください）。</value>
   </data>
   <data name="OnlineInsecureTransport" xml:space="preserve">
-    <value>オンラインサービスのアドレスが HTTPS ではありません（{0}）：アーカイブのハッシュと平文パスワードが暗号化されずに送信されます。信頼できるネットワークでのみ使用してください。</value>
+    <value>オンラインサービスのアドレスが HTTPS ではありません（{0}）：検証素材と平文パスワードが暗号化されずに送信されます。信頼できるネットワークでのみ使用してください。</value>
+  </data>
+  <data name="OnlineMaterialUnavailable" xml:space="preserve">
+    <value>このアーカイブから検証素材を抽出できません：オンライン共有をスキップします。</value>
+  </data>
+  <data name="OnlinePowComputing" xml:space="preserve">
+    <value>メモリハードな作業証明を計算しています（約 4 GiB のメモリ、数十秒）…</value>
+  </data>
+  <data name="OnlineIdMismatch" xml:space="preserve">
+    <value>サーバーが再計算した id がローカルと異なります（{0}）：両者の正規化が一致していません。パスワードは送信しましたが、検索で見つからない可能性があります。</value>
   </data>
   <data name="InteractiveDictionaryPrompt" xml:space="preserve">
     <value>[bold cyan]パスワード辞書をこのウィンドウにドラッグしてください。[/]

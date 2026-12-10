@@ -320,7 +320,16 @@ Please download and install 7-Zip first.</value>
     <value>Online service is not configured yet (edit OnlineService.DefaultServiceUrl or pass -Api).</value>
   </data>
   <data name="OnlineInsecureTransport" xml:space="preserve">
-    <value>Online service is not using HTTPS ({0}): the archive hash and the plaintext password are sent unencrypted. Use it only on a trusted network.</value>
+    <value>Online service is not using HTTPS ({0}): the proof material and the plaintext password are sent unencrypted. Use it only on a trusted network.</value>
+  </data>
+  <data name="OnlineMaterialUnavailable" xml:space="preserve">
+    <value>No proof material can be extracted from this archive: online sharing is skipped.</value>
+  </data>
+  <data name="OnlinePowComputing" xml:space="preserve">
+    <value>Computing the memory-hard proof of work (about 4 GiB of RAM, tens of seconds)...</value>
+  </data>
+  <data name="OnlineIdMismatch" xml:space="preserve">
+    <value>The server recomputed a different id ({0}): the two sides no longer canonicalize identically. The password was reported, but lookups may miss until both sides match.</value>
   </data>
   <data name="InteractiveDictionaryPrompt" xml:space="preserve">
     <value>[bold cyan]Please drag the password dictionary into this window.[/]

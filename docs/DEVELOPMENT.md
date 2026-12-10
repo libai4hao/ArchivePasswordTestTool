@@ -639,33 +639,40 @@ GitHub 会为 Release 资产提供 digest（现网发布都带），缺失只出
 等于对任意地址放宽校验。
 
 地址**不是 HTTPS 且不是环回**时，查询与回传都会先打印一次明文传输提示
-（回传内容是「压缩包哈希 + 明文密码」，明文上网等于把密码交给整条链路）。
+（回传内容是「验证材料 + 明文密码」，明文上网等于把密码交给整条链路）。
 只提示一次：`Sync` 用 `int` + `Interlocked.CompareExchange` 做闸，避免每个包刷屏。
 判定集中在 `OnlineService.ShouldWarnInsecure`（纯函数，便于单测）。
 
 ### 在线服务契约
 
-一个压缩包哈希对应一个密码。
+索引键是**验证材料算出的 id**，不是整文件哈希：客户端只读归档头与一小段密文（≤1 MiB + 1056 B），
+服务端从收到的材料自己重算 id —— 于是「拿到别人的 id 就能投毒」这条路不存在，
+客户端也不必把几十 GB 的包读一遍。完整规范见 [`docs/ONLINE-SHARE-PROOF.md`](ONLINE-SHARE-PROOF.md)。
 
 ```text
-查询  GET  {url}?hash={sha256hex}  → 200 + {"password":"..."}（404/空=无记录）
-回传  POST {url}                   body {"hash":"{sha256hex}","password":"..."} → 2xx
+查询  GET  {url}?id={proofId}  → 200 + {"password":"..."}（404/空=无记录）
+回传  POST {url}  body {"format","header","sample","password","pow","result"} → 2xx + {"id":"..."}
 ```
+
+回传响应里的 `id` 是服务端重算的结果：与本地不一致就告警（`OnlineIdMismatch`）——
+那是两端规范化实现漂移的唯一实时信号，否则表现只是"查不中"。
 
 部署实际服务后修改 `OnlineService.DefaultServiceUrl`（默认占位地址指向本机保留端口，
 未修改时提示"未配置"并跳过，保证离线环境不会因超时拖慢启动）。
 
-### 在线共享防伪（PoW，算法层 + 材料提取）
+### 在线共享防伪（PoW）
 
-上游把提交门槛从「算个哈希」换成了「证明自己算过内存硬函数」：客户端按归档前几块算出
-验证材料 → 材料规范化得到 id → 对 id 做 Argon2d + 默克尔承诺，服务端按同一套规则复算。
+上游把提交门槛从「算个哈希」换成了「证明自己算过内存硬函数」：客户端按归档头与一小段密文
+算出验证材料 → 材料规范化得到 id → 对 id 做 Argon2d + 默克尔承诺，服务端按同一套规则复算。
 之所以只有算过才知道，是因为 Argon2d 的生产参数要填 4 GiB 内存，批量伪造在主板上不划算。
 
-**已落地的两段**：
+**三段都已落地**：
 
 - 算法层 `Proof/`：Argon2d、Blake2b、MemoryHardPow、MerkleCommitment、PowSeed、
   ProofCanonical、ProofFormat、ProofMaterial
 - 材料提取 `Proof/ProofMaterialReader`：从归档里取 `header`（≤ 1 MiB）与 `sample`（≤ 1056 字节）
+- 协议接线：`Sync` / `OnlineService` 用材料 id 查询、回传时附带 PoW；`Runner` 只在
+  真要发请求时才提取材料（查询与回传共用一份缓存）
 
 材料提取的硬性约束是**读多少字节由结构决定，不由文件大小决定**——这正是相对旧契约
 （整文件 SHA-256，几十 GB 要全读一遍）的核心改进：
@@ -679,7 +686,7 @@ GitHub 会为 Release 资产提供 digest（现网发布都带），缺失只出
 | RAR4 `-hp` | 签名 ‖ 主头 ‖ 512 字节加密头窗口 | 无 |
 | RAR5 数据加密 | 签名 ‖ 主头 ‖ 带加密记录的文件头 | 该文件数据区 |
 | RAR5 `-hp` | 签名 ‖ 加密头 ‖ 16 IV + 16 密文 | 无 |
-| ZIP（ZipCrypto / AES） | 首个加密条目的本地头 | 该条目密文（1064 与 32 两段规则） |
+| ZIP（ZipCrypto / AES） | 首个加密条目的本地头 | 该条目密文（1024 与 32 两段规则） |
 
 几处需要单独记住的边界：
 
@@ -688,13 +695,16 @@ GitHub 会为 Release 资产提供 digest（现网发布都带），缺失只出
 - **分卷必须按逻辑流读**（`Formats/LogicalFileStream`）：只读首卷会让 `sample` 截在卷边界上，
   同一份数据算出另一个 id。
 - **没有密文就不提交**：空文件条目、未声明大小的加密条目、明文归档（无加密即无材料）一律
-  返回 `null`。17 个真实未加密 RAR4 样本实测全部返回 `null`，符合预期。
+  返回 `null`（提示 `OnlineMaterialUnavailable` 并跳过共享）。
+  17 个真实未加密 RAR4 样本实测全部返回 `null`，符合预期。
 
-**仍未接线的第三段**（`Sync` / `OnlineService` 的键从「整文件哈希」换成「材料 id」+ PoW 校验、
-`docs/ONLINE-SHARE-PROOF.md`、提交耗时测量）。现状因此是**库无调用方**：材料能提取、id 能算，
-但没有任何代码会去查服务端。默认参数（4 GiB 填充）单次证明在本机（i5-13400F，Debug）实测
-**33 s**，比一次完整测密还贵——真接上去必须只在「确实要提交」时算一次，不能放进测密循环。
-上游的 scaling 基准（`HeavyFact`，需 `APTT_HEAVY_TESTS=1`）本仓未跑。
+**成本必须记住**：查询只读归档头（毫秒级，与体积无关）；回传要算一次生产参数的证明，
+本机（i5-13400F，Debug）实测 **33 s / 4 GiB 峰值内存**，比一次完整测密还贵。
+所以它只在「确实要提交」时算一次，并且先打印 `OnlinePowComputing` 再停住——
+否则用户会以为程序卡死。内存不足时 `OutOfMemoryException` 被 `Sync` 捕获成黄色提示，
+不影响本地测密结果与退出码。
+
+上游的 scaling 基准（`HeavyFact`，需 `APTT_HEAVY_TESTS=1`）本仓未移植，也未跑。
 
 ## 测试
 

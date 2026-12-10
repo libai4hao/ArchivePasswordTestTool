@@ -1,21 +1,27 @@
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ArchivePasswordTestTool.Proof;
 
 namespace ArchivePasswordTestTool
 {
     /// <summary>
-    /// 在线密码共享服务客户端。数据模型：一个压缩包哈希对应一个密码。
-    /// 功能 1（默认开启）：压缩包哈希计算完成后立即向服务端查询该哈希对应的共享密码
-    /// （服务端历史破解记录），存在则置于密码队列最前优先测试，不匹配再退回本地字典；
-    /// 功能 2（默认开启）：成功找到密码后，把 哈希+密码 回传给服务端供他人共享。
+    /// 在线密码共享服务客户端（契约见 <c>docs/ONLINE-SHARE-PROOF.md</c>）。
+    /// <para>
+    /// 与旧契约的关键差别：请求里<b>没有归档哈希</b>。索引键由服务端从验证材料自己重算，
+    /// 因此「拿到别人的 id 就能投毒」这条路不存在——要污染真实 id，必须持有真实归档的字节。
+    /// 客户端也因此不必把整个压缩包读一遍（旧契约要算整文件 SHA-256）。
+    /// </para>
+    /// <para>
     /// 两个功能均为尽力而为：失败（网络/超时/服务端错误）只给出黄色提示，
     /// 不影响本地测试流程；可用 -NoQuery / -NoReport 参数分别关闭，
-    /// 地址可用 -Api 参数覆盖，默认地址在 DefaultServiceUrl 一处修改。
+    /// 地址可用 -Api 参数覆盖，默认地址在 <see cref="DefaultServiceUrl"/> 一处修改。
+    /// </para>
     /// 服务端契约：
-    /// - 查询  GET {url}?hash={sha256hex} → 200 + {"password":"..."}（404/空=无记录）
-    /// - 回传  POST {url} body {"hash":"{sha256hex}","password":"..."} → 2xx
+    /// - 查询  GET {url}?id={proofId} → 200 + {"password":"..."}（404/空=无记录）
+    /// - 回传  POST {url} body {"format","header","sample","password","pow","result"} → 2xx + {"id":"..."}
     /// </summary>
     internal static class OnlineService
     {
@@ -29,11 +35,11 @@ namespace ArchivePasswordTestTool
         private const int RequestTimeoutSeconds = 5;
 
         /// <summary>
-        /// 该地址是否以明文回传敏感数据（需要提示用户）。
+        /// 该地址是否以明文送出敏感数据（需要提示用户）。
         /// <para>
-        /// 回传内容含「压缩包哈希 + 明文密码」：非 HTTPS 时这些内容在网络上是可读的，
+        /// 回传内容含「验证材料 + 明文密码」：非 HTTPS 时这些内容在网络上是可读的，
         /// 对端是谁都无法验证。环回地址除外——本机回环不出网卡，提示只是噪音。
-        /// 判定保持纯函数，便于单测与复用（参数解析阶段先提示一次，发送前再兜一层）。
+        /// 判定保持纯函数，便于单测与复用。
         /// </para>
         /// </summary>
         internal static bool ShouldWarnInsecure(string url)
@@ -67,15 +73,14 @@ namespace ArchivePasswordTestTool
             HttpTransport.CreateStandardClient(TimeSpan.FromSeconds(RequestTimeoutSeconds));
 
         /// <summary>
-        /// 查询哈希对应的共享密码（一个哈希对应一个密码）；无记录（404/空）返回 null，
-        /// 服务端/网络错误抛异常
+        /// 查询 id 对应的共享密码；无记录（404/空）返回 null，服务端/网络错误抛异常
         /// </summary>
-        public static string? QueryPassword(string url, string hashHex)
+        public static string? QueryPassword(string url, string id)
         {
-            var queryUrl = $"{url.TrimEnd('/')}?hash={Uri.EscapeDataString(hashHex)}";
+            var queryUrl = $"{url.TrimEnd('/')}?id={Uri.EscapeDataString(id)}";
             using var response = Http.GetAsync(queryUrl).GetAwaiter().GetResult();
 
-            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 return null;
             }
@@ -87,34 +92,86 @@ namespace ArchivePasswordTestTool
             return string.IsNullOrEmpty(reply?.Password) ? null : reply.Password;
         }
 
-        /// <summary>回传找到的 哈希+密码；非 2xx 抛异常</summary>
-        public static void ReportPassword(string url, string hashHex, string password)
+        /// <summary>
+        /// 回传找到的密码。返回服务端重算的 id（可能与本地不同——那是两端规范化漂移的唯一实时信号）。
+        /// 非 2xx 抛异常。
+        /// <para>
+        /// 提交前先算一份内存硬工作量证明：生产参数要 4 GiB 峰值内存、数十秒墙钟，
+        /// 而服务端验它只要常数内存 + 几百次块压缩。分配不到内存时抛
+        /// <see cref="InvalidOperationException"/>，由调用方降级成一条提示，不影响本地测密。
+        /// </para>
+        /// <para>
+        /// <paramref name="powParameters"/> 只给测试用（用小参数跑通契约），生产路径不传。
+        /// </para>
+        /// </summary>
+        public static string? ReportPassword(
+            string url,
+            ProofMaterial material,
+            string password,
+            bool found,
+            PowParameters? powParameters = null)
         {
-            var json = JsonSerializer.Serialize(
-                new OnlineReportRequest { Hash = hashHex, Password = password },
-                OnlineJsonContext.Default.OnlineReportRequest);
+            var request = new OnlineReportRequest
+            {
+                Format = (int)material.Format,
+                Header = Convert.ToBase64String(material.Header),
+                Sample = Convert.ToBase64String(material.Sample),
+                Password = password,
+                Pow = MemoryHardPow.ComputeProof(powParameters ?? MemoryHardPow.Production, material.Id, password),
+                Result = found ? "ok" : "wrong",
+            };
+
+            var json = JsonSerializer.Serialize(request, OnlineJsonContext.Default.OnlineReportRequest);
 
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
             using var response = Http.PostAsync(url, content).GetAwaiter().GetResult();
             response.EnsureSuccessStatusCode();
+
+            var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            var reply = JsonSerializer.Deserialize(body, OnlineJsonContext.Default.OnlineReportReply);
+            return reply?.Id;
         }
     }
 
-    /// <summary>查询响应：该哈希对应的共享密码</summary>
+    /// <summary>查询响应：该 id 对应的共享密码</summary>
     internal sealed class OnlinePasswordReply
     {
         [JsonPropertyName("password")]
         public string Password { get; set; } = string.Empty;
     }
 
-    /// <summary>回传请求：哈希 + 找到的密码</summary>
+    /// <summary>回传请求：验证材料 + 密码 + 工作量证明 + 本地结果</summary>
     internal sealed class OnlineReportRequest
     {
-        [JsonPropertyName("hash")]
-        public string Hash { get; set; } = string.Empty;
+        /// <summary><see cref="Proof.ProofFormat"/> 的数值（协议里是 u8，不能重排）</summary>
+        [JsonPropertyName("format")]
+        public int Format { get; set; }
+
+        /// <summary>Base64（只用于传输，不参与 id：服务端先解码再规范化）</summary>
+        [JsonPropertyName("header")]
+        public string Header { get; set; } = string.Empty;
+
+        /// <summary>Base64；该格式不需要 sample 时为空串</summary>
+        [JsonPropertyName("sample")]
+        public string Sample { get; set; } = string.Empty;
 
         [JsonPropertyName("password")]
         public string Password { get; set; } = string.Empty;
+
+        /// <summary>工作量证明：base64（约 275 KB），服务端用常数内存校验</summary>
+        [JsonPropertyName("pow")]
+        public string Pow { get; set; } = string.Empty;
+
+        /// <summary><c>ok</c>（本地完整解包成功）或 <c>wrong</c>（负票）</summary>
+        [JsonPropertyName("result")]
+        public string Result { get; set; } = string.Empty;
+    }
+
+    /// <summary>回传响应：服务端从材料重算出的 id，客户端比对不一致即告警</summary>
+    internal sealed class OnlineReportReply
+    {
+        [JsonPropertyName("id")]
+        public string Id { get; set; } = string.Empty;
     }
 
     /// <summary>
@@ -123,6 +180,7 @@ namespace ArchivePasswordTestTool
     [JsonSourceGenerationOptions(WriteIndented = false)]
     [JsonSerializable(typeof(OnlinePasswordReply))]
     [JsonSerializable(typeof(OnlineReportRequest))]
+    [JsonSerializable(typeof(OnlineReportReply))]
     internal partial class OnlineJsonContext : JsonSerializerContext
     {
     }
