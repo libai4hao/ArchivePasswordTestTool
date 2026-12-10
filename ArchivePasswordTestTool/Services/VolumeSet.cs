@@ -261,6 +261,29 @@ namespace ArchivePasswordTestTool
         private static bool IsSameName(string left, string right) =>
             string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// 去掉分卷序号后的名字：<c>SecretSplit.7z.001</c> → <c>SecretSplit.7z</c>、
+        /// <c>SecretSplit.7z.0001</c> → <c>SecretSplit.7z</c>、<c>SecretSplit.part1.rar</c> → <c>SecretSplit</c>。
+        /// <para>
+        /// 给「解压目录命名」用：它必须和分卷识别同一套规则（2–9 位数字、<c>.partN.rar</c>），
+        /// 各自写一份时会出现「.0001 能被识别成分卷、但目录名里序号没被剥掉」这种不一致。
+        /// </para>
+        /// </summary>
+        internal static string StripVolumeSuffix(string fileName)
+        {
+            if (TryParseRarPart(fileName, out string rarStem, out _, out _))
+            {
+                return rarStem;
+            }
+
+            if (TryParseNumericSuffix(fileName, out string stem, out _, out _))
+            {
+                return stem;
+            }
+
+            return fileName;
+        }
+
         /// <summary>解析 RAR 分卷名；<paramref name="number"/> 为卷号（是否首卷由调用方判断）</summary>
         private static bool TryParseRarPart(string fileName, out string stem, out int width, out int number)
         {

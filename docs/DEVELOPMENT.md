@@ -12,15 +12,18 @@ ArchivePasswordTestTool/
 ├─ Candidates/     候选生成：ICandidateSource / ICandidateCursor 契约与各种源
 │                    （Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、
 │                    流式游标 StreamingCursor、内嵌词表资产 Data/（common/common-zh/keyboard）
-├─ Interop/          7-Zip 原生互操作：COM 契约与回调、库加载、格式检测、Windows API 汇集、
-│                    内嵌 7z.dll 的提取（EmbeddedSevenZip）、解压成员路径护栏（MemberPathGuard）
+├─ Interop/          7-Zip 原生互操作：COM 契约与回调、库加载、格式检测（含前置杂数据扫描）、Windows API 汇集、
+│                    CPU 拓扑（CpuTopology）、内嵌 7z.dll 的提取（EmbeddedSevenZip）、解压成员路径护栏（MemberPathGuard）
 ├─ Services/         业务核心：BatchRunner（批量编排与下一轮）、Runner（单包测密 + 阶梯编排）、
 │                    Ladder（回退阶梯构建）、FailureLog（失败清单 JSONL）、
 │                    ArchiveEnumerator（文件/文件夹展开）、Planner（执行规划）、
-│                    MultiProcess（多进程引擎）、SevenZip（环境定位）、Sync（在线共享交互）、
+│                    MultiProcess（多进程引擎）、ParallelismLimit（APTT_PARALLELISM 唯一口径）、
+│                    VolumeSet（分卷命名唯一判据）、ZipTruncation / RarTruncation（截断检测）、
+│                    ArchiveExtent（归档范围与 `[clean]` 拷贝）、ExpectAnswers（-ExpectFile 解析）、
+│                    SevenZip（环境定位）、Sync（在线共享交互）、
 │                    PasswordDictionary（多字典合并）、DictionaryEncoding（字典编码探测）、
 │                    ResultsWriter、HttpTransport、Upgrade、OnlineService
-├─ Ui/               界面输出与交互引导（Spectre.Console）
+├─ Ui/               界面输出与交互引导（Spectre.Console：Ui / Banner / ConsoleTitle / InteractivePrompts）
 └─ Properties/       多语言资源（resx，en/zh-CN/ja/fr/ru）
 
 ArchivePasswordTestTool.Tests/   xUnit 测试（样本自动生成）
@@ -219,7 +222,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E3 | ⚠ `wordlist-rules` 的 `include_original=false` 去掉的是「独立原词 pass」，恒等规则仍会重产原词串；`Total` 是去重前上界 | `RulesSource` | `L3` |
 | E4 | 退出码：完成（含未找到/超时）= 0；包错误 = 1；`-Expect` 不一致 = 1；解压失败不改退出码 | `BatchRunner` / `Runner` | 既有 E2E + AOT 冒烟 |
 | E5 | 非空目标停手、空间不足跳过、非法成员默认跳过（`-StrictMembers` 整包失败） | `ArchiveContext.Extract` / `MemberPathGuard` | 既有 `ExtractionTests` |
-| E6 | 分卷断档：只认第一分卷为入口（`.000`/`.001`/`.part1.rar`）；序列中间缺卷时**开测前**报错（退出码 1，点名缺失文件），不会跑完再报「未找到密码」；命名判据对齐 7-Zip `CSeqName`（2–9 位数字、位宽到顶自然变长 `.999`→`.1000`），全项目只有 `VolumeSet` 一份 | `VolumeSet` / `Runner.RunCore` | `VolumeSetTests` / `VolumePathTests` |
+| E6 | 分卷断档：只认第一分卷为入口（`.000`/`.001`/`.part1.rar`）；序列中间缺卷时**开测前**报错（退出码 1，点名缺失文件），不会跑完再报「未找到密码」；命名判据对齐 7-Zip `CSeqName`（2–9 位数字、位宽到顶自然变长 `.999`→`.1000`），全项目只有 `VolumeSet` 一份；**解压目录命名也走同一份规则**（`Options.ArchiveStem` → `VolumeSet.StripVolumeSuffix`），否则 `.0001` 这种能被识别成分卷、目录名里序号却剥不掉 | `VolumeSet` / `Options.ArchiveStem` / `Runner.RunCore` | `VolumeSetTests` / `VolumePathTests` / `ArchiveStemTests` |
 | E7 | 7z 截断/尾卷缺失：用 32 字节明文起始头的 `nextHeaderOffset/Size` 推算应有长度，短于预期即报错（退出码 1，给出应有/实际字节数）；比预期长（夹带数据）不报 | `ArchiveTruncation` | `ArchiveTruncationTests` |
 | E8 | ZIP 截断/尾卷缺失：找 EOCD（中央目录结束记录），`EOCD 位置 + 22 + 注释长度` 或 `cdOffset + cdSize` 超过实际字节数即报错（退出码 1）；EOCD 整个消失时报「缺少结束记录」；ZIP64 在 EOCD64 取值，解析不出则退回旧行为 | `ZipTruncation` / `Runner.RunCore` | `ZipTruncationTests` |
 | E9 | RAR 截断/尾卷缺失：RAR 头里没有「应有总长」，改为顺块链走（RAR5 `CRC + vint 头体长度 + type/flags/[extraSize]/[dataSize]`，RAR4 固定 7 字节头 + 可选 ADD_SIZE），块跨过末尾即报错（退出码 1，给出块偏移）；多卷每卷自带结束头时按卷签名继续；头加密/SFX/未知块一律不适用 | `RarTruncation` / `Runner.RunCore` | `RarTruncationTests` |

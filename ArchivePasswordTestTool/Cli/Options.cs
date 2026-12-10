@@ -305,36 +305,13 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
-        /// 解压目录名：取压缩包名去掉末尾扩展名；分卷先剥序号后缀（.001 / .part1）再去扩展名。
+        /// 解压目录名：取压缩包名去掉末尾扩展名；分卷先剥序号后缀（<c>.000</c>/<c>.001</c>/<c>.0001</c>/<c>.part1.rar</c>）
+        /// 再去扩展名。剥序号走 <see cref="VolumeSet.StripVolumeSuffix"/>——与分卷识别共用一份规则。
         /// 例：Secret.7z → Secret；SecretSplit.7z.001 → SecretSplit；SecretSfx.exe → SecretSfx。
         /// </summary>
         public static string ArchiveStem(string archivePath)
         {
-            string name = Path.GetFileName(archivePath);
-
-            // 分卷序号后缀：.001 / .01（2-3 位纯数字）
-            int dot = name.LastIndexOf('.');
-            if (dot > 0)
-            {
-                string suffix = name[(dot + 1)..];
-                if (suffix.Length is 2 or 3 && suffix.All(char.IsAsciiDigit))
-                {
-                    name = name[..dot];
-                }
-            }
-
-            // RAR 分卷：.part1.rar → 剥 .part1
-            int partIdx = name.LastIndexOf(".part", StringComparison.OrdinalIgnoreCase);
-            if (partIdx > 0)
-            {
-                string between = name[(partIdx + ".part".Length)..];
-                int nextDot = between.IndexOf('.');
-                string digits = nextDot >= 0 ? between[..nextDot] : between;
-                if (digits.Length > 0 && digits.All(char.IsAsciiDigit))
-                {
-                    name = name[..partIdx] + (nextDot >= 0 ? between[nextDot..] : string.Empty);
-                }
-            }
+            string name = VolumeSet.StripVolumeSuffix(Path.GetFileName(archivePath));
 
             return Path.GetFileNameWithoutExtension(name);
         }

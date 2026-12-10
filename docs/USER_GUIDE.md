@@ -49,8 +49,8 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 
 找到密码后**默认就地解压**，无需再手动解包。单包、批量、交互式统一生效。
 
-- 目标目录：`<压缩包目录>/<压缩包名>/`。压缩包名去掉末尾扩展名；分卷先剥序号后缀（`.001` / `.part1`）再去扩展名。
-  例：`Secret.7z` → `Secret/`；`SecretSplit.7z.001` → `SecretSplit/`；`SecretSfx.exe` → `SecretSfx/`。
+- 目标目录：`<压缩包目录>/<压缩包名>/`。压缩包名去掉末尾扩展名；分卷先剥序号后缀（`.000`–`.000000001`，即 2–9 位数字，或 `.partN.rar`）再去扩展名——剥序号与分卷识别共用同一份规则。
+  例：`Secret.7z` → `Secret/`；`SecretSplit.7z.001` → `SecretSplit/`；`SecretSplit.7z.0001` → `SecretSplit/`；`SecretSfx.exe` → `SecretSfx/`。
 - `-X <目录>` 可改解压根目录（各包仍在其下建 `<压缩包名>/` 子目录）。
 
 | 参数 | 说明 | 默认 |
@@ -163,7 +163,8 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
 ### 超时与退出码
 
 - 每阶段有时间上限；超时记 `Timeout` 并继续下一阶段。GPU 阶段剩余预算 < 30 秒不启用；hashcat 自身 `--runtime` 到点退出码 4 记 `Timeout`，**不重跑**。
-- 退出码口径不变：找到密码 → 0；未找到（含超时耗尽）→ 0；格式不识别/缺参 → 1。
+- 退出码口径不变：找到密码 → 0；未找到（含超时耗尽）→ 0；格式不识别/缺参/归档不完整 → 1；
+  在交互确认处按 Ctrl+C 中断 → 130。
 - **`-Expect`/`-ExpectFile` 例外**：找到的密码与期望不一致时记 `PasswordMismatch` 并置退出码 **1**（仍会报出实际找到的密码）。
 
 ### 失败清单
