@@ -103,8 +103,28 @@ proof = base64(16 B 根 ‖ 200 项 × (1 KiB 块 + 22 × 16 B 路径))   # 约 
 | 回传失败（网络/5xx） | 黄色提示，退出码与测密结果不变 |
 | 内存不足（4 GiB 分配失败） | 被 `Sync` 捕获成黄色提示，不影响本地结果 |
 | 服务端重算 id 不一致 | 黄色告警 `OnlineIdMismatch`，密码已提交但可能查不中 |
+| 密码本来就来自服务端 | **不回传**（灰字提示）：那只是把服务端自己写的记录再写一遍，却要付一次 33 s / 4 GiB |
 
-## 8. 已验证 / 未验证
+最后一条是相对上游的行为差异：上游会在"查询命中并测试成功"后再回传一次，等于每次缓存命中都白付
+一次工作量证明。本仓按 `foundStage == online` 跳过——同一个包第二次运行因此从 30+ 秒降到 0.4 秒（实测）。
+
+## 8. 参考实现
+
+[`tools/ProofServer`](../tools/ProofServer/README.md) 是本协议的最小服务端：内存字典 + JSON 落盘，
+`GET ?id=` 查、`POST` 验过 PoW 才写库。它**直接链接**客户端 `Proof/` 的同一份源码
+（canonical、id、PoW 校验），两端因此不可能漂移。
+
+```text
+dotnet run --project tools\ProofServer -c Release -- --url http://127.0.0.1:8080/ --store passwords.json
+ArchivePasswordTestTool.exe -D dict.txt -F secret.7z -Api http://127.0.0.1:8080/
+```
+
+本机已实测这条闭环：第一次运行查不到 → 本地破出 → 回传（33 s）→ 落库；
+第二次运行同一个包（字典里没有正确密码）→ 查询命中 → 0.4 s 破出、不回传。
+
+`DefaultServiceUrl` 仍是占位地址——要用就得自己部署（或直接跑这个参考实现）并用 `-Api` 指过去。
+
+## 9. 已验证 / 未验证
 
 已验证（本仓）：
 
@@ -112,15 +132,16 @@ proof = base64(16 B 根 ‖ 200 项 × (1 KiB 块 + 22 × 16 B 路径))   # 约 
 - 7z（明文头 / 编码头 / `-mhe` / 固实与非固实）、RAR4（数据加密 / `-hp`）、RAR5（数据加密 / `-hp`）、
   ZIP（ZipCrypto / AES）各形态的材料提取
 - 端到端：本地 fake 服务端从回传的材料重算 id 并验过生产参数 PoW，客户端查询用的 id 与之一致
+- 端到端（真服务端）：`tools/ProofServer` + 真实 exe，首次回传落库、二次运行查询命中且不回传
 - 生产参数单次证明本机 33 s 通过；`LaneScaling` / `MemoryScaling` / `GrindCostPerAttempt` 等基准未跑
 
 未验证：
 
-- 真实服务端（不存在）
+- 公网部署形态（TLS 终止、反向代理、限流）
 - 真实 RAR4 `-ma4` 加密样本（手里 17 个真实 RAR4 都未加密，不产生材料）
 - 并发提交（服务端侧的限流/去重未实现也未测）
 
-## 9. 兼容性
+## 10. 兼容性
 
 旧契约（`GET ?hash=` + `POST {"hash","password"}`）**已作废**：客户端与服务端必须成对升级。
 两侧 id 不一致时不会有任何报错，只有 `OnlineIdMismatch` 告警和查不中，所以灰度期间必须

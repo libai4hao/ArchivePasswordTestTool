@@ -784,6 +784,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 The password came from the online service, so it is not reported back. 的本地化字符串。
+        /// </summary>
+        public static string OnlineReportSkippedFromServer
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("OnlineReportSkippedFromServer", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 No proof material can be extracted from this archive: online sharing is skipped. 的本地化字符串。
         /// </summary>
         public static string OnlineMaterialUnavailable

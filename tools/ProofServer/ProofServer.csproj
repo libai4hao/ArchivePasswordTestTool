@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>ProofServer</AssemblyName>
+    <RootNamespace>ProofServer</RootNamespace>
+    <!-- 参考实现：不进发布产物，也不做裁剪/AOT（它跑在服务器上，不是分发给用户的东西） -->
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Proof 的 Argon2d / Merkle 用指针直接读写那 4 GiB 缓冲：与主项目一致必须开 unsafe -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!--
+    直接链接客户端那 8 个 Proof 源文件，而不是引用主项目：
+    主项目是 Exe 且会把 7-Zip 互操作、COM、UI 全带进来——服务端只需要
+    canonical / id / PoW 校验这三件事。链接源码保证两侧是**同一份实现**，
+    「客户端与服务端各写一遍然后慢慢漂移」正是本协议最怕的故障。
+  -->
+  <ItemGroup>
+    <Compile Include="..\..\ArchivePasswordTestTool\Proof\Argon2d.cs" Link="Proof\Argon2d.cs" />
+    <Compile Include="..\..\ArchivePasswordTestTool\Proof\Blake2b.cs" Link="Proof\Blake2b.cs" />
+    <Compile Include="..\..\ArchivePasswordTestTool\Proof\MemoryHardPow.cs" Link="Proof\MemoryHardPow.cs" />
+    <Compile Include="..\..\ArchivePasswordTestTool\Proof\MerkleCommitment.cs" Link="Proof\MerkleCommitment.cs" />
+    <Compile Include="..\..\ArchivePasswordTestTool\Proof\PowSeed.cs" Link="Proof\PowSeed.cs" />
+    <Compile Include="..\..\ArchivePasswordTestTool\Proof\ProofCanonical.cs" Link="Proof\ProofCanonical.cs" />
+    <Compile Include="..\..\ArchivePasswordTestTool\Proof\ProofFormat.cs" Link="Proof\ProofFormat.cs" />
+    <Compile Include="..\..\ArchivePasswordTestTool\Proof\ProofMaterial.cs" Link="Proof\ProofMaterial.cs" />
+  </ItemGroup>
+
+</Project>

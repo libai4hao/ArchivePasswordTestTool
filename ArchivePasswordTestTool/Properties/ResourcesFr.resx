@@ -296,7 +296,10 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
     <value>{0} mots de passe/s</value>
   </data>
   <data name="OnlineQueryRequesting" xml:space="preserve">
-    <value>Demande du mot de passe partagé au service en ligne (hachage {0})...</value>
+    <value>Demande du mot de passe partagé au service en ligne (id {0})...</value>
+  </data>
+  <data name="OnlineReportSkippedFromServer" xml:space="preserve">
+    <value>Ce mot de passe provient du service en ligne : inutile de le signaler à nouveau.</value>
   </data>
   <data name="OnlineQueryReceived" xml:space="preserve">
     <value>Mot de passe partagé reçu du service en ligne ; il sera testé en premier.</value>

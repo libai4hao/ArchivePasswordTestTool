@@ -296,7 +296,10 @@
     <value>{0} 個/秒</value>
   </data>
   <data name="OnlineQueryRequesting" xml:space="preserve">
-    <value>オンラインサービスに共有パスワードをリクエスト中（ハッシュ {0}）...</value>
+    <value>オンラインサービスに検証素材 id の共有パスワードをリクエスト中（{0}）...</value>
+  </data>
+  <data name="OnlineReportSkippedFromServer" xml:space="preserve">
+    <value>このパスワードはオンラインサービスから取得したため、報告は不要です。</value>
   </data>
   <data name="OnlineQueryReceived" xml:space="preserve">
     <value>オンラインの共有パスワードを取得しました。優先的にテストします。</value>

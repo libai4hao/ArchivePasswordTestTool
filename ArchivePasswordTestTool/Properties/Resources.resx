@@ -296,7 +296,10 @@ Please download and install 7-Zip first.</value>
     <value>{0} passwords/s</value>
   </data>
   <data name="OnlineQueryRequesting" xml:space="preserve">
-    <value>Requesting shared password from online service (hash {0})...</value>
+    <value>Requesting shared password from online service (id {0})...</value>
+  </data>
+  <data name="OnlineReportSkippedFromServer" xml:space="preserve">
+    <value>The password came from the online service, so it is not reported back.</value>
   </data>
   <data name="OnlineQueryReceived" xml:space="preserve">
     <value>Received shared password from online service; it will be tested first.</value>

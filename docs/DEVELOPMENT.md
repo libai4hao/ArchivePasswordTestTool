@@ -26,7 +26,7 @@ ArchivePasswordTestTool/
 │                    SevenZipAesKeyDerivation / Rar4KeyDerivation（快筛用的 7zAES 与 RAR4 密钥派生，走 CNG）
 ├─ Proof/            在线共享防伪（PoW）：Argon2d / Blake2b / MemoryHardPow / MerkleCommitment、
 │                    PowSeed / ProofCanonical / ProofFormat / ProofMaterial（算法层）、
-│                    ProofMaterialReader（从归档里取材料；暂无调用方，见「在线共享防伪」）
+│                    ProofMaterialReader（从归档里取材料；供 Sync/OnlineService 使用）
 ├─ Services/         业务核心：BatchRunner（批量编排与下一轮）、Runner（单包测密 + 阶梯编排）、
 │                    Ladder（回退阶梯构建）、FailureLog（失败清单 JSONL）、
 │                    ArchiveEnumerator（文件/文件夹展开）、Planner（执行规划）、
@@ -703,6 +703,13 @@ GitHub 会为 Release 资产提供 digest（现网发布都带），缺失只出
 所以它只在「确实要提交」时算一次，并且先打印 `OnlinePowComputing` 再停住——
 否则用户会以为程序卡死。内存不足时 `OutOfMemoryException` 被 `Sync` 捕获成黄色提示，
 不影响本地测密结果与退出码。
+
+**密码来自服务端时不回传**（`foundStage == online` 即跳过）：上游会在查询命中并测通后再回传一次，
+等于每次缓存命中都白付一次工作量证明。本仓实测同一个包第二次运行 **30+ s → 0.4 s**。
+
+服务端侧有一个可跑的参考实现 [`tools/ProofServer`](../tools/ProofServer/README.md)：
+只做查询/验 PoW/落库，直接链接客户端 `Proof/` 的同一份源码，两端不会漂移。
+本机已实测「首次回传落库 → 二次运行查询命中」的完整闭环。
 
 上游的 scaling 基准（`HeavyFact`，需 `APTT_HEAVY_TESTS=1`）本仓未移植，也未跑。
 

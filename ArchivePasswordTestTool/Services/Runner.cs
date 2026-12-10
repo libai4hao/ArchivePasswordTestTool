@@ -323,14 +323,23 @@ namespace ArchivePasswordTestTool
 
             if (!string.IsNullOrEmpty(foundPassword) && options.ReportOnline && onlineEnabled)
             {
-                ProofMaterial? material = ReadProofMaterial();
-                if (material is null)
+                if (foundStage == OnlineStageName)
                 {
-                    AnsiConsole.MarkupLine($"[grey]{Resources.OnlineMaterialUnavailable}[/]");
+                    // 密码本来就是这个服务端给的：回传只会把它自己写的记录再写一遍，
+                    // 却要付一次 4 GiB / 数十秒的工作量证明。命中即跳过。
+                    AnsiConsole.MarkupLine($"[grey]{Resources.OnlineReportSkippedFromServer}[/]");
                 }
                 else
                 {
-                    Sync.ReportFoundPassword(options.OnlineServiceUrl, material, foundPassword, found: true);
+                    ProofMaterial? material = ReadProofMaterial();
+                    if (material is null)
+                    {
+                        AnsiConsole.MarkupLine($"[grey]{Resources.OnlineMaterialUnavailable}[/]");
+                    }
+                    else
+                    {
+                        Sync.ReportFoundPassword(options.OnlineServiceUrl, material, foundPassword, found: true);
+                    }
                 }
             }
 
@@ -363,6 +372,9 @@ namespace ArchivePasswordTestTool
             return BuildOutcome(inspected: true);
         }
 
+        /// <summary>stage-0 的名字：密码来自服务端时据此跳过回传（回传自己刚拿到的记录毫无意义）</summary>
+        private const string OnlineStageName = "online";
+
         /// <summary>stage-0：单独测试在线密码（header 加密需按密码重开）</summary>
         private StageOutcome TestOnline(string password, ArchiveInfo info, ArchiveContext context)
         {
@@ -385,7 +397,7 @@ namespace ArchivePasswordTestTool
                 ok = false;
             }
             watch.Stop();
-            return new StageOutcome("online", ok ? StageStatus.Found : StageStatus.Exhausted, 1, watch.Elapsed, ok ? password : null);
+            return new StageOutcome(OnlineStageName, ok ? StageStatus.Found : StageStatus.Exhausted, 1, watch.Elapsed, ok ? password : null);
         }
 
         /// <summary>解析期望答案：-Expect 优先，其次 -ExpectFile 中匹配本包文件名的一行</summary>

@@ -192,12 +192,17 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
         return (material.Id, MemoryHardPow.Verify(parameters, material.Id, password, pow));
     }
 
+    /// <summary>
+    /// 本地破出密码 → 回传：请求体带材料与可验证的 PoW，且客户端查询用的 id 与服务端
+    /// 从材料重算的 id 一致（两端规范化自洽）。服务端这里故意「无记录」：否则密码会来自服务端，
+    /// 按设计就不再回传了（见后一条用例）。
+    /// </summary>
     [Fact]
-    public void OnlinePasswordWinsAndPasswordIsReported()
+    public void LocallyFoundPasswordIsReportedWithValidProof()
     {
         // 服务端用材料重算 id：能验过 PoW 才回真实 id，否则回一个不可能的 id（客户端会告警）
         var (port, requestCount, capturedBodies, capturedUserAgents, capturedQueries, stop) = StartFakeServer(
-            TestDataFixture.CorrectPassword,
+            null,
             onReport: body =>
             {
                 var (id, powValid) = VerifyReport(body, MemoryHardPow.Production);
@@ -206,8 +211,68 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
 
         try
         {
-            // 本地字典只有错误密码：破出正确密码必然来自在线下发的共享密码
-            string localDictPath = Path.Combine(Path.GetTempPath(), $"ApttOnline{Guid.NewGuid():N}.txt");
+            var (exitCode, output) = RunWithApi(
+                $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -Api http://127.0.0.1:{port}");
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains(TestDataFixture.CorrectPassword, output);
+
+            // 回传必须成功结束：输出不得出现任何语言版本的失败提示，也不得出现 id 漂移告警。
+            // 文案直接取自各语言资源，新增语言时自动纳入覆盖——
+            // 写死少数几种语言会在其它 UI 语言下漏检（曾经的实现只查中文+英文，
+            // 在日/法/俄系统上这条断言等于失效，失败被 2xx 之外的错误静默吞掉）。
+            AssertNoLocalizedText(output, "OnlineReportFailed");
+            AssertNoLocalizedText(output, "OnlineIdMismatch");
+
+            // 回传前必须先说明「要算几十秒」：这段停顿必然存在，不给提示就等于卡死
+            string normalized = NormalizeWhitespace(output);
+            Assert.Contains(
+                LocalizedPrefixes("OnlinePowComputing"),
+                prefix => normalized.Contains(prefix, StringComparison.Ordinal));
+
+            // GET 1 次（查询，无记录），POST 1 次（回传）
+            Assert.Equal(2, requestCount());
+
+            var body = Assert.Single(capturedBodies());
+            Assert.Contains(TestDataFixture.CorrectPassword, body);
+            Assert.Contains("\"pow\":", body);
+            Assert.Contains("\"result\":\"ok\"", body);
+            Assert.DoesNotContain("sha256", body, StringComparison.OrdinalIgnoreCase);
+
+            // 服务端重算的 id 必须与客户端查询时用的 id 完全一致（两端规范化自洽）
+            var (serverId, powValid) = VerifyReport(body, MemoryHardPow.Production);
+            Assert.True(powValid, "服务端没能验过回传的工作量证明");
+            Assert.False(string.IsNullOrEmpty(serverId));
+
+            string query = Assert.Single(capturedQueries());
+            Assert.Contains("?id=" + serverId, query, StringComparison.Ordinal);
+
+            // 查询与回传都必须带统一版本标识：HttpTransport 是唯一装配点，
+            // 任何绕过工厂自建 HttpClient 的写法都会在这里暴露（历史上 OnlineService 就漏了 UA）
+            string expectedUserAgent =
+                $"ArchivePasswordTestTool {string.Join('.', Program.Version)}-{Program.VersionType}";
+            var userAgents = capturedUserAgents();
+            Assert.Equal(2, userAgents.Count);
+            Assert.All(userAgents, userAgent => Assert.Equal(expectedUserAgent, userAgent));
+        }
+        finally
+        {
+            stop();
+        }
+    }
+
+    /// <summary>
+    /// 密码来自服务端时不得回传：那只是把服务端自己写的记录再写一遍，
+    /// 却要付一次 4 GiB / 数十秒的工作量证明（上游行为，本仓改掉）。
+    /// </summary>
+    [Fact]
+    public void ServerProvidedPasswordIsNotReportedBack()
+    {
+        var (port, requestCount, capturedBodies, _, _, stop) = StartFakeServer(TestDataFixture.CorrectPassword);
+        try
+        {
+            // 本地字典只有错误密码：能破出正确密码只可能来自服务端下发的那个
+            string localDictPath = Path.Combine(Path.GetTempPath(), $"ApttOnlineCache{Guid.NewGuid():N}.txt");
             File.WriteAllLines(localDictPath, ["LocalWrong1", "LocalWrong2"]);
 
             try
@@ -218,43 +283,14 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
                 Assert.Equal(0, exitCode);
                 Assert.Contains(TestDataFixture.CorrectPassword, output);
 
-                // 回传必须成功结束：输出不得出现任何语言版本的失败提示，也不得出现 id 漂移告警。
-                // 文案直接取自各语言资源，新增语言时自动纳入覆盖——
-                // 写死少数几种语言会在其它 UI 语言下漏检（曾经的实现只查中文+英文，
-                // 在日/法/俄系统上这条断言等于失效，失败被 2xx 之外的错误静默吞掉）。
-                AssertNoLocalizedText(output, "OnlineReportFailed");
-                AssertNoLocalizedText(output, "OnlineIdMismatch");
+                // 只有 GET，没有 POST
+                Assert.Equal(1, requestCount());
+                Assert.Empty(capturedBodies());
 
-                // 回传前必须先说明「要算几十秒」：这段停顿必然存在，不给提示就等于卡死
                 string normalized = NormalizeWhitespace(output);
                 Assert.Contains(
-                    LocalizedPrefixes("OnlinePowComputing"),
+                    LocalizedPrefixes("OnlineReportSkippedFromServer"),
                     prefix => normalized.Contains(prefix, StringComparison.Ordinal));
-
-                // GET 1 次（查询），POST 1 次（回传）
-                Assert.Equal(2, requestCount());
-
-                var body = Assert.Single(capturedBodies());
-                Assert.Contains(TestDataFixture.CorrectPassword, body);
-                Assert.Contains("\"pow\":", body);
-                Assert.Contains("\"result\":\"ok\"", body);
-                Assert.DoesNotContain("sha256", body, StringComparison.OrdinalIgnoreCase);
-
-                // 服务端重算的 id 必须与客户端查询时用的 id 完全一致（两端规范化自洽）
-                var (serverId, powValid) = VerifyReport(body, MemoryHardPow.Production);
-                Assert.True(powValid, "服务端没能验过回传的工作量证明");
-                Assert.False(string.IsNullOrEmpty(serverId));
-
-                string query = Assert.Single(capturedQueries());
-                Assert.Contains("?id=" + serverId, query, StringComparison.Ordinal);
-
-                // 查询与回传都必须带统一版本标识：HttpTransport 是唯一装配点，
-                // 任何绕过工厂自建 HttpClient 的写法都会在这里暴露（历史上 OnlineService 就漏了 UA）
-                string expectedUserAgent =
-                    $"ArchivePasswordTestTool {string.Join('.', Program.Version)}-{Program.VersionType}";
-                var userAgents = capturedUserAgents();
-                Assert.Equal(2, userAgents.Count);
-                Assert.All(userAgents, userAgent => Assert.Equal(expectedUserAgent, userAgent));
             }
             finally
             {
@@ -296,30 +332,21 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
     [Fact]
     public void ReportFailureProducesLocalizedWarning()
     {
-        var (port, _, _, _, _, stop) = StartFakeServer(TestDataFixture.CorrectPassword, reportStatus: 500);
+        // 服务端「无记录」+ 本地字典含正确密码：密码来自本地，才会真的走去回传
+        var (port, _, _, _, _, stop) = StartFakeServer(null, reportStatus: 500);
         try
         {
-            string localDictPath = Path.Combine(Path.GetTempPath(), $"ApttOnlineFail{Guid.NewGuid():N}.txt");
-            File.WriteAllLines(localDictPath, ["LocalWrong1", "LocalWrong2"]);
+            var (exitCode, output) = RunWithApi(
+                $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -Api http://127.0.0.1:{port}");
 
-            try
-            {
-                var (exitCode, output) = RunWithApi(
-                    $"-D \"{localDictPath}\" -F \"{fx.Archive("Secret.7z")}\" -Api http://127.0.0.1:{port}");
+            // 尽力而为设计：回传失败不影响测密结果与退出码
+            Assert.Equal(0, exitCode);
+            Assert.Contains(TestDataFixture.CorrectPassword, output);
 
-                // 尽力而为设计：回传失败不影响测密结果与退出码
-                Assert.Equal(0, exitCode);
-                Assert.Contains(TestDataFixture.CorrectPassword, output);
-
-                string normalized = NormalizeWhitespace(output);
-                Assert.Contains(
-                    LocalizedPrefixes("OnlineReportFailed"),
-                    prefix => normalized.Contains(prefix, StringComparison.Ordinal));
-            }
-            finally
-            {
-                File.Delete(localDictPath);
-            }
+            string normalized = NormalizeWhitespace(output);
+            Assert.Contains(
+                LocalizedPrefixes("OnlineReportFailed"),
+                prefix => normalized.Contains(prefix, StringComparison.Ordinal));
         }
         finally
         {

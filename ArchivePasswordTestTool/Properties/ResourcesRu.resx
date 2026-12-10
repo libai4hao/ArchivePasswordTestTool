@@ -296,7 +296,10 @@
     <value>{0} паролей/с</value>
   </data>
   <data name="OnlineQueryRequesting" xml:space="preserve">
-    <value>Запрос общего пароля в онлайн-сервисе (хеш {0})...</value>
+    <value>Запрос общего пароля в онлайн-сервисе (id {0})...</value>
+  </data>
+  <data name="OnlineReportSkippedFromServer" xml:space="preserve">
+    <value>Пароль получен из онлайн-сервиса, повторная отправка не требуется.</value>
   </data>
   <data name="OnlineQueryReceived" xml:space="preserve">
     <value>Получен общий пароль из онлайн-сервиса; он будет проверен первым.</value>

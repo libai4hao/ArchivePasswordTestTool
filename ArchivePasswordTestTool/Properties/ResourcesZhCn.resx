@@ -296,7 +296,10 @@
     <value>{0} 个/秒</value>
   </data>
   <data name="OnlineQueryRequesting" xml:space="preserve">
-    <value>正在向在线服务请求该压缩包哈希对应的共享密码（{0}）...</value>
+    <value>正在向在线服务请求验证材料 id 对应的共享密码（{0}）...</value>
+  </data>
+  <data name="OnlineReportSkippedFromServer" xml:space="preserve">
+    <value>该密码来自在线服务，无需再回传。</value>
   </data>
   <data name="OnlineQueryReceived" xml:space="preserve">
     <value>已获取在线共享密码，将优先测试。</value>
