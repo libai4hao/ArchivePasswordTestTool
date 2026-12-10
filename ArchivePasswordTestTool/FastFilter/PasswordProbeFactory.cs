@@ -32,11 +32,11 @@ namespace ArchivePasswordTestTool
             // 格式不匹配的实现会在第一次 Guid 比较时就返回，开销可忽略。
             // 三者的适用格式互斥，顺序不影响正确性。
             //
-            // 本分支只移植 ZipCrypto 一档（批次一）：7z 的 Copy 形态与 RAR4 需要各自
-            // 的头解析器（SevenZipHeaderReader 1356 行 / Rar4HeaderReader 238 行），
-            // 按批次补齐后在此追加。缺失的形态一律返回 null，退回完整解密——
-            // 快速路径只是加速，不是必需依赖。
-            return ZipCryptoProbe.TryCreate(archivePath, info);
+            // 三档顺序：7z（Copy 编码的加密流）→ RAR4（无任何校验字段）→ ZipCrypto（1 字节校验）。
+            // 缺失的形态一律返回 null，退回完整解密——快速路径只是加速，不是必需依赖。
+            return (IPasswordProbe?)SevenZipStoreProbe.TryCreate(archivePath, info)
+                ?? (IPasswordProbe?)Rar4StoreProbe.TryCreate(archivePath, info)
+                ?? ZipCryptoProbe.TryCreate(archivePath, info);
         }
     }
 }

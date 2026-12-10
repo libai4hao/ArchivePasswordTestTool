@@ -15,7 +15,7 @@ internal static class TestProcessRunner
     /// <summary>运行主程序并返回退出码与合并输出（stdout + stderr）</summary>
     public static (int ExitCode, string Output) RunTool(
         string arguments,
-        ITestOutputHelper output,
+        ITestOutputHelper? output = null,
         int timeoutMs = 120_000,
         params (string Key, string Value)[] env)
     {
@@ -53,10 +53,10 @@ internal static class TestProcessRunner
         string stdout = stdoutTask.GetAwaiter().GetResult();
         string stderr = stderrTask.GetAwaiter().GetResult();
 
-        output.WriteLine($"args: {arguments}");
-        output.WriteLine($"exit: {process.ExitCode}");
-        output.WriteLine($"stdout: {stdout}");
-        output.WriteLine($"stderr: {stderr}");
+        output?.WriteLine($"args: {arguments}");
+        output?.WriteLine($"exit: {process.ExitCode}");
+        output?.WriteLine($"stdout: {stdout}");
+        output?.WriteLine($"stderr: {stderr}");
 
         return (process.ExitCode, stdout + stderr);
     }

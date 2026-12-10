@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace ArchivePasswordTestTool
 {
     /// <summary>
@@ -35,13 +37,23 @@ namespace ArchivePasswordTestTool
         private const byte Rar5HeadEnd = 5;
 
         private const byte Rar4HeadMain = 0x73;
+        private const byte Rar4HeadFile = 0x74;
         private const byte Rar4HeadEnd = 0x7B;
 
         /// <summary>RAR4 主头的「头已加密」标志</summary>
         private const ushort Rar4MainEncryptedHeaders = 0x0080;
 
-        /// <summary>RAR4 长块标志（置位时头后多 4 字节 ADD_SIZE）</summary>
-        private const ushort Rar4LongBlock = 0x8000;
+        /// <summary>RAR4 的 <c>LHD_LARGE</c>：固定头后多 8 字节，给出 4 GB 以上的高 32 位大小</summary>
+        private const ushort Rar4Large = 0x0100;
+
+        /// <summary>RAR4 的 <c>LHD_SPLIT_BEFORE | LHD_SPLIT_AFTER</c>：数据跨卷，块链不再可顺序推</summary>
+        private const ushort Rar4Split = 0x0003;
+
+        /// <summary>RAR4 单个头部允许的最大长度（HEAD_SIZE 是 16 位，正常远小于此）</summary>
+        private const int MaxRar4HeaderSize = 0x10000;
+
+        /// <summary>RAR4 文件固定头长度：7 字节块头 + 到 <c>ATTR</c> 为止的 25 字节</summary>
+        private const int Rar4FileHeaderBase = 32;
 
         /// <summary>
         /// 检查结果。<see cref="Applies"/> 为 false 表示不适用；
@@ -213,8 +225,8 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
-        /// RAR4 块链：<c>CRC(2) + type(1) + flags(2) + headSize(2) [+ addSize(4)]</c>，
-        /// <c>headSize</c> 含 7 字节固定头。
+        /// RAR4 块链：<c>CRC(2) + type(1) + flags(2) + headSize(2)</c>，<c>headSize</c> 含 7 字节固定头、
+        /// 文件名、盐与服务块的数据区；<b>只有文件块另有 <c>PACK_SIZE</c> 字节的数据区</b>跟在其后。
         /// </summary>
         private static Result WalkRar4(VolumeReader reader)
         {
@@ -249,22 +261,58 @@ namespace ArchivePasswordTestTool
                     return default;
                 }
 
-                if (headSize < 7)
+                if (headSize < 7 || headSize > MaxRar4HeaderSize)
                 {
                     return default;
                 }
 
-                long total = headSize;
-
-                if ((flags & Rar4LongBlock) != 0)
+                if ((flags & Rar4Split) != 0)
                 {
-                    if (got < 11)
+                    // 数据跨卷：本卷的 PACK_SIZE 只是片段，推不到下一卷的头，放弃
+                    return default;
+                }
+
+                long dataSize = 0;
+
+                if (type == Rar4HeadFile)
+                {
+                    if (headSize < Rar4FileHeaderBase)
+                    {
+                        return default;
+                    }
+
+                    if (position + headSize > reader.Length)
                     {
                         return new Result(true, true, position);
                     }
 
-                    total += probe[7] | (probe[8] << 8) | (probe[9] << 16) | (probe[10] << 24);
+                    var header = new byte[headSize];
+                    if (!reader.TryRead(position, header))
+                    {
+                        return new Result(true, true, position);
+                    }
+
+                    // LHD_LARGE 时固定头后紧跟 8 字节高 32 位（高 4 字节给 PACK_SIZE、低 4 字节给 UNP_SIZE）
+                    ulong packSize = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(7));
+                    if ((flags & Rar4Large) != 0)
+                    {
+                        if (headSize < Rar4FileHeaderBase + 8)
+                        {
+                            return default;
+                        }
+
+                        packSize |= (ulong)BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(Rar4FileHeaderBase)) << 32;
+                    }
+
+                    if (packSize > long.MaxValue)
+                    {
+                        return default;
+                    }
+
+                    dataSize = (long)packSize;
                 }
+
+                long total = headSize + dataSize;
 
                 if (total <= 0)
                 {

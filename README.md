@@ -18,7 +18,7 @@
 - **无需字典也能猜**：`-p` 直给密码、`-Mask` 掩码、`-Range` 数字区间、`-Incremental` 增量爆破、`-Builtin` 内置常用库（common / common-zh / keyboard / all）
 - **字典规则变换**：`-D dict.txt -Rules leet` 对词表逐词做 `lower/upper/capitalize/swapcase/leet/reverse` 变换；必须与 `-D` 同用（它变换的是词典，单独给出会直接报参数错误）
 - **密码猜不中时自动升级（回退阶梯）**：字典跑完未命中时按 `quick / standard / deep` 档位依次尝试规则变体、内置库、日期、PIN、掩码与增量；未指定 `-Effort` 时按格式取默认档（ZipCrypto / ZIP AES → standard，7z / RAR → quick），`-NoFallback` 可退回「只跑字典」
-- **快速判错（ZipCrypto 存档）**：传统 ZIP 加密 + 不压缩的条目，按「解 12 字节加密头 + 16 字节明文比对文件格式签名」预筛字典，命中的候选再由 7-Zip 权威确认；签名否决整个字典时不再逐条完整解密（会明确提示），`-FallbackFullDecode` 可强制复核，`APTT_NO_FAST_FILTER=1` 可整体关闭。加速幅度取决于文件大小与字典规模（本仓实测 16MB/301 条约 1.1×，见开发文档的算式），大包大字典更明显
+- **快速判错（7z Copy / RAR4 / ZipCrypto）**：对「错误密码必须解到文件尾才能被 CRC 否决」的形态，自己派生密钥、只解首块比对文件格式签名，把每候选的成本从「整个文件」降到「一次密钥派生 + 一块解密」；命中的候选再由 7-Zip 权威确认，签名否决整个字典时不再逐条完整解密（会明确提示），`-FallbackFullDecode` 可强制复核，`APTT_NO_FAST_FILTER=1` 可整体关闭。7z 实测 256MB/301 条 9.9×（64MB 3.5×），随样本增大而上升；ZipCrypto 本仓约 1.1×（原因见开发文档的算式）
 - **可选 GPU 加速（AMD/OpenCL）**：header 加密 7z 与 WinZip AES ZIP 可交给同目录的 hashcat 计算；
   候选密码仍由 7z.dll 最终确认，`-NoGpu` 可强制回退 CPU
 - **自带 7-Zip 引擎**：下载单个 exe 即可使用，无需预装 7-Zip（也可用系统已安装的版本或 `-lib` 指定）
