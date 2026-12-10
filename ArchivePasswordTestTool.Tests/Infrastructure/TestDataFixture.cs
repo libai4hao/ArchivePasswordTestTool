@@ -151,6 +151,47 @@ public sealed class TestDataFixture
         // SFX 自解压（标准加密 / header 加密）
         CreateSfxIfMissing("SecretSfx.exe", headerEncrypted: false);
         CreateSfxIfMissing("SecretSfxHeader.exe", headerEncrypted: true);
+
+        // 多文件（证据：7z 对多文件默认把归档头 LZMA 压缩，单文件才是明文头——见「在线共享防伪」）
+        CreateMultiFileFixtures();
+    }
+
+    /// <summary>
+    /// 多文件 7z 样本：默认（固实 + 编码头）/ <c>-ms=off</c> 非固实 / <c>-mhc=off</c> 明文头 / <c>-mhe=on</c> 密文头。
+    /// <para>
+    /// 放在子目录里，避免被按扩展名扫描 <see cref="TestDataDir"/> 的用例捡到。
+    /// </para>
+    /// </summary>
+    private void CreateMultiFileFixtures()
+    {
+        string source = Path.Combine(TestDataDir, "MultiPayload");
+        _ = Directory.CreateDirectory(source);
+
+        string[] names = ["alpha.bin", "beta.bin", "gamma.bin"];
+        for (int i = 0; i < names.Length; i++)
+        {
+            string file = Path.Combine(source, names[i]);
+            if (File.Exists(file))
+            {
+                continue;
+            }
+
+            // 内容各异且不可压缩（随机），保证固实与非固实都真的分块
+            byte[] bytes = new byte[8 * 1024 + i * 512];
+            Random.Shared.NextBytes(bytes);
+            File.WriteAllBytes(file, bytes);
+        }
+
+        string inputs = string.Join(" ", names.Select(n => $"\"{Path.Combine(source, n)}\""));
+
+        CreateIfMissing("MultiSolid.7z",
+            p => RunSevenZip($"a -y \"{p}\" {inputs} -p{CorrectPassword}"));
+        CreateIfMissing("MultiNonSolid.7z",
+            p => RunSevenZip($"a -y -ms=off \"{p}\" {inputs} -p{CorrectPassword}"));
+        CreateIfMissing("MultiPlain.7z",
+            p => RunSevenZip($"a -y -mhc=off \"{p}\" {inputs} -p{CorrectPassword}"));
+        CreateIfMissing("MultiHeader.7z",
+            p => RunSevenZip($"a -y -mhe=on \"{p}\" {inputs} -p{CorrectPassword}"));
     }
 
     /// <summary>
