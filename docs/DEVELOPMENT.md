@@ -606,6 +606,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `CetCompatTests` | apphost 的 `IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS(20)` 不含 CET 位 |
 | `VersionMetadataTests` | 版本号恰好三段、元数据注入生效、`Version` 确实来自元数据 |
 | `SourceEncodingTests` | 全仓源码文件为 UTF-8 无 BOM |
+| `ConsoleInitializationTests` | 控制台初始化早于更新检查、备用缓冲区进入后首帧前再修字体、退出双路径还原、字体写入读回校验、两种结构声明都在 |
 | `MultiProcessBatchSizeTests` | 每个工作进程至少分到一批活 |
 | `MultiProcessFailureTests` | worker 无回复退出按异常报错、收尾时重投队列不得残留（漏测不许报"未找到"） |
 | `DictionaryEncodingTests` | 字典编码探测（GBK/UTF-8/BOM/截断尾字符）与真实密码可读性 |
@@ -619,6 +620,29 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `FailureLogTests` | S4 失败清单 kind 分类、JSONL 追加、`-NoFailureLog` 关闭、找到且解压正常不记录 |
 | `EndToEndTests`（S4 新增 6 例） | `-p` 无字典破解、NoFallback 无源 exit 1、`-Expect` 不一致 exit 1 / 一致 exit 0、`-Mask` 现场建包破解、`-Budget` 超时 exit 0 |
 | `InvariantTests` | 隐式不变量真值表：单方法 exactly-once、Reset/Prepend 语义、`Total` 可空、控制字符过滤、GPU 阈值边界、批大小公式、无静默漏测、跨阶段不去重（30 例，含 6 条 CORRECTION） |
+
+## 控制台显示适配（Windows）
+
+界面 5 种语言 + Spectre 的 Unicode 边框，在中文 Windows 的默认控制台上会被两件事破坏，处理都在
+`Program.InitializeConsole` / `WindowsNativeMethods` 里：
+
+- **代码页**：控制台默认跟随系统 ANSI 代码页（936/GBK），法语 é、俄语西里尔字母会被编成 `?`
+  （数据损坏，不是显示问题）。重定向时切 UTF-8（输出要被别的工具读，必须自描述）；交互终端同样
+  切，并显式 `SetConsoleOutputCP/SetConsoleCP(65001)`——`Console.OutputEncoding` 的 setter 不一定
+  同步原生输入侧。设置之前先 `CaptureConsoleCodePage()` 记原值。
+- **字宽**：Spectre 按 Unicode East Asian Width 把 `± → … · °` 当一格，而东亚默认字体（新宋体 8x16）
+  画成两格，于是"正好铺满一行"的内容折行，备用缓冲区里 Live/Progress 的光标回退量错位。程序改不了
+  字形宽度，只能实测后换字体：写一个 `±` 看光标前进几格，两格时依次试 Consolas / Lucida Console /
+  Courier New，已经一格就不动用户的字体。拉丁字体没有 CJK 字形，中文由 conhost 回退渲染，不会变方块。
+- **进入备用缓冲区后要再修正一次**：conhost 的备用缓冲区有独立字体，切进去会被恢复成默认字体；
+  修正必须发生在首帧绘制之前（`Ui.RunInAlternateScreenWhenSupported`）。
+- **退出必须还原**：从终端启动时窗口属于 shell，字体与代码页是用户的设置；不还原会让后续 cmd/pwsh
+  一直停在我们换的字体上。正常返回走 `finally`，`Environment.Exit`（错误路径、Ctrl+C 接管）走
+  `ProcessExit`，靠内部标记幂等。
+- **写字体的两个坑**：① conhost 对「内联 `fixed char[32]`」与「定长字符串 `ByValTStr`」两种结构声明
+  接受度不同（一个方向只认其中一种），所以两种都保留、都试；② `SetCurrentConsoleFontEx` 会返回
+  `true` 却只应用字号，必须读回字体名比对才算成功。还原时字宽固定传 0——把读回的 8 这类具体值原样
+  写回，conhost 会认为「字体 + 该字宽」不合法而只改字号。
 
 ## 字典编码
 
