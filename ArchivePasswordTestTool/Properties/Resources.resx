@@ -499,4 +499,13 @@ You can also download it manually from the releases page.</value>
   <data name="ExpectFileEntryMissing" xml:space="preserve">
     <value>Expect file has no entry for {0}; the result was not verified.</value>
   </data>
+  <data name="FastFilterStarting" xml:space="preserve">
+    <value>Fast pre-check: screening the dictionary by file signature (expected content {0}); hits are confirmed by 7-Zip.</value>
+  </data>
+  <data name="FastFilterExhausted" xml:space="preserve">
+    <value>The fast pre-check rejected the whole dictionary by file signature, so no per-password full decryption was performed. Add -FallbackFullDecode to force a full re-check.</value>
+  </data>
+  <data name="FastFilterFallback" xml:space="preserve">
+    <value>Falling back to full decryption of the dictionary (-FallbackFullDecode); this is slower.</value>
+  </data>
 </root>

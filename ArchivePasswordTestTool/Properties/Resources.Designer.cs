@@ -971,6 +971,39 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Fast pre-check: screening the dictionary 的本地化字符串。
+        /// </summary>
+        public static string FastFilterStarting
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("FastFilterStarting", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The fast pre-check rejected the whole dictionary 的本地化字符串。
+        /// </summary>
+        public static string FastFilterExhausted
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("FastFilterExhausted", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Falling back to full decryption of the dictionary 的本地化字符串。
+        /// </summary>
+        public static string FastFilterFallback
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("FastFilterFallback", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 Updated to {0}. 的本地化字符串。
         /// </summary>
         public static string UpgradeApplied

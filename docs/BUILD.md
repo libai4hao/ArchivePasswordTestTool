@@ -113,7 +113,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 - 样本由 `TestDataFixture` 幂等生成到 `TestData/`（不入库）；需要 7-Zip CLI 生成样本。
 - RAR 用例不再需要 WinRAR：样本由 `Infrastructure/Rar5ArchiveWriter` 纯托管合成（固定盐/IV，字节可复现），CI 上同样执行。
 - GPU E2E 需要主程序目录有 `hashcat.exe` 与 `7z2hashcat64-2.0.exe`，否则自动跳过。
-- 当前基线：**521 通过 / 0 失败**（2026-12-10，含 7z/ZIP/RAR 三形态截断检测、前置杂数据、`-SeparateArchive`、自更新退出时机）。
+- 当前基线：**532 通过 / 0 失败**（2026-12-10，含 7z/ZIP/RAR 三形态截断检测、前置杂数据、`-SeparateArchive`、自更新退出时机、ZipCrypto 快筛）。
 
 ## 6. 发布检查清单
 
@@ -144,3 +144,4 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 | 没有 UPX 压缩 | `tools\upx\upx.exe` 缺失；按需放入，或忽略（产物约 11 MB） |
 | GPU 面板显示 CPU | 检查工具目录/版本/字典阈值；见 [使用手册](USER_GUIDE.md#gpu-加速) |
 | GPU 跑一会回退 CPU | 看程序输出的原因；hashcat 版本过旧或工具缺失，建议 8.0.0 |
+

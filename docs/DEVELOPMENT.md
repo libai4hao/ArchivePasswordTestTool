@@ -12,6 +12,10 @@ ArchivePasswordTestTool/
 ├─ Candidates/     候选生成：ICandidateSource / ICandidateCursor 契约与各种源
 │                    （Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、
 │                    流式游标 StreamingCursor、内嵌词表资产 Data/（common/common-zh/keyboard）
+├─ FastFilter/      快速判错：IPasswordProbe 契约、FastFilter（按签名预筛字典）、
+│                    PasswordProbeFactory（按格式选探针）、ZipCryptoCipher / ZipCryptoProbe
+├─ Formats/          归档结构解析：ContentSignature（文件格式签名表）、
+│                    ZipCentralDirectory / ZipEntryReader（ZIP 中央目录与条目）
 ├─ Interop/          7-Zip 原生互操作：COM 契约与回调、库加载、格式检测（含前置杂数据扫描）、Windows API 汇集、
 │                    CPU 拓扑（CpuTopology）、内嵌 7z.dll 的提取（EmbeddedSevenZip）、解压成员路径护栏（MemberPathGuard）
 ├─ Services/         业务核心：BatchRunner（批量编排与下一轮）、Runner（单包测密 + 阶梯编排）、
@@ -232,6 +236,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E12 | 格式检测缓存只收「检测真跑完」的结论：`Detect` 不再吞异常，读取失败（被独占/权限/瞬时 IO）直接返回"无法识别"且**不入缓存**，否则一次瞬时失败会把该文件在本进程内永久记成非压缩包 | `ArchiveFormatDetector.DetectArchiveFormat` | `FormatDetectionTests.TransientReadFailureIsNotCached` |
 | E13 | `-ExpectFile` 解析口径唯一（`ExpectAnswers`：首个空格/制表符分隔、名与密码都非空才算一行）：文件存在但**一行可用都没有**在参数阶段报错（否则每个包都静默跳过校验）；文件有行但本包无条目时照常跑完，找到密码时提示「未做校验」，「校验通过」不能是假象 | `ExpectAnswers` / `Options.Parse` / `Runner.ResolveExpect` | `ExpectAnswersTests` |
 | E14 | 自更新只在「本进程最后一次退出」生效：后台下载全程静默（不与 Spectre Live 抢控制台）、替换排在备用屏退出之后、重定向场景不替换不重启、带 `-UpdateRestarted` 的新进程只报版本号**不重跑**测密；无就绪更新时 Ctrl+C 保持系统默认中断 | `Upgrade.CheckAndDownload` / `BatchRunner.OnCancelKeyPress` | `UpgradeTests.BuildRestartArgs*` / `RestartWaitsForAlternateScreenAndSkipsRedirected` / `CancelKeyPressTakesOverOnlyWithReadyUpdate` |
+| E15 | 快筛只排除、不认定：签名命中必须由 7-Zip 完整解包确认；整段字典被否决时默认不再逐条完整解密，但必须明确告知（`FastFilterExhausted`）并继续其余来源，`-FallbackFullDecode` 才复核；非 ASCII 密码、压缩条目、AES、无可识别扩展名、header 加密任一命中即退回完整解密 | `FastFilter` / `PasswordProbeFactory` / `Runner.RunFastFilter` | `FastFilterTests` / `FastFilterEndToEndTests` |
 
 ### 最容易被误解的几条
 
@@ -435,7 +440,58 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 | 1200 | 1245ms | 1489ms | 2349ms | 9571ms |
 | 5000 | 3825ms | 5393ms | 9245ms | 41320ms |
 
+## 快速判错（FastFilter）
+
+字典阶段的候选是「原样字符串」，可以用比完整解密便宜得多的判据先筛一遍：
+用候选密码自己派生密钥、只解归档数据的**首块**，比对文件格式签名。判错率从
+「格式自带校验值的强度」提升到约 2⁻³²。
+
+### 适用边界（批次一：ZipCrypto）
+
+同时满足才建立探针（`PasswordProbeFactory.TryCreate` 返回非 null），否则一律退回完整解密：
+
+- 格式是 ZIP、整体加密、且**不是 header 加密**（`-mhe` 的包在 Open 阶段就验密码，拿不到首块）
+- 加密方法是传统 ZipCrypto（`method != 99`，AES 走别的路径）
+- 条目是 **store**（压缩条目错误密码在 inflate 首个块就失败，完整解密本来就快，快筛只是额外开销）
+- 条目边界可知（`PackedSize > 12`），且**扩展名能映射到文件签名**（否则没有判据，不能把「无签名」当判错）
+- 密码全为 ASCII：ZIP 的密码字节由 7-Zip 按 CP_ACP 转换，编码随机器而变，猜错会漏掉正确答案 → 交回完整解密
+
+### 语义
+
+- **签名命中不等于找到密码**：候选一律交 7-Zip 完整解包确认（`Runner.ConfirmCandidate`），
+  快筛永远只是排除手段。
+- **整段字典被否决时默认不做逐条完整解密**（与上游同口径）：否则用户要为「反正不在字典里」的
+  结论再付一遍全量解密代价。此时打印 `FastFilterExhausted`，并继续跑阶梯里的**其余**候选来源
+  （内置库、日期、PIN、掩码……），它们不属于快筛覆盖面。
+- `-FallbackFullDecode`：否决后仍把字典完整解一遍（无人值守、不能接受「扩展名与实际内容不符」造成的漏判时用）。
+- `APTT_NO_FAST_FILTER=1`：整条快筛关闭，退回 2.6.5 的行为（排查误判时用）。
+- `-Budget`（时间预算）下不启用：快筛的并行循环不可中断，会让预算失效。
+
+### 实测：本仓的收益来自哪里
+
+16MB store 单卷、301 条字典（正确密码在末位），本机 Debug 构建：
+
+| 路径 | 内部耗时 |
+|------|---------|
+| 快筛（默认） | 0.16s |
+| 完整解密（`APTT_NO_FAST_FILTER=1`） | 0.17s |
+
+比例只有约 **1.1×**，原因在本仓已有的快速测试路径：`ArchiveContext.TestPassword` 只测
+「最小的、压缩后 >32 字节的加密条目」，而 ZipCrypto 的 12 字节头里有 1 个校验字节——
+错误密码在这里就被否掉，**根本不会去解整个文件**。于是完整路径的代价 ≈
+`候选数 × 头解密` + `候选数/256 × 文件大小`，快筛抹掉的是后一项：
+
+- 文件越大、字典越大，收益越明显（16MB × 301 条约等于 1 次 16MB 全解，看不出来）
+- 上游 19–96× 的口径对应 7z Copy / RAR4 这类**没有校验字节**的形态——每个错误密码都必须
+  读到文件末尾由 CRC 否决，完整路径与文件大小成正比，快筛才有数量级差异
+
+因此这一档的意义是「把 1/256 的假阳性全解也省掉」，并作为 7z/RAR4 两档的接线样板。
+**7z（Copy 编码）与 RAR4 尚未移植**：两者各自需要头解析器
+（`SevenZipHeaderReader` 1356 行 / `Rar4HeaderReader` 238 行）来定位首个文件的数据偏移与 CRC，
+属下一批次。
+
 ## 版本号与更新检查
+
 
 **唯一真相源是 git tag**，源码里不存在版本常量。
 
@@ -624,6 +680,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `VersionMetadataTests` | 版本号恰好三段、元数据注入生效、`Version` 确实来自元数据 |
 | `SourceEncodingTests` | 全仓源码文件为 UTF-8 无 BOM |
 | `ConsoleInitializationTests` | 控制台初始化早于更新检查、备用缓冲区进入后首帧前再修字体、退出双路径还原、字体写入读回校验、两种结构声明都在 |
+| `FastFilterTests` / `FastFilterEndToEndTests` | 快筛适用边界（AES / 压缩条目 / 未知扩展名 / 非 ASCII 密码一律退回完整解密）、候选上限是保险丝、探针异常退回复核；端到端对照 `APTT_NO_FAST_FILTER`、`-FallbackFullDecode` 与「按签名排除」提示 |
 | `UpgradeTests` | 版本比较/节流/每版本只处置一次、下载门槛（认证元数据 + sha256 摘要）、候选地址顺序、自更新的退出时机（后台静默下载 → 备用屏退出后替换 → 重启标记只报版本号、不重跑） |
 | `MultiProcessBatchSizeTests` | 每个工作进程至少分到一批活 |
 | `MultiProcessFailureTests` | worker 无回复退出按异常报错、收尾时重投队列不得残留（漏测不许报"未找到"） |
@@ -1002,3 +1059,4 @@ git push origin 2.1.0-Release
 - 修改 UTF-8 文件时避免使用 PowerShell 5.1 的 `Get-Content/Set-Content` 往返
   （按 ANSI/GBK 解码会破坏中文），需要脚本处理时用 .NET 的
   `[System.IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)` 或 Python `newline=''`
+

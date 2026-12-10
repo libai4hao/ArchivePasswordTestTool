@@ -499,4 +499,13 @@
   <data name="ExpectFileEntryMissing" xml:space="preserve">
     <value>期望答案文件里没有 {0} 的条目，本轮结果未做校验。</value>
   </data>
+  <data name="FastFilterStarting" xml:space="preserve">
+    <value>快速判错：按文件格式签名预筛字典（预期内容 {0}），命中的候选再用 7-Zip 确认</value>
+  </data>
+  <data name="FastFilterExhausted" xml:space="preserve">
+    <value>快速判错已按文件格式签名排除整个字典，未逐条完整解密；如需彻底复核请加 -FallbackFullDecode</value>
+  </data>
+  <data name="FastFilterFallback" xml:space="preserve">
+    <value>按 -FallbackFullDecode 对字典做完整解密复核（较慢）</value>
+  </data>
 </root>

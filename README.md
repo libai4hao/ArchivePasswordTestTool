@@ -18,6 +18,7 @@
 - **无需字典也能猜**：`-p` 直给密码、`-Mask` 掩码、`-Range` 数字区间、`-Incremental` 增量爆破、`-Builtin` 内置常用库（common / common-zh / keyboard / all）
 - **字典规则变换**：`-D dict.txt -Rules leet` 对词表逐词做 `lower/upper/capitalize/swapcase/leet/reverse` 变换；必须与 `-D` 同用（它变换的是词典，单独给出会直接报参数错误）
 - **密码猜不中时自动升级（回退阶梯）**：字典跑完未命中时按 `quick / standard / deep` 档位依次尝试规则变体、内置库、日期、PIN、掩码与增量；未指定 `-Effort` 时按格式取默认档（ZipCrypto / ZIP AES → standard，7z / RAR → quick），`-NoFallback` 可退回「只跑字典」
+- **快速判错（ZipCrypto 存档）**：传统 ZIP 加密 + 不压缩的条目，按「解 12 字节加密头 + 16 字节明文比对文件格式签名」预筛字典，命中的候选再由 7-Zip 权威确认；签名否决整个字典时不再逐条完整解密（会明确提示），`-FallbackFullDecode` 可强制复核，`APTT_NO_FAST_FILTER=1` 可整体关闭。加速幅度取决于文件大小与字典规模（本仓实测 16MB/301 条约 1.1×，见开发文档的算式），大包大字典更明显
 - **可选 GPU 加速（AMD/OpenCL）**：header 加密 7z 与 WinZip AES ZIP 可交给同目录的 hashcat 计算；
   候选密码仍由 7z.dll 最终确认，`-NoGpu` 可强制回退 CPU
 - **自带 7-Zip 引擎**：下载单个 exe 即可使用，无需预装 7-Zip（也可用系统已安装的版本或 `-lib` 指定）
@@ -63,6 +64,7 @@ ArchivePasswordTestTool.exe -D <字典文件> [-D <字典文件> ...] -F <压缩
 | `-Overwrite` | 目标目录非空时逐文件覆盖同名文件（不清空目录） | 非空即停手 |
 | `-StrictMembers` | 成员路径非法时整包失败（默认跳过该成员继续） | 跳过非法成员 |
 | `-SeparateArchive` | 把归档部分单独拷成 `<名称>[clean]<扩展名>`（「文件 5MB、包内只有 2MB」这类夹带数据）；分卷、终点不可知的格式、本来没有多余数据时明确跳过 | 关闭 |
+| `-FallbackFullDecode` | 快筛按签名否决整个字典后，仍把字典完整解一遍（防「扩展名与实际内容不符」造成的漏判，代价是整个字典的解密时间） | 关闭 |
 
 护栏：拒绝绝对路径/盘符、`..` 段、ADS 冒号、保留设备名与尾点/尾空格；磁盘空间不足时跳过解压。**解压失败不影响退出码**（仍按是否找到密码判定）。详见[使用手册](docs/USER_GUIDE.md#破解后自动解压)。
 
@@ -190,6 +192,7 @@ ArchivePasswordTestTool.exe -D common.txt -D company.txt -F a.7z -F D:\archives 
 | `APTT_EFFORT` | 回退阶梯档位 `quick`/`standard`/`deep`（`-Effort` 优先）；缺省按格式取默认档 |
 | `APTT_EXTRACT` | 设为 `0` 关闭破解后自动解压（等同 `-NoExtract`） |
 | `APTT_NO_UPGRADE_CHECK` | 设为 `1` 时跳过启动时的后台更新检查（离线/内网环境用） |
+| `APTT_NO_FAST_FILTER` | 设为 `1` 时关闭快速判错，全部密码走完整解密（怀疑误判时用于对照） |
 
 更新检查在后台异步进行（每小时最多请求一次，同一版本只提示一次），仅当有新版本时才提示，不阻塞测密。发现新版本后**在后台就把包下好**（与测密并行，不会拖到最后才当着你的面下载）；本次运行结束、结果输出完之后自动替换并**重启一次**，新进程只报「已更新到 x.y.z」，不会重跑刚才的测密。按 Ctrl+C 中断时亦然（有已下好的更新就直接换掉退出）。下载失败（目录只读、断网等）只提示不阻断退出，下个周期自动重试。自动替换只发生在「更新信息经标准 TLS 校验 + 资产带 sha256 摘要」时；若只能经规避嗅探的通道（无法验证来源）发现新版本，则只提示并给出发布页，由用户手动下载。重定向/脚本场景（输入或输出被接管）既不下载也不重启，只保证本次的输出与退出码。配置（含检查时间戳与已提示版本）保存在 `%LOCALAPPDATA%\ArchivePasswordTestTool\config.json`，不会写入程序目录。
 

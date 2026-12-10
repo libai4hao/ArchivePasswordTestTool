@@ -33,8 +33,21 @@ namespace ArchivePasswordTestTool
         Deep,
     }
 
-    /// <summary>一级阶梯：名称 + 游标工厂（重跑时新建而非复用）+ 预算 + 总量</summary>
-    internal sealed record LadderStage(string Name, Func<ICandidateCursor> Factory, StageLimits Limits, long? Total);
+    /// <summary>
+    /// 一级阶梯：名称 + 游标工厂（重跑时新建而非复用）+ 预算 + 总量。
+    /// <para>
+    /// <see cref="FastFilterEligible"/> 为真表示这一级是「原样字典」——候选集就是
+    /// 字典里的字符串本身（不含变形），因此可以用格式签名快筛替代完整解密
+    /// （见 Runner.FastFilter）。派生阶段（wordlist-rules、掩码、日期等）不标：
+    /// 它们的候选同样任意，但上游快筛只覆盖原样字典，把变形候选也算进来会放大漏判面。
+    /// </para>
+    /// </summary>
+    internal sealed record LadderStage(
+        string Name,
+        Func<ICandidateCursor> Factory,
+        StageLimits Limits,
+        long? Total,
+        bool FastFilterEligible = false);
 
     /// <summary>
     /// 回退阶梯构建（archpass strategies.default_stages 对齐，v3 定稿）：
@@ -99,7 +112,8 @@ namespace ArchivePasswordTestTool
                     "wordlist",
                     () => { dictionary.Reset(null); return new MaterializedCursor(dictionary); },
                     new StageLimits(null, TimeSpan.FromSeconds(600)),
-                    dictCount));
+                    dictCount,
+                    FastFilterEligible: true));
             }
 
             if (options.NoFallback)

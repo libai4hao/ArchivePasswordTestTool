@@ -60,6 +60,13 @@ namespace ArchivePasswordTestTool
         private TimeSpan ladderElapsed;
         private bool gpuBelowThresholdNoted;
 
+        /// <summary>
+        /// 本次归档可用的快速判错器（null = 不适用，全部退回完整解密）。
+        /// 只在开测前探测一次：探针内部只读文件头部的几 KB，建立后跨阶段复用。
+        /// </summary>
+        private IPasswordProbe? fastProbe;
+        private bool fastFilterNoted;
+
         private const long UiRefreshIntervalMilliseconds = 50;
         private long lastUiRefreshTicks;
 
@@ -178,6 +185,12 @@ namespace ArchivePasswordTestTool
             {
                 throw new InvalidOperationException(Resources.NoCandidateSource);
             }
+
+            // 快速判错器只探测一次，供「原样字典」阶段复用。
+            // 预算模式（-Budget）下不启用：快筛的并行循环不可中断，会让时间预算失效
+            fastProbe = dictionary is not null && options.BudgetSeconds is null && FastFilter.IsEnabled
+                ? PasswordProbeFactory.TryCreate(archivePath, archiveInfo)
+                : null;
 
             var outcomes = new List<StageOutcome>();
             var ladderWatch = Stopwatch.StartNew();
@@ -390,6 +403,31 @@ namespace ArchivePasswordTestTool
             var watch = Stopwatch.StartNew();
             long? total = stage.Total;
             long countForPlan = total ?? long.MaxValue;
+            long testedOffset = 0;
+
+            // 快筛：只替换「原样字典」这一级（FastFilterEligible）。
+            // 命中者一律交 7-Zip 权威确认，签名匹配本身从不作为「找到密码」的依据；
+            // 全被签名否决时默认就此认定字典里没有（与上游同口径，理由是完整复核要付
+            // 整个字典的解密代价），要彻底复核时加 -FallbackFullDecode。
+            if (fastProbe is not null && stage.FastFilterEligible)
+            {
+                (string? fastFound, long fastTested) = RunFastFilter(stage, info, fastProbe, total);
+                if (fastFound is not null)
+                {
+                    watch.Stop();
+                    return new StageOutcome(stage.Name, StageStatus.Found, fastTested, watch.Elapsed, fastFound);
+                }
+
+                if (!options.FallbackFullDecode)
+                {
+                    watch.Stop();
+                    Ui.WriteWarning(Resources.FastFilterExhausted);
+                    return new StageOutcome(stage.Name, StageStatus.Exhausted, fastTested, watch.Elapsed, null);
+                }
+
+                Ui.WriteNote(Resources.FastFilterFallback);
+                testedOffset = fastTested;
+            }
 
             using var cts = new CancellationTokenSource();
             if (limits.TimeLimit is TimeSpan tl)
@@ -468,7 +506,104 @@ namespace ArchivePasswordTestTool
                 : failed ? StageStatus.Error
                 : timedOut ? StageStatus.Timeout
                 : StageStatus.Exhausted;
-            return new StageOutcome(stage.Name, status, tested, watch.Elapsed, found);
+            return new StageOutcome(stage.Name, status, tested + testedOffset, watch.Elapsed, found);
+        }
+
+        /// <summary>
+        /// 快筛整个「原样字典」阶段：逐候选只做格式签名判定（ZipCrypto 档是解 12 字节头 +
+        /// 16 字节明文比对魔数），通过的候选再逐个交 7-Zip 完整解包确认。
+        /// <para>
+        /// 与完整测密共用同一份游标：被判错的密码不会在后续步骤重测，因此这里的
+        /// 「已测条数」包含签名否决的那些（它们确实被测试过，只是用了更便宜的判据）。
+        /// </para>
+        /// <para>
+        /// 单轮最多收集 <c>FastFilter.MaxCandidates</c> 个候选（防止筛选逻辑本身出 bug 时
+        /// 把整个字典都变成待确认候选）；候选被判否后继续扫剩余部分，直到字典真的扫完。
+        /// </para>
+        /// </summary>
+        private (string? Found, long Tested) RunFastFilter(
+            LadderStage stage, ArchiveInfo info, IPasswordProbe probe, long? total)
+        {
+            if (!fastFilterNoted)
+            {
+                // 说明「为什么这次跑得快」：用户看到「已测试 2500000 / 2 秒」时需要一句解释，
+                // 否则会怀疑程序没真测
+                Ui.WriteNote(string.Format(Resources.FastFilterStarting, probe.ContentFormat));
+                fastFilterNoted = true;
+            }
+
+            // 快筛是纯 CPU 的密钥派生，SMT 有效：用逻辑核数（与上游实测一致），
+            // 仍受 APTT_PARALLELISM 总并发上限约束
+            int parallelism = ParallelismLimit.Apply(Math.Max(1, Environment.ProcessorCount));
+            long tested = 0;
+            string? found = null;
+
+            using ICandidateCursor cursor = stage.Factory();
+            CreateProgress().Start(ctx =>
+            {
+                var bar = ctx.AddTask(Resources.TestingPasswordProgress, maxValue: total ?? 1);
+                if (total is null)
+                {
+                    bar.IsIndeterminate = true;
+                }
+
+                while (found is null)
+                {
+                    FastFilterResult result = FastFilter.Run(probe, cursor, parallelism, delta =>
+                    {
+                        long current = Interlocked.Add(ref tested, delta);
+
+                        // 与完整测密同一套节流：回调来自多个工作线程，界面按固定节奏刷新
+                        if (TryAcquireUiRefresh())
+                        {
+                            bar.Value = Math.Min(current, bar.MaxValue);
+                            ConsoleTitle.ShowProgress(Resources.TestingPasswordProgress, current, bar.MaxValue);
+                        }
+                    });
+
+                    // 超长/非 ASCII 密码走不了快速路径，与命中候选一起交给 7-Zip 权威确认
+                    foreach (string candidate in result.Candidates
+                        .Concat(result.Unsupported)
+                        .Distinct(StringComparer.Ordinal))
+                    {
+                        if (ConfirmCandidate(info, candidate))
+                        {
+                            found = candidate;
+                            break;
+                        }
+                    }
+
+                    if (found is null && result.Completed)
+                    {
+                        bar.Value = bar.MaxValue;
+                        break;
+                    }
+                }
+            });
+
+            return (found, Interlocked.Read(ref tested));
+        }
+
+        /// <summary>用一次真实的 7-Zip 解包确认候选（探针只覆盖非 header 加密的包）</summary>
+        private bool ConfirmCandidate(ArchiveInfo info, string candidate)
+        {
+            ArchiveContext? context = null;
+            try
+            {
+                context = planner.RentOrCreate(options.SevenZipDllPath, archivePath, info);
+                return context.TestPassword(candidate);
+            }
+            catch (ArchivePasswordException)
+            {
+                return false;
+            }
+            finally
+            {
+                if (context is not null)
+                {
+                    planner.Return(context);
+                }
+            }
         }
 
         /// <summary>

@@ -499,4 +499,13 @@
   <data name="ExpectFileEntryMissing" xml:space="preserve">
     <value>期待値ファイルに {0} の行がないため、結果は照合していません。</value>
   </data>
+  <data name="FastFilterStarting" xml:space="preserve">
+    <value>高速事前判定：ファイル形式のシグネチャで辞書をふるいにかけます（想定内容 {0}）。ヒットした候補は 7-Zip で確認します</value>
+  </data>
+  <data name="FastFilterExhausted" xml:space="preserve">
+    <value>高速事前判定がシグネチャにより辞書全体を除外しました。パスワードごとの完全復号は行っていません。徹底的に再確認するには -FallbackFullDecode を付けてください</value>
+  </data>
+  <data name="FastFilterFallback" xml:space="preserve">
+    <value>-FallbackFullDecode により辞書を完全復号で再確認します（低速）</value>
+  </data>
 </root>

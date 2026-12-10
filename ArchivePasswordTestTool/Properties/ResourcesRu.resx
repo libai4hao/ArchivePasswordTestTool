@@ -499,4 +499,13 @@
   <data name="ExpectFileEntryMissing" xml:space="preserve">
     <value>В файле ожидаемых ответов нет строки для {0}; результат не проверялся.</value>
   </data>
+  <data name="FastFilterStarting" xml:space="preserve">
+    <value>Быстрая предпроверка: отбор словаря по сигнатуре формата (ожидаемое содержимое {0}); совпадения подтверждаются 7-Zip.</value>
+  </data>
+  <data name="FastFilterExhausted" xml:space="preserve">
+    <value>Быстрая предпроверка отклонила весь словарь по сигнатуре, полное расшифрование по паролям не выполнялось. Добавьте -FallbackFullDecode для полной перепроверки.</value>
+  </data>
+  <data name="FastFilterFallback" xml:space="preserve">
+    <value>Выполняется полное расшифрование словаря (-FallbackFullDecode); это медленнее.</value>
+  </data>
 </root>

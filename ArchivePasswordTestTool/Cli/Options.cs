@@ -36,6 +36,16 @@ namespace ArchivePasswordTestTool
         /// <summary>禁用 GPU/hashcat 加速（-NoGpu 或 APTT_GPU=0）</summary>
         public bool NoGpu { get; init; }
 
+        /// <summary>
+        /// 快筛把字典判完之后是否仍做一次完整解密复核（-FallbackFullDecode）。
+        /// <para>
+        /// 默认关闭：签名判错的前提是「正确密码解出的首块带已知文件格式魔数」，
+        /// 归档里扩展名与实际内容不符时会漏掉正确答案；而复核要付整个字典的解密代价。
+        /// 无人值守且不能接受漏判时再打开。
+        /// </para>
+        /// </summary>
+        public bool FallbackFullDecode { get; init; }
+
         /// <summary>破解后是否就地解压（默认开启，-NoExtract 或 APTT_EXTRACT=0 关闭）</summary>
         public bool ExtractEnabled { get; init; } = true;
 
@@ -206,6 +216,7 @@ namespace ArchivePasswordTestTool
                 QueryOnline = !HasFlag(args, "NoQuery"),
                 ReportOnline = !HasFlag(args, "NoReport"),
                 SeparateArchive = HasFlag(args, "SeparateArchive"),
+                FallbackFullDecode = HasFlag(args, "FallbackFullDecode"),
                 NoGpu = HasFlag(args, "NoGpu")
                     || Environment.GetEnvironmentVariable("APTT_GPU") == "0",
                 ExtractEnabled = !HasFlag(args, "NoExtract")
