@@ -94,8 +94,45 @@ public sealed class Rar4FastFilterTests
     [Fact]
     public void CompressedArchiveIsNotEligible()
     {
-        using var sample = new SyntheticRar4(EntryName, Rar4ArchiveWriter.CreateMp4LikePlaintext(), CorrectPassword, FixedSalt);
-        sample.Info.FileCount = 2; // 多文件同样不适用
+        // 压缩样本必须真的能被 deflate 压小，否则合成器直接拒绝
+        byte[] compressible = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("rar4-compressible-payload-", 32)));
+        using var sample = new SyntheticRar4(EntryName, compressible, CorrectPassword, FixedSalt, compressed: true);
+
+        Assert.Null(Rar4StoreProbe.TryCreate(sample.Path, sample.Info));
+    }
+
+    /// <summary>
+    /// 多文件 RAR4：首个条目的数据区就在它自己头后，签名判据不受后续条目影响。
+    /// 旧实现按「仅 1 个文件」整档放弃，等于把打包目录的存档全部排除在快筛之外。
+    /// </summary>
+    [Fact]
+    public void MultiFileArchiveUsesFirstEntry()
+    {
+        using var sample = new SyntheticRar4(
+            EntryName,
+            Rar4ArchiveWriter.CreateMp4LikePlaintext(),
+            CorrectPassword,
+            FixedSalt,
+            appendEntryName: "readme.txt");
+
+        var probe = Rar4StoreProbe.TryCreate(sample.Path, sample.Info);
+
+        Assert.NotNull(probe);
+        Assert.Equal(EntryName, probe!.FileName);
+        Assert.Equal(PasswordProbeResult.Match, probe.Probe(CorrectPassword));
+        Assert.Equal(PasswordProbeResult.NoMatch, probe.Probe("WrongPassword123"));
+    }
+
+    /// <summary>多文件但首个条目不是可识别容器时，不做猜测（退回完整测密）</summary>
+    [Fact]
+    public void MultiFileWithUnknownFirstEntryIsNotEligible()
+    {
+        using var sample = new SyntheticRar4(
+            "readme.txt",
+            Encoding.ASCII.GetBytes("not a container"),
+            CorrectPassword,
+            FixedSalt,
+            appendEntryName: EntryName);
 
         Assert.Null(Rar4StoreProbe.TryCreate(sample.Path, sample.Info));
     }
@@ -171,10 +208,34 @@ public sealed class Rar4FastFilterTests
     /// <summary>合成 RAR4 存档 + 与之匹配的 <see cref="ArchiveInfo"/>（跳过真实打开，便于单元测试）</summary>
     private sealed class SyntheticRar4 : IDisposable
     {
-        public SyntheticRar4(string entryName, byte[] plaintext, string password, byte[] salt)
+        /// <summary>追加条目的盐（与首条目不同，避免共用密钥材料掩盖问题）</summary>
+        private static readonly byte[] SecondSalt = [0x3C, 0x5E, 0x71, 0x0F, 0x28, 0xA6, 0xD4, 0x9B];
+
+        public SyntheticRar4(
+            string entryName,
+            byte[] plaintext,
+            string password,
+            byte[] salt,
+            bool compressed = false,
+            string? appendEntryName = null)
         {
             Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"ApttRar4{Guid.NewGuid():N}.rar");
-            Rar4ArchiveWriter.CreateStoredEncrypted(Path, entryName, plaintext, password, salt);
+
+            if (compressed)
+            {
+                Rar4ArchiveWriter.CreateCompressedProbeEncrypted(Path, entryName, plaintext, password, salt);
+            }
+            else
+            {
+                Rar4ArchiveWriter.CreateStoredEncrypted(Path, entryName, plaintext, password, salt);
+            }
+
+            if (appendEntryName is not null)
+            {
+                Rar4ArchiveWriter.AppendStoredEncrypted(
+                    Path, appendEntryName, Encoding.ASCII.GetBytes("second entry"), password, SecondSalt);
+                Info.FileCount = 2;
+            }
         }
 
         public string Path { get; }

@@ -20,8 +20,10 @@ namespace ArchivePasswordTestTool
     /// </para>
     /// <para>
     /// 适用条件严格限定，任一不满足即返回 null（退回完整测密）：
-    /// 7z 格式、加密但未加密文件名、单文件、头为明文、编码链恰为 [AES, Copy]、
-    /// 单打包流、打包大小等于明文补齐到 16 的倍数、且扩展名在签名表内。
+    /// 7z 格式、加密但未加密文件名、头为明文或仅 LZMA 编码、编码链恰为 [AES, Copy]、
+    /// 单文件夹单打包流（固实，可含多个文件）、首个条目是普通文件、打包大小等于
+    /// 首包明文补齐到 16 的倍数、且扩展名在签名表内。
+    /// 多文件时只用首个条目的签名判错——固实打包流的开头就是它的数据。
     /// </para>
     /// </summary>
     internal sealed class SevenZipStoreProbe : IPasswordProbe
@@ -90,8 +92,9 @@ namespace ArchivePasswordTestTool
                 return null;
             }
 
-            // 多文件时首个文件的格式不代表后续文件；部分加密（存在未加密条目）也不适用
-            if (info.FileCount != 1 || info.SupportsQuickTest)
+            // 部分加密（存在未加密条目）时被测文件可能根本不吃密码，不适用；
+            // 多文件固实包可以：首个条目的数据就是打包流开头，签名判据不变
+            if (info.SupportsQuickTest)
             {
                 return null;
             }

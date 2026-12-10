@@ -17,9 +17,9 @@ namespace ArchivePasswordTestTool
     /// </para>
     /// <para>
     /// 适用条件严格限定，任一不满足即返回 null（退回完整测密）：
-    /// RAR4、仅 1 个文件、加密但未加密文件名、存储模式、UNP_VER ≥ 29、
+    /// RAR4、至少 1 个文件、首个条目是普通文件、加密但未加密文件名、存储模式、UNP_VER ≥ 29、
     /// 未分卷、未使用 LHD_LARGE、packSize 恰好等于 unpSize 补零到 16 的倍数、
-    /// 且文件扩展名对应已知的容器签名。
+    /// 且文件扩展名对应已知的容器签名。多文件时用首个条目判错，后续条目不影响。
     /// </para>
     /// </summary>
     internal sealed class Rar4StoreProbe : IPasswordProbe
@@ -77,8 +77,9 @@ namespace ArchivePasswordTestTool
                 return null;
             }
 
-            // 多文件时首个文件的格式不代表后续文件，保守关闭
-            if (info.FileCount != 1 || info.SupportsQuickTest)
+            // 部分加密（存在未加密条目）时被测文件可能根本不吃密码，不适用；
+            // 多文件包可以：只用首个条目的数据判错
+            if (info.SupportsQuickTest)
             {
                 return null;
             }
@@ -94,11 +95,13 @@ namespace ArchivePasswordTestTool
                     return null;
                 }
 
-                if (layout.IsHeaderEncrypted || layout.IsMultiVolume || layout.Files.Count != 1)
+                if (layout.IsHeaderEncrypted || layout.IsMultiVolume || layout.Files.Count == 0)
                 {
                     return null;
                 }
 
+                // 只认首个条目：固实包里后续条目的数据是否沿用同一份盐/续流无法从头部确认，
+                // 猜错会漏掉正确密码；首个条目的数据一定从它自己的数据区开头
                 Rar4FileEntry file = layout.Files[0];
 
                 // 存储模式（method 0x30）下密文就是明文（CBC 补零），才能只解密首块就判错

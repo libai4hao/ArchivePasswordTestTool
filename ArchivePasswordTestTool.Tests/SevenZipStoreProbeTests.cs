@@ -6,7 +6,7 @@ using ArchivePasswordTestTool.Tests.Infrastructure;
 namespace ArchivePasswordTestTool.Tests;
 
 /// <summary>
-/// 7z「存储模式 + 单文件」的快速判错。
+/// 7z「存储模式」的快速判错（单文件与多文件 store 包）。
 /// <para>
 /// 背景：7z 的加密头里没有密码校验值，Copy（不压缩）编码的密文也没有任何可自校验结构，
 /// 错误密码必须解到文件尾靠 CRC 判错。实测 100MB 单文件 64 个/秒，且加线程与加进程
@@ -111,18 +111,53 @@ public sealed class SevenZipStoreProbeTests
         Assert.Null(SevenZipStoreProbe.TryCreate(sample.Path, sample.Info));
     }
 
-    /// <summary>多文件时首个文件的格式不代表后续文件，保守关闭</summary>
+    /// <summary>
+    /// 多文件 store 包：7z 对 store 多文件默认「一文件一个 folder」（非固实），头部再被
+    /// LZMA 编码。映射按「有流条目顺序 → 子流顺序」找到具体文件，签名判据不变。
+    /// </summary>
     [Fact]
-    public void MultiFileArchiveIsNotEligible()
+    public void MultiFileStoreArchiveUsesFirstEntry()
     {
         using var sample = new SevenZipStoreSample(4096, additionalFile: true);
+        sample.Info.FileCount = 2;
 
-        // 多文件 -mx=0 的头部会被 LZMA 编码，解析阶段就会拒绝
-        Assert.Null(SevenZipStoreProbe.TryCreate(sample.Path, sample.Info));
+        var probe = SevenZipStoreProbe.TryCreate(sample.Path, sample.Info);
 
-        // 即使调用方谎报只有 1 个文件，头部结构也会露馅
-        sample.Info.FileCount = 1;
-        Assert.Null(SevenZipStoreProbe.TryCreate(sample.Path, sample.Info));
+        Assert.NotNull(probe);
+        Assert.Equal("Sample.mp4", probe!.EntryName);
+        Assert.Equal(PasswordProbeResult.Match, probe.Probe(CorrectPassword));
+        Assert.Equal(PasswordProbeResult.NoMatch, probe.Probe("WrongPassword123"));
+    }
+
+    /// <summary>多文件 + 明文头（<c>-mhc=off</c>）：不经过编码头展开也能识别</summary>
+    [Fact]
+    public void MultiFilePlainHeaderArchiveUsesFirstEntry()
+    {
+        using var sample = new SevenZipStoreSample(4096, additionalFile: true, extraArguments: ["-mhc=off"]);
+        sample.Info.FileCount = 2;
+
+        var probe = SevenZipStoreProbe.TryCreate(sample.Path, sample.Info);
+
+        Assert.NotNull(probe);
+        Assert.Equal(PasswordProbeResult.Match, probe!.Probe(CorrectPassword));
+    }
+
+    /// <summary>
+    /// 首个条目是空文件（KEmptyStream）：它不占用固实流的字节，
+    /// 映射要跳过它、落到真正的第一个有流条目上，且签名判据仍然成立
+    /// </summary>
+    [Fact]
+    public void MultiFileWithEmptyFirstEntrySkipsIt()
+    {
+        using var sample = new SevenZipStoreSample(4096, additionalFile: true, emptyFirstFile: true);
+        sample.Info.FileCount = 3;
+
+        var probe = SevenZipStoreProbe.TryCreate(sample.Path, sample.Info);
+
+        Assert.NotNull(probe);
+        Assert.Equal("Sample.mp4", probe!.EntryName);
+        Assert.Equal(PasswordProbeResult.Match, probe.Probe(CorrectPassword));
+        Assert.Equal(PasswordProbeResult.NoMatch, probe.Probe("WrongPassword123"));
     }
 
     /// <summary>扩展名不在签名表内时无法判断「解密结果像不像真实文件」，必须放弃</summary>
@@ -186,6 +221,29 @@ public sealed class SevenZipStoreProbeTests
         }
     }
 
+    /// <summary>端到端：多文件 store 包在真实进程里也要走快筛并确认到正确密码</summary>
+    [Fact]
+    public void EndToEndMultiFileStoreFindsPassword()
+    {
+        using var sample = new SevenZipStoreSample(64 * 1024, additionalFile: true);
+
+        string dictPath = Path.ChangeExtension(sample.Path, ".txt");
+        File.WriteAllLines(dictPath, ["wrong1", "wrong2", CorrectPassword, "wrong3"]);
+
+        try
+        {
+            var result = ToolRunner.Run(dictPath, sample.Path);
+
+            Assert.Equal(0, result.ExitCode);
+            Assert.Contains(CorrectPassword, result.Output);
+            Assert.Contains("MP4", result.Output);
+        }
+        finally
+        {
+            File.Delete(dictPath);
+        }
+    }
+
     /// <summary>负例：字典里没有正确密码时，快速筛选必须报告未找到（不能出现假阳性）</summary>
     [Fact]
     public void EndToEndReportsNotFoundForAllWrongPasswords()
@@ -220,7 +278,8 @@ public sealed class SevenZipStoreProbeTests
             string method = "-mx=0",
             string entryName = "Sample.mp4",
             string[]? extraArguments = null,
-            bool additionalFile = false)
+            bool additionalFile = false,
+            bool emptyFirstFile = false)
         {
             _directory = System.IO.Path.Combine(
                 System.IO.Path.GetTempPath(), $"Aptt7z{Guid.NewGuid():N}");
@@ -231,21 +290,35 @@ public sealed class SevenZipStoreProbeTests
 
             Path = System.IO.Path.Combine(_directory, "Sample.7z");
 
-            var arguments = new List<string>
-            {
-                "a", "-t7z", method, "-p" + password, "-y", Path, _payloadPath,
-            };
+            var inputs = new List<string>();
 
-            if (extraArguments is not null)
+            // 空文件排在前面：7z 把它记成 KEmptyStream，打包流从下一个条目开始
+            if (emptyFirstFile)
             {
-                arguments.AddRange(extraArguments);
+                string empty = System.IO.Path.Combine(_directory, "Empty.mp4");
+                File.WriteAllBytes(empty, []);
+                inputs.Add(empty);
             }
+
+            inputs.Add(_payloadPath);
 
             if (additionalFile)
             {
                 string second = System.IO.Path.Combine(_directory, "Extra.bin");
                 File.WriteAllBytes(second, CreateMp4LikePlaintext(1024));
-                arguments.Add(second);
+                inputs.Add(second);
+            }
+
+            var arguments = new List<string>
+            {
+                "a", "-t7z", method, "-p" + password, "-y", Path,
+            };
+
+            arguments.AddRange(inputs);
+
+            if (extraArguments is not null)
+            {
+                arguments.AddRange(extraArguments);
             }
 
             RunSevenZip(arguments);

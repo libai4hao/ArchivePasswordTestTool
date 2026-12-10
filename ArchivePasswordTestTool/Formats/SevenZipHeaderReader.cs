@@ -25,7 +25,9 @@ namespace ArchivePasswordTestTool
 
     /// <summary>
     /// 7z 归档头里「存储模式快速判错」需要的字段。
-    /// 只保留单文件夹 / 单打包流 / 单文件的情形，其余结构在解析阶段就被拒绝。
+    /// 只保留单文件夹 / 单打包流的情形，其余结构在解析阶段就被拒绝。
+    /// 固实归档里可以有多个文件：<see cref="EntryName"/> 是首个条目，
+    /// 它的数据就是打包流开头（首条目为空流/目录时整档不可用）。
     /// </summary>
     internal sealed class SevenZipStoreLayout
     {
@@ -67,10 +69,9 @@ namespace ArchivePasswordTestTool
     /// 而这两者正是自己派生密钥的唯一必需输入，因此必须自己解析头部。
     /// </para>
     /// <para>
-    /// 只处理<b>明文头</b>（第一个字节是 <c>kHeader</c>）。头被编码（<c>kEncodedHeader</c>）时
-    /// 需要先解压甚至解密才能读到 coder 与文件名，那等于把 7z 解码器重写一遍，不做——
-    /// 这时返回 <see langword="null"/> 退回完整测密。实测单文件 <c>-mx=0</c> 的归档头都是明文；
-    /// 多文件 <c>-mx=0</c> 的头会被 LZMA 编码，而多文件本来也不在支持范围内。
+    /// 明文头（第一个字节是 <c>kHeader</c>）直接解析；多文件归档默认把头部 LZMA 编码
+    /// （<c>kEncodedHeader</c>），这种头没有加密，复用在线共享材料那条路径展开后再解析。
+    /// 含 AES 的编码头（<c>-mhe</c>）没有密码解不开，返回 <see langword="null"/> 退回完整测密。
     /// </para>
     /// </summary>
     internal static class SevenZipHeaderReader
@@ -176,6 +177,26 @@ namespace ArchivePasswordTestTool
             if (!TryReadExactly(stream, header))
             {
                 return null;
+            }
+
+            // 多文件归档的头部默认被 LZMA 编码（kEncodedHeader）。这种头没有加密，
+            // 复用在线共享那套「展开编码头」的路径拿到明文头再解析；`-mhe` 的密文头
+            // 在拿到密码之前解不开，那里会返回 null，退回完整测密
+            if (header.Length > 0 && header[0] == KEncodedHeader)
+            {
+                SevenZipProofLayout? material = TryReadProofMaterial(stream, signatureOffset);
+                if (material is null || material.Header.Length <= SignatureSize)
+                {
+                    return null;
+                }
+
+                byte[] plainHeader = material.Header[SignatureSize..];
+                if (plainHeader.Length == 0 || plainHeader[0] != KHeader)
+                {
+                    return null;
+                }
+
+                return Parse(plainHeader, signatureOffset);
             }
 
             return Parse(header, signatureOffset);
@@ -480,20 +501,10 @@ namespace ArchivePasswordTestTool
                 return null;
             }
 
-            long packPos = 0;
-            int packStreamCount = 0;
-            ulong packSize = 0;
-
-            int folderCount = 0;
-            CoderInfo[] coders = [];
-            ulong[] unpackSizes = [];
-            bool chainIsAesThenCopy = false;
-            bool chainIsAesFirst = false;
-            int numUnpackStreams = 1;
-
+            StreamsInfo? mainStreams = null;
             int fileCount = -1;
-            bool firstEntryIsEmpty = false;
-            string? entryName = null;
+            List<string> names = [];
+            bool[] hasStream = [];
 
             bool reachedEnd = false;
             while (!reachedEnd && reader.TryReadByte(out section))
@@ -510,17 +521,7 @@ namespace ArchivePasswordTestTool
                             return null;
                         }
 
-                        packPos = (long)info.PackPos;
-                        packStreamCount = info.PackSizes.Count;
-                        packSize = info.PackSizes.Count > 0 ? info.PackSizes[0] : 0;
-                        folderCount = info.FolderCount;
-                        coders = info.FirstFolderCoders;
-                        unpackSizes = info.FirstFolderUnpackSizes;
-                        chainIsAesThenCopy = info.FirstFolderIsAesThenCopy;
-                        chainIsAesFirst = info.FirstFolderIsAesFirst;
-
-                        // kSubStreamsInfo 未出现时，每个 folder 默认 1 个子流
-                        numUnpackStreams = info.NumUnpackStreams.Count > 0 ? info.NumUnpackStreams[0] : 1;
+                        mainStreams = info;
                         break;
 
                     case KAdditionalStreamsInfo:
@@ -541,7 +542,7 @@ namespace ArchivePasswordTestTool
                         break;
 
                     case KFilesInfo:
-                        if (!TryReadFilesInfo(ref reader, out fileCount, out firstEntryIsEmpty, out entryName))
+                        if (!TryReadFilesInfo(ref reader, out fileCount, out names, out hasStream))
                         {
                             return null;
                         }
@@ -553,63 +554,110 @@ namespace ArchivePasswordTestTool
                 }
             }
 
-            if (!reachedEnd)
+            if (!reachedEnd || mainStreams is not { } streams)
             {
                 return null;
             }
 
-            // 目标：单文件夹、单打包流、单文件，且编码链首是 AES
-            if (folderCount != 1 || packStreamCount != 1 || fileCount != 1)
+            // 打包流必须「一个 folder 一条」，这样偏移可以按顺序累加；
+            // 复杂的多流绑定关系不猜
+            if (streams.FolderCount <= 0
+                || streams.FolderCount > MaxFolders
+                || streams.PackSizes.Count != streams.FolderCount
+                || streams.AllFolderCoders.Count != streams.FolderCount
+                || streams.AllFolderUnpackSizes.Count != streams.FolderCount
+                || streams.AllFolderPackStreamCount.Count != streams.FolderCount)
             {
                 return null;
             }
 
-            if (firstEntryIsEmpty || entryName is null || !chainIsAesFirst || coders.Length != 2)
+            for (int folder = 0; folder < streams.FolderCount; folder++)
             {
-                return null;
-            }
-
-            if (coders[0].Properties is not { } aesProperties || unpackSizes.Length != 2 || numUnpackStreams != 1)
-            {
-                return null;
-            }
-
-            // 打包流必须落在 16 字节的整数倍上：AES-CBC 一定补零。
-            // Copy 时它还必须正好等于「明文补齐后的长度」（多一位少一位都说明结构读错了）；
-            // 压缩时打包长度与原文件大小无关，只校验对齐
-            const int blockSize = SevenZipAesKeyDerivation.BlockSize;
-            ulong contentSize = unpackSizes[1];
-
-            if (chainIsAesThenCopy)
-            {
-                ulong expectedPackedSize = (contentSize + blockSize - 1) / blockSize * blockSize;
-                if (packSize != expectedPackedSize)
+                if (streams.AllFolderPackStreamCount[folder] != 1)
                 {
                     return null;
                 }
             }
 
-            if (packSize == 0 || packSize % blockSize != 0)
+            if (fileCount != names.Count || hasStream.Length != fileCount)
             {
                 return null;
             }
 
-            long packedOffset = signatureOffset + SignatureSize + packPos;
-            if (packedOffset < 0)
+            // 只有「有流」的条目占用子流，顺序与文件索引一致：folder 依次吃掉后续若干个子流。
+            // 这样固实（多文件一个 folder）与非固实（一文件一个 folder）都能映射到文件名。
+            var streamFileNames = new List<string>(fileCount);
+            for (int index = 0; index < fileCount; index++)
             {
-                return null;
+                if (hasStream[index])
+                {
+                    streamFileNames.Add(names[index]);
+                }
             }
 
-            return new SevenZipStoreLayout
+            const int blockSize = SevenZipAesKeyDerivation.BlockSize;
+            long packedOffset = signatureOffset + SignatureSize + (long)streams.PackPos;
+            int fileCursor = 0;
+
+            for (int folder = 0; folder < streams.FolderCount; folder++)
             {
-                AesProperties = aesProperties,
-                PackedOffset = packedOffset,
-                PackedSize = (long)packSize,
-                EntryName = entryName,
-                ContentMethod = coders[1].Method,
-                ContentProperties = coders[1].Properties,
-                ContentSize = contentSize,
-            };
+                ulong packSize = streams.PackSizes[folder];
+                int substreams = folder < streams.NumUnpackStreams.Count ? streams.NumUnpackStreams[folder] : 1;
+                CoderInfo[] coders = streams.AllFolderCoders[folder];
+                ulong[] unpackSizes = streams.AllFolderUnpackSizes[folder];
+
+                // 这个 folder 覆盖从 fileCursor 起的若干条目；首个子流就是第一个有流的条目
+                string? entryName = fileCursor < streamFileNames.Count ? streamFileNames[fileCursor] : null;
+                fileCursor += substreams;
+
+                long folderOffset = packedOffset;
+                packedOffset += (long)packSize;
+
+                if (substreams < 1 || entryName is null || folderOffset < 0 || packSize == 0)
+                {
+                    continue;
+                }
+
+                // 只处理 [AES, Copy]：Copy（不压缩）的密文没有任何可自校验结构，
+                // 才需要「解首块比对格式签名」；压缩编码的密文首块就违反结构，不需要也不该走这里
+                if (coders.Length != 2
+                    || !coders[0].Method.AsSpan().SequenceEqual(AesMethodId)
+                    || coders[0].Properties is not { } aesProperties
+                    || coders[1].Method.Length != 1
+                    || coders[1].Method[0] != CopyMethodId
+                    || unpackSizes.Length != 2)
+                {
+                    continue;
+                }
+
+                // 扩展名推断签名：未知容器类型时无从判断解密结果，换下一个 folder
+                ContentSignature? signature = ContentSignature.ForFileName(entryName);
+                if (signature is null)
+                {
+                    continue;
+                }
+
+                // AES-CBC 一定补零：打包长度必须正好是明文补齐到 16 的倍数
+                ulong contentSize = unpackSizes[1];
+                ulong expectedPackedSize = (contentSize + blockSize - 1) / blockSize * blockSize;
+                if (packSize != expectedPackedSize || packSize % blockSize != 0)
+                {
+                    continue;
+                }
+
+                return new SevenZipStoreLayout
+                {
+                    AesProperties = aesProperties,
+                    PackedOffset = folderOffset,
+                    PackedSize = (long)packSize,
+                    EntryName = entryName,
+                    ContentMethod = coders[1].Method,
+                    ContentProperties = coders[1].Properties,
+                    ContentSize = contentSize,
+                };
+            }
+
+            return null;
         }
 
         /// <summary>StreamsInfo 里与快速判错相关的部分（只保留第一个 folder 的细节）</summary>
@@ -1140,12 +1188,12 @@ namespace ArchivePasswordTestTool
         private static bool TryReadFilesInfo(
             ref SpanReader reader,
             out int fileCount,
-            out bool firstEntryIsEmpty,
-            out string? entryName)
+            out List<string> names,
+            out bool[] hasStream)
         {
             fileCount = -1;
-            firstEntryIsEmpty = false;
-            entryName = null;
+            names = [];
+            hasStream = [];
 
             if (!reader.TryReadNumber(out ulong count) || count > 1_000_000)
             {
@@ -1153,11 +1201,29 @@ namespace ArchivePasswordTestTool
             }
 
             fileCount = (int)count;
+            byte[]? emptyBitmap = null;
 
             while (reader.TryReadByte(out byte property))
             {
                 if (property == KEnd)
                 {
+                    if (names.Count != fileCount)
+                    {
+                        return false;
+                    }
+
+                    // KEmptyStream 的位图 MSB 优先：最高位对应第 0 个条目；
+                    // 目录与空文件都算「无流」，它们不占用固实流的字节
+                    hasStream = new bool[fileCount];
+                    for (int index = 0; index < fileCount; index++)
+                    {
+                        int byteIndex = index / 8;
+                        bool empty = emptyBitmap is not null
+                            && byteIndex < emptyBitmap.Length
+                            && (emptyBitmap[byteIndex] & (0x80 >> (index % 8))) != 0;
+                        hasStream[index] = !empty;
+                    }
+
                     return true;
                 }
 
@@ -1174,12 +1240,11 @@ namespace ArchivePasswordTestTool
                 switch (property)
                 {
                     case KEmptyStream:
-                        // 位图 MSB 优先：最高位对应第 0 个条目
-                        firstEntryIsEmpty = payload.Length > 0 && (payload[0] & 0x80) != 0;
+                        emptyBitmap = payload.ToArray();
                         break;
 
                     case KName:
-                        if (!TryReadFirstEntryName(payload, out entryName))
+                        if (!TryReadAllNames(payload, names))
                         {
                             return false;
                         }
@@ -1191,31 +1256,38 @@ namespace ArchivePasswordTestTool
             return false;
         }
 
-        /// <summary>从 kName 属性里取第一个名字；UTF-16LE、以 0x0000 结尾</summary>
-        private static bool TryReadFirstEntryName(ReadOnlySpan<byte> payload, out string? name)
+        /// <summary>从 kName 属性里读出全部名字；UTF-16LE、每个以 0x0000 结尾</summary>
+        private static bool TryReadAllNames(ReadOnlySpan<byte> payload, List<string> names)
         {
-            name = null;
-
             if (payload.Length < 1 || payload[0] != 0)
             {
                 // external == 1：名字存在别处，不支持
                 return false;
             }
 
-            ReadOnlySpan<byte> names = payload[1..];
-            int end = 0;
-            while (end + 1 < names.Length && !(names[end] == 0 && names[end + 1] == 0))
+            ReadOnlySpan<byte> body = payload[1..];
+            int cursor = 0;
+
+            while (cursor + 1 < body.Length)
             {
-                end += 2;
+                int start = cursor;
+                int end = start;
+                while (end + 1 < body.Length && !(body[end] == 0 && body[end + 1] == 0))
+                {
+                    end += 2;
+                }
+
+                if (end == start)
+                {
+                    // 尾部的空串（或补齐）不代表名字
+                    break;
+                }
+
+                names.Add(Encoding.Unicode.GetString(body[start..end]));
+                cursor = end + 2;
             }
 
-            if (end == 0)
-            {
-                return false;
-            }
-
-            name = Encoding.Unicode.GetString(names[..end]);
-            return true;
+            return names.Count > 0;
         }
 
         /// <summary>
