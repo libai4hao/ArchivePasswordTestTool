@@ -83,6 +83,15 @@ namespace ArchivePasswordTestTool
         {
             bool onlineEnabled = Sync.IsConfigured(options.OnlineServiceUrl);
 
+            // 分卷断档必须在开测前拦下：缺中间卷时 7-Zip 对每个候选都报数据错误，
+            // 最终输出「未找到正确的解压密码」（退出码 0），把「包不完整」误报成「字典里没这个词」。
+            IReadOnlyList<string> missingVolumes = VolumeSet.FindMissing(archivePath);
+            if (missingVolumes.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    string.Format(Resources.ArchiveVolumesMissing, string.Join(", ", missingVolumes)));
+            }
+
             using var archiveContext = new ArchiveContext(options.SevenZipDllPath, archivePath, password: null);
             var archiveInfo = archiveContext.Info;
 

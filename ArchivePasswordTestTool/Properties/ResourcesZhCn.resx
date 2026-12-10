@@ -145,6 +145,9 @@
   <data name="ArchiveFileNotFound" xml:space="preserve">
     <value>未找到压缩包文件。</value>
   </data>
+  <data name="ArchiveVolumesMissing" xml:space="preserve">
+    <value>分卷不完整，缺少：{0}</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>使用已安装的7-Zip: {0}</value>
   </data>

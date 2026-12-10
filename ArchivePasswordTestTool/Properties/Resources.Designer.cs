@@ -90,6 +90,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Incomplete volume set — missing: {0} 的本地化字符串。
+        /// </summary>
+        public static string ArchiveVolumesMissing
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ArchiveVolumesMissing", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 {0} is not an encrypted archive. 的本地化字符串。
         /// </summary>
         public static string ArchiveNotEncrypted
