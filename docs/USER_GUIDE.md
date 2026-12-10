@@ -189,8 +189,9 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
 **关于「快 100 倍」**：KDF 主导的场景做不到——瓶颈是 KDF × 核数，不是代码效率；GPU 的端到端实测也是
 几十倍量级（内核候选率更高，但那不是端到端——每个候选仍要过 7z.dll 确认）。
 唯一例外是「每个候选都要解全量」的 **Store 编码大文件**（不压缩 + 未加密文件名）：此时只解首块比对
-文件内容签名，上游实测可达 19–96 倍，且不跳过任何候选。本版本尚未实现该路径，遇到这类包会明显变慢
-（程序会在开测前估算并提示）。除了这条，「CPU 上快 100 倍」仍意味着少测候选或没做真实验证。
+文件内容签名即可判错，且不跳过任何候选。本仓实测 7z 256 MB 9.9×（64 MB 3.5×）、RAR4 256 MB 7.7×
+（64 MB 2.1×），比值随文件增大而上升；ZipCrypto 这一档只有约 1.1×，RAR5 不在快筛范围内
+（数字与适用边界见开发文档「快速判错」）。除了这条，「CPU 上快 100 倍」仍意味着少测候选或没做真实验证。
 
 ### 明确的限制
 
@@ -330,6 +331,7 @@ ArchivePasswordTestTool.exe -D dict.txt -F a.7z -F D:\archives -F b.zip
 | `APTT_GPU` | `0` 禁用 GPU（等同 `-NoGpu`） |
 | `APTT_GPU_MIN` | 统一覆盖 GPU 字典阈值；`0` 强制小字典也走 GPU |
 | `APTT_EFFORT` | 回退阶梯档位 `quick`/`standard`/`deep`（`-Effort` 优先）；缺省按格式取默认档 |
+| `APTT_NO_FAST_FILTER` | `1` 时关闭快速判错，全部候选走完整解密（排查误判用） |
 | `APTT_EXTRACT` | `0` 关闭破解后自动解压（等同 `-NoExtract`） |
 | `APTT_NO_UPGRADE_CHECK` | `1` 跳过启动时后台更新检查 |
 

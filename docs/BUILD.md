@@ -142,6 +142,6 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 | `dotnet publish` 提示 NETSDK1198 | 未指定 csproj，`PublishProfile` 在测试项目不存在 |
 | 产物没有图标 / 构建失败 | resvg 未缓存且无法下载；离线时把 `resvg.exe` 放到 `tools\resvg\` |
 | 没有 UPX 压缩 | `tools\upx\upx.exe` 缺失；按需放入，或忽略（产物约 11 MB） |
-| GPU 面板显示 CPU | 检查工具目录/版本/字典阈值；见 [使用手册](USER_GUIDE.md#gpu-加速) |
+| GPU 面板显示 CPU | 检查工具目录/版本/字典阈值；见 [使用手册](USER_GUIDE.md#8-gpu-加速) |
 | GPU 跑一会回退 CPU | 看程序输出的原因；hashcat 版本过旧或工具缺失，建议 8.0.0 |
 

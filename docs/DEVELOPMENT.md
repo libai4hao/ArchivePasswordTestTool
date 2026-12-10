@@ -11,13 +11,14 @@ ArchivePasswordTestTool/
 ├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance）
 ├─ Candidates/     候选生成：ICandidateSource / ICandidateCursor 契约与各种源
 │                    （Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、
-│                    流式游标 StreamingCursor、内嵌词表资产 Data/（common/common-zh/keyboard）
+│                    素材化游标 MaterializedCursor、流式游标 StreamingCursor、Skip 偏移、内嵌词表资产 Data/（common/common-zh/keyboard）
 ├─ FastFilter/      快速判错：IPasswordProbe 契约、FastFilter（按签名预筛字典）、
 │                    PasswordProbeFactory（按格式选探针）、ZipCryptoCipher / ZipCryptoProbe、
 │                    SevenZipStoreProbe / Rar4StoreProbe（7z Copy 与 RAR4 的存储模式探针）
-├─ Formats/          归档结构解析：ContentSignature（文件格式签名表）、Crc32、
+├─ Formats/          归档结构解析：ContentSignature（文件格式签名表）、
 │                    ZipCentralDirectory / ZipEntryReader（ZIP 中央目录与条目）、
-│                    SevenZipHeaderReader（7z 头：首文件数据偏移 / 大小 / Copy 判据 / 材料布局）、
+│                    SevenZipHeaderReader（7z 头：明文头与 LZMA 编码头、多 folder 与子流映射、
+│                    Copy 判据 / 材料布局）、
 │                    LzmaDecoder（只用来展开 7z 的编码头）、LogicalFileStream（分卷拼成逻辑流）、
 │                    Rar4HeaderReader（RAR4 块链与首个加密文件条目）、
 │                    Rar5HeaderReader（RAR5 变长整数头链与加密记录）
@@ -31,7 +32,7 @@ ArchivePasswordTestTool/
 │                    Ladder（回退阶梯构建）、FailureLog（失败清单 JSONL）、
 │                    ArchiveEnumerator（文件/文件夹展开）、Planner（执行规划）、
 │                    MultiProcess（多进程引擎）、ParallelismLimit（APTT_PARALLELISM 唯一口径）、
-│                    VolumeSet（分卷命名唯一判据）、ZipTruncation / RarTruncation（截断检测）、
+│                    VolumeSet（分卷命名唯一判据）、ArchiveTruncation / ZipTruncation / RarTruncation（7z / ZIP / RAR 截断检测）、
 │                    ArchiveExtent（归档范围与 `[clean]` 拷贝）、ExpectAnswers（-ExpectFile 解析）、
 │                    SevenZip（环境定位）、Sync（在线共享交互）、
 │                    PasswordDictionary（多字典合并）、DictionaryEncoding（字典编码探测）、
@@ -41,7 +42,7 @@ ArchivePasswordTestTool/
 
 ArchivePasswordTestTool.Tests/   xUnit 测试（样本自动生成）
 
-build/                          构建期工具：BuildTasks.cs（csproj 里两个 UsingTask 的源码）
+build/                          构建期工具：BuildTasks.cs / AppIconTask.cs（csproj 里 UsingTask 的源码）、verify-workflows.py
 ```
 
 ## 多字典与批量处理
@@ -196,9 +197,12 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 - **唯一已知的例外是「每候选都要解全量」的形态**：归档用 Store（不压缩）编码且未加密文件名时，
   错误密码必须解到文件尾才能被 CRC 否决，单候选成本由文件大小决定，与 KDF 无关。
   此时只解首块 + 比对内容签名（PNG/JPEG/MP4/ZIP… 魔数）可把错误候选的代价压成常数——
-  上游 dawn-lc 2.9 在 512 MB 样本实测 ZipCrypto 96.3×、7z Copy 53.5×、RAR4 19.5×。
+  本仓已按这个思路落地快筛（7z Copy / RAR4 / ZipCrypto，见「快速判错（FastFilter）」一节）：
+  7z 256 MB 9.9×（64 MB 3.5×）、RAR4 256 MB 7.7×（64 MB 2.1×）、ZipCrypto 约 1.1×；
+  上游 dawn-lc 2.9 在 512 MB 样本量到 ZipCrypto 96.3×、7z Copy 53.5×、RAR4 19.5×，
+  差别来自样本体积与实现细节，趋势一致（比值随文件增大而上升）。
   注意它**不跳过任何候选、也不采信未确认候选**（命中的仍要 7z.dll 全量确认），
-  因此不违反下面的不变量；本仓库尚未整合这条路径（`docs/BACKENDS.md` 是它的适用边界表）。
+  因此不违反下面的不变量。
 - 唯一能到 10³ 量级的是 GPU **内核**速率，它不是端到端，且只对有廉价验证 oracle 的格式生效
   （header 加密 7z 有 CRC、ZIP AES 有 2 字节 verifier）。数据加密 7z、ZipCrypto、RAR 必须解压校验
   CRC，GPU 无有效路径，仍受 CPU 的 KDF 上界约束。
@@ -260,7 +264,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 6. **「不重测原词 = 产物绝不含原词」**：恒等规则仍会重产原词，且产物全局去重、`Total` 是上界（E3）。
 7. **「Reset 保留在线密码去重」**：`Reset(null)` 完全回到文件序列（A2/E2）。
 8. **「100× 靠优化代码」**：KDF 主导的形态受 KDF × 核数约束；例外只有 Store 编码的大文件
-   （否决代价随体积增长，快筛 19–96×），见上一节。
+   （否决代价随体积增长，快筛 7z 3.5×/9.9×、RAR4 2.1×/7.7×），见上一节。
 
 ### 改动这些代码时的检查清单
 
@@ -469,6 +473,9 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 | 7z | 7z 格式、加密但**文件名未加密**、头为明文或仅 LZMA 编码（多文件默认形态，先展开再解析）、每级编码链恰为 `[AES, Copy]`、每个 folder 一条打包流、打包大小 = 该 folder 明文补零到 16 的倍数、扩展名能映射到文件签名；多文件按「有流条目顺序 → 子流顺序」映射到具体文件，固实与非固实都覆盖 |
 | RAR4 | RAR4、至少 1 个文件（只认**首个条目**）、加密但未加密文件名、存储模式（`method 0x30`）、`UNP_VER ≥ 29`、未分卷、未用 `LHD_LARGE`、`packSize` = `unpSize` 补零到 16 的倍数、扩展名可识别 |
 | ZipCrypto | ZIP 整体加密且非 header 加密、传统 ZipCrypto（`method != 99`）、条目 store、`PackedSize > 12`、扩展名可识别、密码全为 ASCII（ZIP 密码字节由 7-Zip 按 CP_ACP 转换，编码随机器而变，猜错会漏判） |
+
+7z 与 RAR4 两档还要求**整档所有条目都加密**：混有明文条目时 7-Zip 自带的最小文件快测已经足够便宜
+（`ArchiveInfo.SupportsQuickTest`），不再建探针。
 
 键派生的落地位置：7z 用 `Interop/SevenZipAesKeyDerivation`（CNG SHA-256 批量喂数据，`2^NumCyclesPower`
 次迭代），RAR4 用 `Interop/Rar4KeyDerivation`（SHA-1，`2^15`），两者都只解首块比对签名，

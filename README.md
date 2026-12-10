@@ -16,7 +16,7 @@
 - **交互式下一轮**：无参数启动时，处理完成后可继续选择新的压缩包，沿用上一轮字典
 - **无需字典也能猜**：`-p` 直给密码、`-Mask` 掩码、`-Range` 数字区间、`-Incremental` 增量爆破、`-Builtin` 内置常用库（common / common-zh / keyboard / all）
 - **字典规则变换**：`-D dict.txt -Rules leet` 对词表逐词做 `lower/upper/capitalize/swapcase/leet/reverse` 变换；必须与 `-D` 同用（它变换的是词典，单独给出会直接报参数错误）
-- **密码猜不中时自动升级（回退阶梯）**：字典跑完未命中时按 `quick / standard / deep` 档位依次尝试规则变体、内置库、日期、PIN、掩码与增量；未指定 `-Effort` 时按格式取默认档（ZipCrypto / ZIP AES → standard，7z / RAR → quick），`-NoFallback` 可退回「只跑字典」
+- **密码猜不中时自动升级（回退阶梯）**：字典跑完未命中时按 `quick / standard / deep` 档位依次尝试规则变体、内置库、日期、PIN、掩码与增量；未指定 `-Effort` 时按格式取默认档（ZipCrypto → standard；ZIP AES 字典 < 50 万行 → standard、≥ 50 万行 → quick；7z / RAR → quick），`-NoFallback` 可退回「只跑字典」
 - **快速判错（7z Copy / RAR4 / ZipCrypto）**：对「错误密码必须解到文件尾才能被 CRC 否决」的形态，自己派生密钥、只解首块比对文件格式签名，把每候选的成本从「整个文件」降到「一次密钥派生 + 一块解密」；命中的候选再由 7-Zip 权威确认，签名否决整个字典时不再逐条完整解密（会明确提示），`-FallbackFullDecode` 可强制复核，`APTT_NO_FAST_FILTER=1` 可整体关闭。7z 实测 256MB/301 条 9.9×（64MB 3.5×），RAR4 256MB 7.7×（64MB 2.1×），都随样本增大而上升；多文件 store 包（固实/非固实、明文头或 LZMA 编码头）同样适用，按子流顺序取具体文件；ZipCrypto 本仓约 1.1×（原因见开发文档的算式）
 - **可选 GPU 加速（AMD/OpenCL）**：header 加密 7z 与 WinZip AES ZIP 可交给同目录的 hashcat 计算；
   候选密码仍由 7z.dll 最终确认，`-NoGpu` 可强制回退 CPU
@@ -65,7 +65,7 @@ ArchivePasswordTestTool.exe -D <字典文件> [-D <字典文件> ...] -F <压缩
 | `-SeparateArchive` | 把归档部分单独拷成 `<名称>[clean]<扩展名>`（「文件 5MB、包内只有 2MB」这类夹带数据）；分卷、终点不可知的格式、本来没有多余数据时明确跳过 | 关闭 |
 | `-FallbackFullDecode` | 快筛按签名否决整个字典后，仍把字典完整解一遍（防「扩展名与实际内容不符」造成的漏判，代价是整个字典的解密时间） | 关闭 |
 
-护栏：拒绝绝对路径/盘符、`..` 段、ADS 冒号、保留设备名与尾点/尾空格；磁盘空间不足时跳过解压。**解压失败不影响退出码**（仍按是否找到密码判定）。详见[使用手册](docs/USER_GUIDE.md#破解后自动解压)。
+护栏：拒绝绝对路径/盘符、`..` 段、ADS 冒号、保留设备名与尾点/尾空格；磁盘空间不足时跳过解压。**解压失败不影响退出码**（仍按是否找到密码判定）。详见[使用手册](docs/USER_GUIDE.md#4-破解后自动解压)。
 
 ## 候选生成（无需字典）
 
@@ -117,7 +117,7 @@ ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 | `-FailureLog <路径>` | 失败清单 JSONL 路径 | `<压缩包目录>/aptt-failures.jsonl` |
 | `-NoFailureLog` | 不写失败清单 | 写入 |
 
-**默认档按格式取**：ZipCrypto ZIP 与 ZIP AES（字典 < 50 万行）为 `standard`，ZIP AES（≥ 50 万行）与 7z / RAR 为 `quick`。各阶段有时间上限，超时记 `Timeout` 并继续下一阶段；GPU 阶段剩余预算 < 30 秒不启用。失败清单含明文密码字段，注意保管。详见[使用手册](docs/USER_GUIDE.md#密码猜不中时会发生什么回退阶梯)。
+**默认档按格式取**：ZipCrypto ZIP 与 ZIP AES（字典 < 50 万行）为 `standard`，ZIP AES（≥ 50 万行）与 7z / RAR 为 `quick`。各阶段有时间上限，超时记 `Timeout` 并继续下一阶段；GPU 阶段剩余预算 < 30 秒不启用。失败清单含明文密码字段，注意保管。详见[使用手册](docs/USER_GUIDE.md#6-密码猜不中时会发生什么回退阶梯)。
 
 ## GPU 加速（可选）
 
@@ -219,7 +219,8 @@ ArchivePasswordTestTool.exe -D common.txt -D company.txt -F a.7z -F D:\archives 
 **速度上限由格式的密钥派生成本决定，不是「优化一下就能快 100 倍」**：每个密码约 10ms 的 KDF 由压缩包
 加密参数写死，且每条候选都必须经 7z.dll 真实验证。CPU 路径上界 ≈ 核数 × 单核速率；GPU 只对有廉价
 验证 oracle 的格式生效。唯一例外是 **Store 编码的大文件**（不压缩 + 未加密文件名）：错误密码要解全量
-才能被否决，只解首块比对内容签名可达 19–96 倍（上游实测，本版本尚未实现，这类包会在开测前给出耗时预警）。
+才能被否决，只解首块比对内容签名即可判错（见上「快速判错」一条：本仓实测 7z 256 MB 9.9×、RAR4 7.7×，
+样本越大比值越高）。
 去重也只在单阶段内成立——跨阶段、回退重跑、崩溃重投都会重复尝试（宁可重测，
 不可漏测）。完整数据、可复现命令与不变量清单见
 [开发文档](docs/DEVELOPMENT.md#性能边界与隐式不变量)，面向使用者的限制说明见
