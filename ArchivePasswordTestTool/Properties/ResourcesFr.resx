@@ -490,4 +490,10 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   <data name="ExpectFileNotFound" xml:space="preserve">
     <value>Fichier de résultats attendus introuvable : {0}</value>
   </data>
+  <data name="ExpectFileNoEntries" xml:space="preserve">
+    <value>Le fichier de résultats attendus ne contient aucune ligne exploitable (chaque ligne doit être « nom d'archive mot de passe ») : {0}</value>
+  </data>
+  <data name="ExpectFileEntryMissing" xml:space="preserve">
+    <value>Aucune ligne pour {0} dans le fichier de résultats attendus ; le résultat n'a pas été vérifié.</value>
+  </data>
 </root>

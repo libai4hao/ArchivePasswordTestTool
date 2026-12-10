@@ -156,7 +156,7 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
 | `-NoFallback` | 只跑字典与显式候选，不升级 | 关闭 |
 | `-Budget <秒>` | 全局时间预算，耗尽即停（记超时） | 无 |
 | `-Expect <密码>` | 校验找到的密码是否等于期望值 | 无 |
-| `-ExpectFile <路径>` | 答案文件：每行 `<压缩包文件名> <密码>`（空格/制表符分隔），按本包文件名忽略大小写取匹配行；`-Expect` 优先；文件不存在启动即报错，无匹配行时不校验 | 无 |
+| `-ExpectFile <路径>` | 答案文件：每行 `<压缩包文件名> <密码>`（空格/制表符分隔），按本包文件名忽略大小写取匹配行；`-Expect` 优先；文件不存在或**一行可用的都没有**（全空行/缺分隔符/空密码）启动即报错；文件有行但没有本包条目时照常跑完并提示「未做校验」 | 无 |
 | `-FailureLog <路径>` | 失败清单 JSONL 路径 | `<压缩包目录>/aptt-failures.jsonl` |
 | `-NoFailureLog` | 不写失败清单 | 写入 |
 

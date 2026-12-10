@@ -490,4 +490,10 @@
   <data name="ExpectFileNotFound" xml:space="preserve">
     <value>期待値ファイルが見つかりません: {0}</value>
   </data>
+  <data name="ExpectFileNoEntries" xml:space="preserve">
+    <value>期待値ファイルに有効な行がありません（各行は「アーカイブ名 パスワード」）: {0}</value>
+  </data>
+  <data name="ExpectFileEntryMissing" xml:space="preserve">
+    <value>期待値ファイルに {0} の行がないため、結果は照合していません。</value>
+  </data>
 </root>

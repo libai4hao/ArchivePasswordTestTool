@@ -1378,5 +1378,23 @@ namespace ArchivePasswordTestTool.Properties
                 return EmbeddedResourceManager.GetString("ExpectFileNotFound", resourceCulture);
             }
         }
+
+        /// <summary>查找类似 Expect file has no usable lines… 的本地化字符串（-ExpectFile 里没有任何合法行）。</summary>
+        public static string ExpectFileNoEntries
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExpectFileNoEntries", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Expect file has no entry for {0}… 的本地化字符串（本包在期望文件里没有条目）。</summary>
+        public static string ExpectFileEntryMissing
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExpectFileEntryMissing", resourceCulture);
+            }
+        }
     }
 }

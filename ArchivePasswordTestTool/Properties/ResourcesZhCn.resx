@@ -490,4 +490,10 @@
   <data name="ExpectFileNotFound" xml:space="preserve">
     <value>期望答案文件不存在：{0}</value>
   </data>
+  <data name="ExpectFileNoEntries" xml:space="preserve">
+    <value>期望答案文件里没有可用行（每行应为「压缩包名 密码」）：{0}</value>
+  </data>
+  <data name="ExpectFileEntryMissing" xml:space="preserve">
+    <value>期望答案文件里没有 {0} 的条目，本轮结果未做校验。</value>
+  </data>
 </root>

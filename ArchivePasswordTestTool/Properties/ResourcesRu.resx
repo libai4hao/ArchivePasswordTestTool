@@ -490,4 +490,10 @@
   <data name="ExpectFileNotFound" xml:space="preserve">
     <value>Файл ожидаемых ответов не найден: {0}</value>
   </data>
+  <data name="ExpectFileNoEntries" xml:space="preserve">
+    <value>В файле ожидаемых ответов нет пригодных строк (каждая строка должна быть «имя архива пароль»): {0}</value>
+  </data>
+  <data name="ExpectFileEntryMissing" xml:space="preserve">
+    <value>В файле ожидаемых ответов нет строки для {0}; результат не проверялся.</value>
+  </data>
 </root>

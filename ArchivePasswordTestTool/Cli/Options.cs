@@ -182,6 +182,18 @@ namespace ArchivePasswordTestTool
                     {
                         throw new FileNotFoundException(string.Format(Resources.ExpectFileNotFound, expectFile));
                     }
+
+                    // 文件存在但一行可用的都没有（全空行、缺分隔符、空密码）：同样在启动阶段报错。
+                    // 放过去的话每个包都会「没有期望值 → 不校验」，用户看到的却是正常跑完的结果。
+                    if (!ExpectAnswers.TryLoad(expectFile, out ExpectAnswers answers))
+                    {
+                        throw new FileNotFoundException(string.Format(Resources.ExpectFileNotFound, expectFile));
+                    }
+
+                    if (answers.Count == 0)
+                    {
+                        throw new InvalidOperationException(string.Format(Resources.ExpectFileNoEntries, expectFile));
+                    }
                 }
             }
 

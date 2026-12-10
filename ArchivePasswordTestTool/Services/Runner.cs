@@ -357,25 +357,28 @@ namespace ArchivePasswordTestTool
             {
                 return options.Expect;
             }
-            if (options.ExpectFile is string path && File.Exists(path))
+
+            if (options.ExpectFile is not string path)
             {
-                string fileName = Path.GetFileName(archivePath);
-                foreach (string line in File.ReadLines(path))
-                {
-                    int sep = line.IndexOfAny([' ', '\t']);
-                    if (sep <= 0)
-                    {
-                        continue;
-                    }
-                    string name = line[..sep].Trim();
-                    string pw = line[(sep + 1)..].Trim();
-                    if (string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase) && pw.Length > 0)
-                    {
-                        return pw;
-                    }
-                }
+                return null;
             }
-            return null;
+
+            // 参数阶段已确认文件存在且有可用行；这里仍按「读不到」降级，
+            // 覆盖「解析后文件被删/被改」的竞态，不因此让主流程失败
+            if (!ExpectAnswers.TryLoad(path, out ExpectAnswers answers))
+            {
+                return null;
+            }
+
+            string fileName = Path.GetFileName(archivePath);
+            string? expected = answers.Find(fileName);
+            if (expected is null && foundPassword is not null)
+            {
+                // 找到了密码、期望文件里却没有这个包：不静默跳过，「校验通过」不能是假象
+                Ui.WriteWarning(string.Format(Resources.ExpectFileEntryMissing, fileName));
+            }
+
+            return expected;
         }
 
         /// <summary>
