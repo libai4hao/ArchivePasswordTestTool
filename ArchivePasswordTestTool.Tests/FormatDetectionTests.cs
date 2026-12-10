@@ -51,6 +51,84 @@ public sealed class FormatDetectionTests(TestDataFixture fx, ITestOutputHelper o
     }
 
     [Fact]
+    public void SevenZipWithJunkPrefixDetected()
+    {
+        string path = WithJunkPrefix(fx.Archive("Secret.7z"), "junk-7z.7z", 4096);
+
+        var (format, offset) = DetectArchiveFormat(path);
+
+        Assert.Equal(SevenZipGuids.CLSID_CFormat7z, format);
+        Assert.Equal(4096, offset);
+    }
+
+    [Fact]
+    public void ZipWithJunkPrefixDetected()
+    {
+        string path = WithJunkPrefix(fx.Archive("SecretZip.zip"), "junk-zip.zip", 4096);
+
+        var (format, offset) = DetectArchiveFormat(path);
+
+        Assert.Equal(SevenZipGuids.CLSID_CFormatZip, format);
+        Assert.Equal(4096, offset);
+    }
+
+    /// <summary>
+    /// 4 字节 ZIP 签名在随机数据里会撞：撞出来的候选必须过本地文件头结构校验，
+    /// 否则普通文件会被当成压缩包（随后报「密码不对」这类更难查的错）。
+    /// </summary>
+    [Fact]
+    public void ZipSignatureInRandomDataIsRejected()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "aptt-fake-" + Guid.NewGuid().ToString("N") + ".zip");
+        var bytes = new byte[8192];
+        new Random(1234).NextBytes(bytes);
+        bytes[2048] = 0x50;
+        bytes[2049] = 0x4B;
+        bytes[2050] = 0x03;
+        bytes[2051] = 0x04;
+        // 后面全是随机字节，版本号/压缩方法/名长几乎不可能同时落进合法区间
+        File.WriteAllBytes(path, bytes);
+
+        try
+        {
+            Assert.Equal(Guid.Empty, DetectArchiveFormat(path).Format);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>前置杂数据的包要能正常测密，而不是 exit 1「格式不识别」</summary>
+    [Fact]
+    public void JunkPrefixedArchiveIsTestedEndToEnd()
+    {
+        string path = WithJunkPrefix(fx.Archive("Secret.7z"), "junk-e2e.7z", 8192);
+
+        var (exitCode, output) = TestProcessRunner.RunTool(
+            $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{path}\" -NoGpu -NoQuery -NoReport",
+            new SilentTestOutput());
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains(TestDataFixture.CorrectPassword, output);
+    }
+
+    private static string WithJunkPrefix(string source, string name, int junkBytes)
+    {
+        string path = Path.Combine(Path.GetTempPath(), "aptt-junk-" + Guid.NewGuid().ToString("N"), name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+
+        var junk = new byte[junkBytes];
+        new Random(42).NextBytes(junk);
+
+        using var output = File.Create(path);
+        output.Write(junk);
+        using var input = File.OpenRead(source);
+        input.CopyTo(output);
+        return path;
+    }
+
+    [Fact]
     public void SevenZipSfxSignatureFoundAfterStub()
     {
         string path = fx.Archive("SecretSfx.exe");

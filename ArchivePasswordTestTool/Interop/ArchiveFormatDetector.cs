@@ -1,15 +1,37 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 
 namespace ArchivePasswordTestTool
 {
     /// <summary>
-    /// 压缩包格式检测：按文件头签名（或 PE 封装 SFX 的 stub 后签名扫描）识别格式与数据偏移。
-    /// 消费方：SevenZipNative（ArchiveContext 构造）、Runner（哈希前格式确认）。
+    /// 压缩包格式检测：按文件头签名识别格式与数据偏移。
+    /// <para>
+    /// 三种形态都要认：
+    /// <list type="bullet">
+    /// <item>普通包：签名在偏移 0；</item>
+    /// <item>SFX 自解压：PE(MZ) stub 之后跟归档数据，需扫描定位；</item>
+    /// <item>前置杂数据：归档前面拼了一段别的数据（下载器填充、广告尾、手工拼接），
+    /// WinRAR/7-Zip 都能打开，本程序以前直接判「格式不识别」退出 1。</item>
+    /// </list>
+    /// 尾随杂数据不需要处理：7-Zip 本来就宽容，读归档只看自己声明的长度。
+    /// </para>
+    /// <para>
+    /// 扫描有误判风险，尤其 ZIP 的签名只有 4 字节——随机数据里出现
+    /// <c>PK\x03\x04</c> 的概率约 1/4G，64MB 窗口下不能忽略。所以 ZIP 候选必须在候选偏移处
+    /// 通过本地文件头的结构校验（见 <see cref="IsPlausibleZipLocalHeader"/>）才被接受。
+    /// </para>
     /// </summary>
     internal static class ArchiveFormatDetector
     {
         // MZ（PE）封装 SFX 的 stub 扫描窗口上限，覆盖常见 7z/WinRAR SFX 模块大小
         private const int SfxScanWindowBytes = 8 * 1024 * 1024;
+
+        // 前置杂数据的扫描窗口：再大就不是「夹带」而是别的东西了，扫描成本也不该无限涨
+        private const int JunkScanWindowBytes = 64 * 1024 * 1024;
+
+        // 扫描分块：一次 1MB，块间留「最长签名 - 1」字节重叠，避免签名跨块漏掉
+        private const int ScanChunkBytes = 1024 * 1024;
+        private const int ScanOverlapBytes = 8;
 
         // 格式检测缓存：并行场景下多个 context 会重复检测同一文件。
         // 键带上（长度, 最后写入时间）：同名文件被替换（重新下载/重新生成样本）后
@@ -69,9 +91,16 @@ namespace ArchivePasswordTestTool
                 byte[] head = new byte[(int)Math.Min(fileLength, 8)];
                 fileStream.ReadExactly(head, 0, head.Length);
 
-                if (head[0] != 0x4D || head[1] != 0x5A) // 非 PE(MZ)：普通压缩包
+                if (head[0] != 0x4D || head[1] != 0x5A) // 非 PE(MZ)：普通压缩包或前置杂数据
                 {
-                    return DetectFromHead(head);
+                    (Guid Format, long Offset) fromHead = DetectFromHead(head);
+                    if (fromHead.Format != Guid.Empty)
+                    {
+                        return fromHead;
+                    }
+
+                    // 头部不像归档：可能是前面拼了杂数据，在窗口内找真正的归档起点
+                    return ScanForSignature(fileStream, 0, JunkScanWindowBytes);
                 }
 
                 // PE(MZ) 封装：读入 stub 扫描窗口，按优先级定位真实压缩数据签名
@@ -111,6 +140,142 @@ namespace ArchivePasswordTestTool
             {
                 return (Guid.Empty, 0);
             }
+        }
+
+        /// <summary>
+        /// 在 <paramref name="start"/> 起的 <paramref name="limitBytes"/> 字节内按分块找归档签名，
+        /// 返回最早那个「可信」候选的绝对偏移。找不到返回 <see cref="Guid.Empty"/>。
+        /// <para>
+        /// 取「最早」而不是「按格式优先级」：前置杂数据里出现什么字节都不奇怪，
+        /// 真正的归档起点是第一个结构说得通的签名。
+        /// </para>
+        /// </summary>
+        private static (Guid Format, long Offset) ScanForSignature(FileStream stream, long start, long limitBytes)
+        {
+            long fileLength = stream.Length;
+            long limit = Math.Min(fileLength, start + limitBytes);
+            var buffer = new byte[ScanChunkBytes + ScanOverlapBytes];
+            long position = start;
+
+            while (position < limit)
+            {
+                int count = (int)Math.Min(buffer.Length, limit - position);
+                stream.Seek(position, SeekOrigin.Begin);
+                int read = stream.ReadAtLeast(buffer, count, throwOnEndOfStream: false);
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                ReadOnlySpan<byte> span = buffer.AsSpan(0, read);
+                int searchFrom = 0;
+
+                while (true)
+                {
+                    (Guid format, int index, int length) = FindNextSignature(span, searchFrom);
+                    if (index < 0)
+                    {
+                        break;
+                    }
+
+                    long absolute = position + index;
+                    if (format == SevenZipGuids.CLSID_CFormatZip && !IsPlausibleZipLocalHeader(stream, absolute))
+                    {
+                        // 4 字节签名的随机碰撞：跳过这个候选，继续往后找
+                        searchFrom = index + 1;
+                        continue;
+                    }
+
+                    return (format, absolute);
+                }
+
+                if (read < count)
+                {
+                    break;
+                }
+
+                position += ScanChunkBytes;
+            }
+
+            return (Guid.Empty, 0);
+        }
+
+        /// <summary>
+        /// 在缓冲区内找「最早出现」的归档签名，同位置取更长的那个。
+        /// </summary>
+        private static (Guid Format, int Index, int Length) FindNextSignature(ReadOnlySpan<byte> span, int start)
+        {
+            (Guid Format, int Index, int Length) best = (Guid.Empty, -1, 0);
+
+            Consider(span, start, Signature7z, SevenZipGuids.CLSID_CFormat7z, ref best);
+            Consider(span, start, SignatureRar5, SevenZipGuids.CLSID_CFormatRar5, ref best);
+            Consider(span, start, SignatureRar4, SevenZipGuids.CLSID_CFormatRar, ref best);
+            Consider(span, start, SignatureZip, SevenZipGuids.CLSID_CFormatZip, ref best);
+
+            return best;
+
+            static void Consider(ReadOnlySpan<byte> span, int start, byte[] signature, Guid format,
+                ref (Guid Format, int Index, int Length) best)
+            {
+                int index = IndexOfPattern(span[start..], signature);
+                if (index < 0)
+                {
+                    return;
+                }
+
+                index += start;
+
+                if (best.Index < 0 || index < best.Index || (index == best.Index && signature.Length > best.Length))
+                {
+                    best = (format, index, signature.Length);
+                }
+            }
+        }
+
+        /// <summary>
+        /// ZIP 候选结构校验：读 30 字节本地文件头，字段取值范围对得上才认。
+        /// <para>
+        /// 只校验「像不像」而不解析整条目录链：目的是把随机碰撞挡掉，
+        /// 真的 ZIP 由 7-Zip 自己去解，这里多解析一层只会引入新的不一致。
+        /// </para>
+        /// </summary>
+        private static bool IsPlausibleZipLocalHeader(FileStream stream, long offset)
+        {
+            const int LocalHeaderSize = 30;
+
+            if (offset + LocalHeaderSize > stream.Length)
+            {
+                return false;
+            }
+
+            var header = new byte[LocalHeaderSize];
+            stream.Seek(offset, SeekOrigin.Begin);
+            if (stream.ReadAtLeast(header, LocalHeaderSize, throwOnEndOfStream: false) != LocalHeaderSize)
+            {
+                return false;
+            }
+
+            if (!header.AsSpan(0, SignatureZip.Length).SequenceEqual(SignatureZip))
+            {
+                return false;
+            }
+
+            ushort versionNeeded = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(4));
+            ushort method = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(8));
+            ushort nameLength = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(26));
+
+            // 版本号 10（1.0）~ 63（6.3）覆盖实际存在的 ZIP；压缩方法只认 7-Zip 支持的几种
+            if (versionNeeded is < 10 or > 63)
+            {
+                return false;
+            }
+
+            if (method is not (0 or 8 or 9 or 12 or 14 or 93 or 95 or 98 or 99))
+            {
+                return false;
+            }
+
+            return nameLength is > 0 and <= 4096;
         }
 
         /// <summary>

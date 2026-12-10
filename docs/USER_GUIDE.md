@@ -43,6 +43,7 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | RAR4 / RAR5 | ✅（含 `-hp` header 加密） |
 | 分卷 | ✅ `.7z.001` / `.zip.001` / `.part1.rar`，传第一卷 |
 | SFX 自解压 | ✅（自动在 PE stub 后定位压缩数据） |
+| 前置/尾随杂数据 | ✅（前面拼了别的内容也能测密：在文件前 64MB 内定位归档起点；尾随数据 7-Zip 本来就忽略） |
 
 ## 4. 破解后自动解压
 
