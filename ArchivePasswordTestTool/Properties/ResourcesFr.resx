@@ -364,6 +364,9 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>La nouvelle version a été téléchargée et sera appliquée automatiquement au prochain démarrage.</value>
   </data>
+  <data name="UpgradeReadyRestart" xml:space="preserve">
+    <value>La version {0} a été téléchargée ; elle sera appliquée automatiquement à la fin de cette session, avec un redémarrage.</value>
+  </data>
   <data name="UpgradeApplied" xml:space="preserve">
     <value>Mise à jour vers {0}.</value>
   </data>

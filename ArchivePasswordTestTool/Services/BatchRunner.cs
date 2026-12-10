@@ -18,6 +18,16 @@ namespace ArchivePasswordTestTool
         {
             int exitCode = 1;
 
+            // Ctrl+C 默认是「立刻杀进程」：备用缓冲区留在原地一堆半帧，已下好的更新
+            // 也就永远等不到下次启动。这里只在有更新待应用时接管一次做收尾，
+            // 其余情况保持系统默认（用户按 Ctrl+C 就是要马上停）。
+            ConsoleCancelEventHandler? onCancel = null;
+            if (!Console.IsInputRedirected)
+            {
+                onCancel = (_, e) => OnCancelKeyPress(e, args);
+                Console.CancelKeyPress += onCancel;
+            }
+
             try
             {
                 ConsoleTitle.Initialize();
@@ -37,10 +47,53 @@ namespace ArchivePasswordTestTool
             }
             finally
             {
+                if (onCancel is not null)
+                {
+                    Console.CancelKeyPress -= onCancel;
+                }
+
                 ConsoleTitle.Restore();
             }
 
+            // 备用屏已退出：此刻替换并重启，新进程的版本号才落在主屏上（看得见）。
+            // 重定向场景不重启：无人值守的脚本要的是本次的运行结果与退出码，
+            // 换一个进程重跑一遍只会打乱调用方解析。
+            if (PendingUpdate.IsReady
+                && !Console.IsInputRedirected
+                && !Console.IsOutputRedirected
+                && PendingUpdate.TryApplyAndRestart(args))
+            {
+                return 0;
+            }
+
             return exitCode;
+        }
+
+        /// <summary>
+        /// Ctrl+C 接管：既然用户要「现在结束」，顺手把已下好的更新换上并重启，
+        /// 省掉一次「下次启动才生效」的等待。
+        /// <para>
+        /// 没有待应用更新时直接返回、不设 <c>e.Cancel</c>——保持默认的中断语义，
+        /// 否则用户按 Ctrl+C 得不到任何反应（尤其是卡在解压/大字典遍历时）。
+        /// </para>
+        /// </summary>
+        private static void OnCancelKeyPress(ConsoleCancelEventArgs e, string[] args)
+        {
+            if (!PendingUpdate.IsReady)
+            {
+                return;
+            }
+
+            e.Cancel = true;
+
+            // 先把屏幕与标题还给 shell，再替换：替换成功后当前进程立即退出，
+            // 备用缓冲区里的内容随缓冲区一起丢弃（新进程的输出去主屏）
+            Ui.LeaveAlternateScreen();
+            ConsoleTitle.Restore();
+
+            // Environment.Exit 不跑 finally/ProcessExit 之外的收尾：字体与代码页由
+            // Main 注册的 ProcessExit 兜底（见 Program.Main）
+            Environment.Exit(PendingUpdate.TryApplyAndRestart(args) ? 0 : 130);
         }
 
         private int RunSession()

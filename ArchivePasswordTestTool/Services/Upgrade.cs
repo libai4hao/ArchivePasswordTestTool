@@ -207,6 +207,45 @@ namespace ArchivePasswordTestTool
         public static bool JustUpdated { get; private set; }
 
         /// <summary>
+        /// 重启后新进程的标记参数：表示「本次启动是自我更新的产物」。
+        /// <para>
+        /// 带此标记的进程只报一次版本号就退出，**不重跑**上一次的测密——否则用户在
+        /// 「等结果」和「版本号」之间看到两次完全相同的长任务，且第二次没人要结果。
+        /// </para>
+        /// </summary>
+        public const string RestartedFlag = "-UpdateRestarted";
+
+        /// <summary>
+        /// 是否已有下载完成、校验过旁车的待应用更新（后台下载完成后即为真）。
+        /// 只看文件组合不读内容：真正应用前 <see cref="TryApply"/> 还会再核一次摘要。
+        /// </summary>
+        public static bool IsReady => File.Exists(ReadyPath) && File.Exists(ReadyDigestPath);
+
+        /// <summary>
+        /// 构造重启参数：原参数原样保留（用户的调用意图不变），末尾追加 <see cref="RestartedFlag"/>。
+        /// 已带该标记时不重复追加（纯函数，便于单测）。
+        /// </summary>
+        internal static string[] BuildRestartArgs(string[] args)
+        {
+            if (Array.Exists(args, a => string.Equals(a, RestartedFlag, StringComparison.OrdinalIgnoreCase)))
+            {
+                return args;
+            }
+
+            var result = new string[args.Length + 1];
+            Array.Copy(args, result, args.Length);
+            result[^1] = RestartedFlag;
+            return result;
+        }
+
+        /// <summary>
+        /// 测密结束（或用户 Ctrl+C）后调用：把已就绪的更新换上去并重启新进程。
+        /// 返回 <see langword="true"/> 表示新进程已接管，当前进程应立即以 0 退出。
+        /// </summary>
+        public static bool TryApplyAndRestart(string[] args) =>
+            IsReady && TryApply(BuildRestartArgs(args));
+
+        /// <summary>
         /// 启动最早时机调用：若存在待应用的更新就替换自身并重启新进程。
         /// 返回 <see langword="true"/> 表示当前进程应立刻退出（新进程已接管）。
         /// <para>
@@ -364,8 +403,15 @@ namespace ArchivePasswordTestTool
         /// </summary>
         private static readonly TimeSpan DownloadConnectTimeout = TimeSpan.FromSeconds(30);
 
-        /// <summary>后台进行中的检查（null 表示本次启动无需检查）</summary>
-        private static Task<UpgradeCheckResult?>? pendingCheck;
+        /// <summary>
+        /// 后台任务的产出：检查结果（可能为 null）+ 是否已把更新下好。
+        /// 下载放在同一个后台任务里，与用户输入、测密全程并行——
+        /// 晚到测试结束才下载，短测试会让用户白等一整个下载窗口，长测试则把 12MB 堆到退出前。
+        /// </summary>
+        private sealed record BackgroundOutcome(UpgradeCheckResult? Check, bool Downloaded);
+
+        /// <summary>后台进行中的检查+下载（null 表示本次启动无需检查）</summary>
+        private static Task<BackgroundOutcome>? pendingCheck;
 
         /// <summary>
         /// 配置文件放在用户本地应用数据目录：原先用相对路径写在当前工作目录，
@@ -437,12 +483,54 @@ namespace ArchivePasswordTestTool
                 config.LastCheckUpgrade = DateTime.Now;
                 SaveConfig(config);
 
-                pendingCheck = Task.Run(FetchLatestRelease);
+                pendingCheck = Task.Run(CheckAndDownload);
             }
             catch
             {
                 // 尽力而为：读配置失败等一律跳过
                 pendingCheck = null;
+            }
+        }
+
+        /// <summary>
+        /// 后台任务的执行体：查最新版本；确认有更新且当前环境允许自动更新时，顺手把包下好。
+        /// <para>
+        /// 全程**静默**：此刻测密界面正在刷新（Spectre Live 区），任何控制台输出都会撕裂画面。
+        /// 成败只通过返回值的 <see cref="BackgroundOutcome.Downloaded"/> 交给主线程去说。
+        /// </para>
+        /// <para>
+        /// 门户条件与 <see cref="CompleteBackgroundCheck"/> 保持一致（同一版本只处置一次、
+        /// 重定向不下、未认证通道/无摘要不自动替换）：后台先自查一遍，是为了不在
+        /// 「本不该自动更新」的情况下白下 12MB。
+        /// </para>
+        /// </summary>
+        private static BackgroundOutcome CheckAndDownload()
+        {
+            UpgradeCheckResult? check = FetchLatestRelease();
+
+            try
+            {
+                if (check?.Info is null)
+                {
+                    return new BackgroundOutcome(check, false);
+                }
+
+                var info = check.Info;
+                var config = LoadConfig();
+
+                if (!ShouldPrompt(info.TagName, Program.Version, Program.VersionType, config.LastNotifiedVersion)
+                    || Console.IsInputRedirected
+                    || !CanAutoUpdate(check.Authenticated, info.MainAsset))
+                {
+                    return new BackgroundOutcome(check, false);
+                }
+
+                return new BackgroundOutcome(check, DownloadPendingUpdate(info, silent: true));
+            }
+            catch
+            {
+                // 尽力而为：下载/校验的任何失败都只表示「没下好」，主线程会退回提示路径
+                return new BackgroundOutcome(check, false);
             }
         }
 
@@ -488,14 +576,14 @@ namespace ArchivePasswordTestTool
 
             try
             {
-                var check = task.Result;
-                if (check?.Info is null)
+                var outcome = task.Result;
+                if (outcome.Check?.Info is null)
                 {
                     // 请求失败（网络故障、或 GitHub API 限流 403）
                     return;
                 }
 
-                var info = check.Info;
+                var info = outcome.Check.Info;
                 var config = LoadConfig();
                 if (!ShouldPrompt(info.TagName, Program.Version, Program.VersionType, config.LastNotifiedVersion))
                 {
@@ -508,14 +596,22 @@ namespace ArchivePasswordTestTool
                     return;
                 }
 
+                if (outcome.Downloaded)
+                {
+                    // 包已在后台落盘：本次退出时就会替换并重启新版本，
+                    // 因此措辞是「退出即生效」而不是「下次启动」
+                    Ui.WriteWarning(string.Format(Resources.UpgradeReadyRestart, info.TagName));
+                    config.LastNotifiedVersion = info.TagName;
+                    SaveConfig(config);
+                    return;
+                }
+
                 Ui.WriteWarning(string.Format(Resources.UpgradeAvailable, info.TagName));
 
                 // 只有「元数据经认证 + 资产带摘要」才允许自动下载替换；否则只引导到发布页。
                 // 「已提示」标记只在本次确实把事办完时落下：下载失败（目录只读、断网、
                 // 校验不过）要留待 1 小时后重试，否则该版本会被永久跳过。
-                bool handled = CanAutoUpdate(check.Authenticated, info.MainAsset)
-                    ? DownloadPendingUpdate(info)
-                    : GuideToReleasesPage(check.Authenticated, info);
+                bool handled = GuideToReleasesPage(outcome.Check.Authenticated, info);
 
                 if (handled)
                 {
@@ -593,7 +689,12 @@ namespace ArchivePasswordTestTool
         /// 是否已「处置完」该版本（下载成功）。返回 <see langword="false"/> 时调用方
         /// 不记已提示标记，下个周期会重试。
         /// </returns>
-        private static bool DownloadPendingUpdate(UpgradeReleasesInfo info)
+        /// <param name="silent">
+        /// 为 <see langword="true"/> 时不往控制台写任何东西（后台任务调用）。
+        /// 后台下载与 Spectre 的 Live 区并行，此时输出会撕裂画面，且成功提示本身
+        /// 也要等测试结束才有意义（由 <see cref="CompleteBackgroundCheck"/> 说）。
+        /// </param>
+        private static bool DownloadPendingUpdate(UpgradeReleasesInfo info, bool silent = false)
         {
             UpgradeAsset? asset = info.MainAsset;
             if (asset is null || !HasSha256Digest(asset))
@@ -607,7 +708,10 @@ namespace ArchivePasswordTestTool
                 string downloading = PendingUpdate.DownloadingPath;
                 PendingUpdate.TryDelete(downloading);
 
-                AnsiConsole.MarkupLine($"[grey]{Markup.Escape(Resources.UpgradeDownloading)}[/]");
+                if (!silent)
+                {
+                    AnsiConsole.MarkupLine($"[grey]{Markup.Escape(Resources.UpgradeDownloading)}[/]");
+                }
 
                 DownloadFile(asset, downloading);
 
@@ -620,7 +724,11 @@ namespace ArchivePasswordTestTool
                 // 否则下次启动会因缺旁车判为不可信、白删一次
                 PendingUpdate.WriteDigest(PendingUpdate.ReadyDigestPath, digest);
                 File.Move(downloading, PendingUpdate.ReadyPath);
-                Ui.WriteWarning(Resources.UpgradeReadyForNextLaunch);
+
+                if (!silent)
+                {
+                    Ui.WriteWarning(Resources.UpgradeReadyForNextLaunch);
+                }
 
                 return true;
             }
@@ -629,7 +737,11 @@ namespace ArchivePasswordTestTool
                 // 目录只读（如装在 Program Files）、磁盘满、网络中断、校验失败等：提示后正常退出
                 PendingUpdate.TryDelete(PendingUpdate.DownloadingPath);
                 PendingUpdate.TryDelete(PendingUpdate.ReadyDigestPath);
-                Ui.WriteWarning(string.Format(Resources.UpgradeDownloadFailed, ex.Message));
+
+                if (!silent)
+                {
+                    Ui.WriteWarning(string.Format(Resources.UpgradeDownloadFailed, ex.Message));
+                }
 
                 return false;
             }

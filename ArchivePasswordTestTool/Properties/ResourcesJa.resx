@@ -364,6 +364,9 @@
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>新しいバージョンをダウンロードしました。次回起動時に自動で更新されます。</value>
   </data>
+  <data name="UpgradeReadyRestart" xml:space="preserve">
+    <value>バージョン {0} をダウンロードしました。終了時に自動で置き換えて一度だけ再起動します。</value>
+  </data>
   <data name="UpgradeApplied" xml:space="preserve">
     <value>{0} に更新しました。</value>
   </data>

@@ -47,6 +47,23 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
+        /// 立刻退回主屏。仅用于无法等 <see cref="RunInAlternateScreenWhenSupported"/> 正常返回的
+        /// 路径（Ctrl+C 接管后要替换自身并重启，不能把结果画在即将被丢弃的缓冲区里）。
+        /// 与进入时对称：先发退出备用缓冲区序列，再把光标交还给用户。
+        /// 环境本就未进备用屏时什么都不做——凭空发一次退出序列会把当前屏幕清掉。
+        /// </summary>
+        public static void LeaveAlternateScreen()
+        {
+            if (!AnsiConsole.Profile.Capabilities.Ansi || !AnsiConsole.Profile.Capabilities.AlternateBuffer)
+            {
+                return;
+            }
+
+            AnsiConsole.Write("\u001b[?1049l");
+            AnsiConsole.Cursor.Show();
+        }
+
+        /// <summary>
         /// 程序头部：ASCII 标题 + 版本/作者/主页分隔线
         /// </summary>
         public static void WriteHeader()

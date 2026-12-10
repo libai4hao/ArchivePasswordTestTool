@@ -69,7 +69,8 @@ Runner 不直接退出进程：单包失败返回带 `Error` 的 `TestOutcome`�
 - 只有「无参数启动且终端可交互」才进入下一轮；带参/管道调用跑完退出。
 - 下一轮沿用上一轮字典与开关，只重新询问压缩包/文件夹；直接按 Enter 结束会话。
 - `Tests/ArchiveEnumeratorTests`、`ArgumentsTests`、`PasswordDictionaryMultiTests`
-  守护上述规则；`UpgradeTests` 用源码断言固定「更新提示先于本轮结束时的阻塞确认」。
+  守护上述规则；`UpgradeTests` 用源码断言固定「更新提示先于本轮结束时的阻塞确认」，
+  以及自更新的退出时机（后台静默下载 → 备用屏退出后替换 → 重启进程只报版本号）。
 
 ## 候选生成、回退阶梯与解压
 
@@ -230,6 +231,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E11 | 归档范围：起点取签名扫描结果，终点按格式自算（7z 的 `32 + nextHeaderOffset + nextHeaderSize`、ZIP 的 EOCD 声明结尾），`-SeparateArchive` 只在这两者都确定且确有夹带数据时才写 `<名称>[clean]<扩展名>`；分卷、RAR 等终点不可知的形态明确拒绝 | `ArchiveExtent` / `Runner.TrySeparateArchive` | `ArchiveExtentTests` |
 | E12 | 格式检测缓存只收「检测真跑完」的结论：`Detect` 不再吞异常，读取失败（被独占/权限/瞬时 IO）直接返回"无法识别"且**不入缓存**，否则一次瞬时失败会把该文件在本进程内永久记成非压缩包 | `ArchiveFormatDetector.DetectArchiveFormat` | `FormatDetectionTests.TransientReadFailureIsNotCached` |
 | E13 | `-ExpectFile` 解析口径唯一（`ExpectAnswers`：首个空格/制表符分隔、名与密码都非空才算一行）：文件存在但**一行可用都没有**在参数阶段报错（否则每个包都静默跳过校验）；文件有行但本包无条目时照常跑完，找到密码时提示「未做校验」，「校验通过」不能是假象 | `ExpectAnswers` / `Options.Parse` / `Runner.ResolveExpect` | `ExpectAnswersTests` |
+| E14 | 自更新只在「本进程最后一次退出」生效：后台下载全程静默（不与 Spectre Live 抢控制台）、替换排在备用屏退出之后、重定向场景不替换不重启、带 `-UpdateRestarted` 的新进程只报版本号**不重跑**测密；无就绪更新时 Ctrl+C 保持系统默认中断 | `Upgrade.CheckAndDownload` / `BatchRunner.OnCancelKeyPress` | `UpgradeTests.BuildRestartArgs*` / `RestartWaitsForAlternateScreenAndSkipsRedirected` / `CancelKeyPressTakesOverOnlyWithReadyUpdate` |
 
 ### 最容易被误解的几条
 
@@ -470,23 +472,34 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 `lastNotifiedVersion` 只在**确实把事办完**（下载成功，或无 exe 资产已引导到发布页）后才写，
 否则下载失败会把这个版本永久跳过。
 
-### 自更新：关闭前下载 + 下次启动应用
+### 自更新：启动即后台下载 + 结束时替换重启
 
-单文件发布的 exe 运行期间无法覆盖自身，因此拆成两次启动：
+单文件发布的 exe 运行期间无法覆盖自身，因此更新仍要跨进程完成，但**不再等用户下次启动**：
 
-1. **本次运行结束前**（`BatchRunner` 的轮次循环末尾与 `finally` 里、结果文件确认之前）
-   下载新版本到
-   `自身.exe.new.downloading`，按 GitHub 提供的 `sha256:` digest + 体积校验通过后
-   改名为 `自身.exe.new`。
-2. **下次启动最早时机**（`Program.Main` 第一行，早于任何路由）：`自身 → 自身.exe.old`、
-   `自身.exe.new → 自身`，再以原样参数启动新进程；当前进程立刻返回 0 退出。
-   新进程启动时发现 `.old` 存在即顺手删除，并提示「已更新到 x.y.z」。
+1. **启动时**（`BatchRunner.RunSession` 首屏之后）：由**同一个后台任务**完成
+   「查最新版本 → 判定可否自动更新 → 下载到 `自身.exe.new.downloading` →
+   按 GitHub 的 `sha256:` digest + 体积校验 → 改名 `自身.exe.new` 并写旁车 `自身.exe.new.sha256`」。
+   下载与用户输参数、看引导、测密全程重叠，因此不会再有「测完了才当着用户面下 12MB」。
+2. **本次运行结束、备用屏退出之后**（`BatchRunner.Run`）：若 `PendingUpdate.IsReady` 且不是重定向场景，
+   `TryApplyAndRestart` 做 `自身 → 自身.exe.old`、`自身.exe.new → 自身`，
+   再以**原参数 + `-UpdateRestarted`** 启动新进程，当前进程返回 0。
+3. **新进程只认标记**：`Program.RunCore` 在启动路由之前看到 `-UpdateRestarted` 就打印
+   「已更新到 x.y.z」并退出，**不重跑**上一次的测密（参数原样透传，照跑等于把长任务又跑一遍）。
+4. **Ctrl+C**（`BatchRunner.OnCancelKeyPress`）：有就绪更新才接管——退回主屏、还原标题、
+   替换并重启（成功 0 / 失败 130）；没有就绪更新则保持系统默认的中断语义。
+5. **兜底路径**：若上次替换后新进程没能起来（用户关窗口、重启失败），`.new` 仍在原地，
+   下次启动最早时机（`Program.Main` 第一行，早于任何路由）会照旧替换并重启。
 
 关键取舍：
 
 - **「重命名自身」不需要额外 updater 进程**：Windows 允许重命名正在运行的 exe
 - **落盘必须在同目录**：Windows 只允许同卷重命名，跨盘会退化成复制+删除，不再原子
 - **先下到 `.downloading` 再改名**：避免半截文件在下个启动被当成有效更新
+- **后台下载必须静默**：此时 Spectre 的 Live 区正在逐帧刷新，任何控制台输出都会撕裂画面；
+  成败只通过返回值交回主线程，由 `CompleteBackgroundCheck` 在结果面板之后统一说
+- **替换排在备用屏退出之后**：新进程的版本号要落在主屏上，否则用户只看到屏幕闪一下
+- **重定向（`IsInputRedirected || IsOutputRedirected`）既不下载也不替换不重启**：
+  脚本要的是本次的输出与退出码，多拉起一个进程只会打乱调用方解析
 - **替换失败时尽力回滚**到旧二进制：`自身 → .old` 未完成则保持原样；已完成而 `Process.Start`
   失败时，磁盘上已是新版本（下次启动生效），当前进程继续用旧映像跑完 —— 不会出现「两个文件都不完整」的状态
 - 无 exe 资产或下载失败时退回发布页引导，不阻塞退出
@@ -502,7 +515,7 @@ GitHub 会为 Release 资产提供 digest（现网发布都带），缺失只出
   只引导到发布页手动下载；
 - 两者都不满足时（无摘要、无 exe 资产）同样只提示并引导。
 
-`Upgrade.CanAutoUpdate(authenticated, asset)` 是唯一的准入判定，回归测试锁定它排在下下载之前。
+`Upgrade.CanAutoUpdate(authenticated, asset)` 是唯一的准入判定，回归测试锁定它排在下载之前。
 
 `Console.IsInputRedirected` 为 true（管道/无人值守）时既不提示也不下载：12MB 无人消费纯属浪费。
 
@@ -611,6 +624,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `VersionMetadataTests` | 版本号恰好三段、元数据注入生效、`Version` 确实来自元数据 |
 | `SourceEncodingTests` | 全仓源码文件为 UTF-8 无 BOM |
 | `ConsoleInitializationTests` | 控制台初始化早于更新检查、备用缓冲区进入后首帧前再修字体、退出双路径还原、字体写入读回校验、两种结构声明都在 |
+| `UpgradeTests` | 版本比较/节流/每版本只处置一次、下载门槛（认证元数据 + sha256 摘要）、候选地址顺序、自更新的退出时机（后台静默下载 → 备用屏退出后替换 → 重启标记只报版本号、不重跑） |
 | `MultiProcessBatchSizeTests` | 每个工作进程至少分到一批活 |
 | `MultiProcessFailureTests` | worker 无回复退出按异常报错、收尾时重投队列不得残留（漏测不许报"未找到"） |
 | `DictionaryEncodingTests` | 字典编码探测（GBK/UTF-8/BOM/截断尾字符）与真实密码可读性 |

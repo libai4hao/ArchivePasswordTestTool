@@ -364,6 +364,9 @@
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>Новая версия загружена и будет применена автоматически при следующем запуске.</value>
   </data>
+  <data name="UpgradeReadyRestart" xml:space="preserve">
+    <value>Версия {0} загружена; она будет применена автоматически при завершении сеанса с однократным перезапуском.</value>
+  </data>
   <data name="UpgradeApplied" xml:space="preserve">
     <value>Обновлено до {0}.</value>
   </data>

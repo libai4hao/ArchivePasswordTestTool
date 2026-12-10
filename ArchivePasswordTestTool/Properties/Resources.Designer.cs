@@ -960,6 +960,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Version {0} has been downloaded; it will be applied 的本地化字符串。
+        /// </summary>
+        public static string UpgradeReadyRestart
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("UpgradeReadyRestart", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 Updated to {0}. 的本地化字符串。
         /// </summary>
         public static string UpgradeApplied

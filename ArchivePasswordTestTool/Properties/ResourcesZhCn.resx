@@ -364,6 +364,9 @@
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>新版本已下载完成，下次启动时自动更新。</value>
   </data>
+  <data name="UpgradeReadyRestart" xml:space="preserve">
+    <value>新版本 {0} 已下载完成，本次退出时自动替换并重启一次。</value>
+  </data>
   <data name="UpgradeApplied" xml:space="preserve">
     <value>已更新到 {0}。</value>
   </data>

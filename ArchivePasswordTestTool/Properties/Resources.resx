@@ -364,6 +364,9 @@ You can also download it manually from the releases page.</value>
   <data name="UpgradeReadyForNextLaunch" xml:space="preserve">
     <value>The new version has been downloaded and will be applied automatically the next time you start the tool.</value>
   </data>
+  <data name="UpgradeReadyRestart" xml:space="preserve">
+    <value>Version {0} has been downloaded; it will be applied automatically when this session ends, and the tool restarts once.</value>
+  </data>
   <data name="UpgradeApplied" xml:space="preserve">
     <value>Updated to {0}.</value>
   </data>

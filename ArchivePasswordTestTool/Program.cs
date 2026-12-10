@@ -68,6 +68,15 @@ namespace ArchivePasswordTestTool
                 return 0;
             }
 
+            // 自我更新重启的产物：只报一次版本号就退出，绝不重跑上一次的测密。
+            // 上一次的调用参数是原样透传过来的（见 PendingUpdate.BuildRestartArgs），
+            // 若照常执行，用户会以为什么都没发生、却又被跑一遍长任务。
+            if (!args.Contains(MultiProcess.WorkerFlag) && args.Contains(PendingUpdate.RestartedFlag))
+            {
+                Ui.WriteWarning(string.Format(ArchivePasswordTestTool.Properties.Resources.UpgradeApplied, Program.VersionText));
+                return 0;
+            }
+
             try
             {
                 return Instance.Execute(args, () => new BatchRunner(args).Run());

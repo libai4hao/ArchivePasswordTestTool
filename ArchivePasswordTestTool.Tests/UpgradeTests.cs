@@ -531,6 +531,10 @@ public class UpgradeTests
     /// <summary>
     /// 接线守护：自动下载必须被「元数据是否认证」的判定挡在后面，
     /// 否则空 SNI 通道的检查结果仍会走到自动替换。
+    /// <para>
+    /// 下载移到后台任务后仍只有**一个**入口：会话结束时不再就地下载，
+    /// 否则用户又要在退出前白等一个下载窗口（这正是本次移植要消灭的行为）。
+    /// </para>
     /// </summary>
     [Fact]
     public void AutoUpdateIsGatedByAuthenticatedMetadata()
@@ -538,10 +542,11 @@ public class UpgradeTests
         string source = File.ReadAllText(UpgradeSourcePath());
 
         int gate = source.IndexOf("CanAutoUpdate(check.Authenticated", StringComparison.Ordinal);
-        int download = source.IndexOf("DownloadPendingUpdate(info)", StringComparison.Ordinal);
+        int download = source.IndexOf("DownloadPendingUpdate(info, silent: true)", StringComparison.Ordinal);
 
         Assert.True(gate >= 0, "未找到基于认证标志的 CanAutoUpdate 判定");
         Assert.True(download > gate, "自动下载必须排在认证判定之后");
+        Assert.Equal(1, source.Split("DownloadPendingUpdate(info").Length - 1);
     }
 
     /// <summary>
@@ -563,6 +568,106 @@ public class UpgradeTests
 
     private static string UpgradeSourcePath() =>
         Path.Combine(TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "Upgrade.cs");
+
+    /// <summary>
+    /// 重启参数 = 原参数原样 + 末尾一个 <see cref="PendingUpdate.RestartedFlag"/>。
+    /// 原参数不能丢：用户这次带的压缩包路径与选项，就是「他刚才在做的事」，
+    /// 新进程靠它复现上下文（虽然只报版本号，但命令行要能被识别为同一次调用）。
+    /// </summary>
+    [Fact]
+    public void BuildRestartArgsAppendsMarkerAfterOriginalArgs()
+    {
+        string[] args = ["-f", @"D:\archives\Secret.7z", "-SeparateArchive"];
+
+        string[] restarted = PendingUpdate.BuildRestartArgs(args);
+
+        Assert.Equal(args.Length + 1, restarted.Length);
+        Assert.Equal(args, restarted[..args.Length]);
+        Assert.Equal(PendingUpdate.RestartedFlag, restarted[^1]);
+
+        // 纯函数：不改动入参
+        Assert.Equal(3, args.Length);
+    }
+
+    /// <summary>已带标记时不重复追加，且大小写不敏感（命令行参数由用户/脚本给出，不该区分大小写）</summary>
+    [Fact]
+    public void BuildRestartArgsDoesNotDuplicateMarker()
+    {
+        string[] already = ["-x", "-updaterestarted"];
+
+        string[] restarted = PendingUpdate.BuildRestartArgs(already);
+
+        Assert.Same(already, restarted);
+        Assert.Single(restarted, a => string.Equals(
+            a, PendingUpdate.RestartedFlag, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// 替换与重启必须排在备用屏退出**之后**，且跳过重定向场景。
+    /// <para>
+    /// 顺序错了的后果：新进程的版本号被画进即将被丢弃的备用缓冲区，用户只看到闪一下；
+    /// 不跳重定向的后果：脚本拿不到本次的退出码，反而被多跑一个进程。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void RestartWaitsForAlternateScreenAndSkipsRedirected()
+    {
+        string source = File.ReadAllText(Path.Combine(
+            TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "BatchRunner.cs"));
+
+        int alternateScreen = source.IndexOf("RunInAlternateScreenWhenSupported", StringComparison.Ordinal);
+        int restart = source.IndexOf("PendingUpdate.TryApplyAndRestart", StringComparison.Ordinal);
+
+        Assert.True(alternateScreen >= 0, "BatchRunner 中未找到备用屏入口");
+        Assert.True(restart > alternateScreen, "替换重启必须排在备用屏退出之后");
+
+        string guard = source[alternateScreen..restart];
+        Assert.Contains("Console.IsOutputRedirected", guard, StringComparison.Ordinal);
+        Assert.Contains("Console.IsInputRedirected", guard, StringComparison.Ordinal);
+        Assert.Contains("PendingUpdate.IsReady", guard, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Ctrl+C 接管的两条不变式：没有待应用更新就交回系统默认（用户要的是「马上停」），
+    /// 有更新才接管并自行退出（<see cref="Environment.Exit(int)"/> 不跑 finally，必须自己收尾）。
+    /// </summary>
+    [Fact]
+    public void CancelKeyPressTakesOverOnlyWithReadyUpdate()
+    {
+        string source = File.ReadAllText(Path.Combine(
+            TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "BatchRunner.cs"));
+
+        int handler = source.IndexOf("private static void OnCancelKeyPress", StringComparison.Ordinal);
+        Assert.True(handler >= 0, "BatchRunner 中未找到 Ctrl+C 接管");
+
+        string body = source[handler..];
+        int guard = body.IndexOf("if (!PendingUpdate.IsReady)", StringComparison.Ordinal);
+        int cancel = body.IndexOf("e.Cancel = true", StringComparison.Ordinal);
+        int leave = body.IndexOf("Ui.LeaveAlternateScreen()", StringComparison.Ordinal);
+        int exit = body.IndexOf("Environment.Exit(", StringComparison.Ordinal);
+
+        Assert.True(guard >= 0, "接管前必须先判断是否有待应用更新");
+        Assert.True(cancel > guard, "确认有更新后才可设 e.Cancel");
+        Assert.True(leave > cancel, "接管后要先退回主屏再替换");
+        Assert.True(exit > leave, "替换是最后一步：成功后当前进程立即退出");
+    }
+
+    /// <summary>
+    /// 更新重启出来的进程只报版本号：该分支必须排在启动路由之前，且早于任何测密入口。
+    /// </summary>
+    [Fact]
+    public void RestartedProcessReportsVersionAndStops()
+    {
+        string source = File.ReadAllText(Path.Combine(
+            TestPaths.RepoRoot, "ArchivePasswordTestTool", "Program.cs"));
+
+        int apply = source.IndexOf("PendingUpdate.TryApply(", StringComparison.Ordinal);
+        int restarted = source.IndexOf("PendingUpdate.RestartedFlag", StringComparison.Ordinal);
+        int route = source.IndexOf("Instance.Execute(", StringComparison.Ordinal);
+
+        Assert.True(apply >= 0 && restarted > apply, "重启标记判断必须排在自我替换之后");
+        Assert.True(route > restarted, "带重启标记的进程不得进入主流程");
+    }
 
     /// <summary>写一个长度已知的临时文件，供摘要校验用例使用</summary>
     private static string WriteTempPayload()
