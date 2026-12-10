@@ -220,6 +220,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E9 | RAR 截断/尾卷缺失：RAR 头里没有「应有总长」，改为顺块链走（RAR5 `CRC + vint 头体长度 + type/flags/[extraSize]/[dataSize]`，RAR4 固定 7 字节头 + 可选 ADD_SIZE），块跨过末尾即报错（退出码 1，给出块偏移）；多卷每卷自带结束头时按卷签名继续；头加密/SFX/未知块一律不适用 | `RarTruncation` / `Runner.RunCore` | `RarTruncationTests` |
 | E10 | 前置杂数据：头部签名不命中时在文件前 64MB 内分块扫描（1MB/块 + 8 字节重叠），取最早的可信签名；ZIP 的 4 字节签名必须通过本地文件头结构校验（版本 10–63、方法集合、名长 1–4096）才接受，随机碰撞概率被压到可忽略；7z/RAR 签名 6–8 字节不做结构校验 | `ArchiveFormatDetector` | `FormatDetectionTests` |
 | E11 | 归档范围：起点取签名扫描结果，终点按格式自算（7z 的 `32 + nextHeaderOffset + nextHeaderSize`、ZIP 的 EOCD 声明结尾），`-SeparateArchive` 只在这两者都确定且确有夹带数据时才写 `<名称>[clean]<扩展名>`；分卷、RAR 等终点不可知的形态明确拒绝 | `ArchiveExtent` / `Runner.TrySeparateArchive` | `ArchiveExtentTests` |
+| E12 | 格式检测缓存只收「检测真跑完」的结论：`Detect` 不再吞异常，读取失败（被独占/权限/瞬时 IO）直接返回"无法识别"且**不入缓存**，否则一次瞬时失败会把该文件在本进程内永久记成非压缩包 | `ArchiveFormatDetector.DetectArchiveFormat` | `FormatDetectionTests.TransientReadFailureIsNotCached` |
 
 ### 最容易被误解的几条
 

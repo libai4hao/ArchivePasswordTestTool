@@ -73,73 +73,81 @@ namespace ArchivePasswordTestTool
                 // 元数据取不到不阻断检测本身，交给下面的读取路径去失败
             }
 
-            return FormatDetectionCache.GetOrAdd((fullPath, length, writeTicks), static key => Detect(key.Path));
-        }
-
-        /// <summary>真正的检测逻辑（打开文件、读签名、必要时扫描 SFX stub）</summary>
-        private static (Guid Format, long Offset) Detect(string path)
-        {
             try
             {
-                using var fileStream = File.OpenRead(path);
-                long fileLength = fileStream.Length;
-                if (fileLength < 4)
-                {
-                    return (Guid.Empty, 0);
-                }
-
-                byte[] head = new byte[(int)Math.Min(fileLength, 8)];
-                fileStream.ReadExactly(head, 0, head.Length);
-
-                if (head[0] != 0x4D || head[1] != 0x5A) // 非 PE(MZ)：普通压缩包或前置杂数据
-                {
-                    (Guid Format, long Offset) fromHead = DetectFromHead(head);
-                    if (fromHead.Format != Guid.Empty)
-                    {
-                        return fromHead;
-                    }
-
-                    // 头部不像归档：可能是前面拼了杂数据，在窗口内找真正的归档起点
-                    return ScanForSignature(fileStream, 0, JunkScanWindowBytes);
-                }
-
-                // PE(MZ) 封装：读入 stub 扫描窗口，按优先级定位真实压缩数据签名
-                int window = (int)Math.Min(fileLength, SfxScanWindowBytes);
-                byte[] buffer = new byte[window];
-                fileStream.Seek(0, SeekOrigin.Begin);
-                fileStream.ReadExactly(buffer, 0, window);
-                ReadOnlySpan<byte> span = buffer;
-
-                int idx = IndexOfPattern(span, Signature7z);
-                if (idx >= 0)
-                {
-                    return (SevenZipGuids.CLSID_CFormat7z, idx);
-                }
-
-                idx = IndexOfPattern(span, SignatureRar5);
-                if (idx >= 0)
-                {
-                    return (SevenZipGuids.CLSID_CFormatRar5, idx);
-                }
-
-                idx = IndexOfPattern(span, SignatureRar4);
-                if (idx >= 0)
-                {
-                    return (SevenZipGuids.CLSID_CFormatRar, idx);
-                }
-
-                idx = IndexOfPattern(span, SignatureZip);
-                if (idx >= 0)
-                {
-                    return (SevenZipGuids.CLSID_CFormatZip, idx);
-                }
-
-                return (Guid.Empty, 0);
+                return FormatDetectionCache.GetOrAdd((fullPath, length, writeTicks), static key => Detect(key.Path));
             }
             catch (Exception)
             {
+                // 读取失败（被占用/权限/瞬时 IO）不是「这不是压缩包」这个结论，
+                // 不能写进缓存：否则一次瞬时失败会把该文件永久记成无法识别
                 return (Guid.Empty, 0);
             }
+        }
+
+        /// <summary>
+        /// 真正的检测逻辑（打开文件、读签名、必要时扫描 SFX stub）。
+        /// <para>
+        /// 这里**不吞异常**：调用方据「抛没抛」区分「检测跑完了、结论是无法识别」与「压根没读成」，
+        /// 只有前者可以进缓存。
+        /// </para>
+        /// </summary>
+        private static (Guid Format, long Offset) Detect(string path)
+        {
+            using var fileStream = File.OpenRead(path);
+            long fileLength = fileStream.Length;
+            if (fileLength < 4)
+            {
+                return (Guid.Empty, 0);
+            }
+
+            byte[] head = new byte[(int)Math.Min(fileLength, 8)];
+            fileStream.ReadExactly(head, 0, head.Length);
+
+            if (head[0] != 0x4D || head[1] != 0x5A) // 非 PE(MZ)：普通压缩包或前置杂数据
+            {
+                (Guid Format, long Offset) fromHead = DetectFromHead(head);
+                if (fromHead.Format != Guid.Empty)
+                {
+                    return fromHead;
+                }
+
+                // 头部不像归档：可能是前面拼了杂数据，在窗口内找真正的归档起点
+                return ScanForSignature(fileStream, 0, JunkScanWindowBytes);
+            }
+
+            // PE(MZ) 封装：读入 stub 扫描窗口，按优先级定位真实压缩数据签名
+            int window = (int)Math.Min(fileLength, SfxScanWindowBytes);
+            byte[] buffer = new byte[window];
+            fileStream.Seek(0, SeekOrigin.Begin);
+            fileStream.ReadExactly(buffer, 0, window);
+            ReadOnlySpan<byte> span = buffer;
+
+            int idx = IndexOfPattern(span, Signature7z);
+            if (idx >= 0)
+            {
+                return (SevenZipGuids.CLSID_CFormat7z, idx);
+            }
+
+            idx = IndexOfPattern(span, SignatureRar5);
+            if (idx >= 0)
+            {
+                return (SevenZipGuids.CLSID_CFormatRar5, idx);
+            }
+
+            idx = IndexOfPattern(span, SignatureRar4);
+            if (idx >= 0)
+            {
+                return (SevenZipGuids.CLSID_CFormatRar, idx);
+            }
+
+            idx = IndexOfPattern(span, SignatureZip);
+            if (idx >= 0)
+            {
+                return (SevenZipGuids.CLSID_CFormatZip, idx);
+            }
+
+            return (Guid.Empty, 0);
         }
 
         /// <summary>

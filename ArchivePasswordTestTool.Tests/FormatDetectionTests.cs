@@ -219,6 +219,33 @@ public sealed class FormatDetectionTests(TestDataFixture fx, ITestOutputHelper o
         }
     }
 
+    /// <summary>
+    /// 同一个文件本次检测因「读不到」失败（被独占打开），这一次不能把「不是压缩包」写进缓存：
+    /// 否则一次瞬时失败会让该文件在本进程内永久判为无法识别
+    /// </summary>
+    [Fact]
+    public void TransientReadFailureIsNotCached()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"ApttFmtLock{Guid.NewGuid():N}.7z");
+        File.Copy(fx.Archive("Secret.7z"), path);
+
+        try
+        {
+            // 独占打开：File.OpenRead 会以共享冲突失败，而文件长度/修改时间不变，
+            // 所以缓存键在前后两次调用里完全相同
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.Equal(Guid.Empty, DetectArchiveFormat(path).Format);
+            }
+
+            Assert.Equal(SevenZipGuids.CLSID_CFormat7z, DetectArchiveFormat(path).Format);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     // ---------- RAR 系（样本由 Rar5ArchiveWriter 托管合成，CI 上也真跑） ----------
 
     [Fact]
