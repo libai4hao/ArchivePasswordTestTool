@@ -54,7 +54,7 @@ Runner 不直接退出进程：单包失败返回带 `Error` 的 `TestOutcome`�
 ### 文件夹展开
 
 `ArchiveEnumerator` 的规则：递归子目录 → 扩展名白名单（`.7z/.zip/.rar/.exe/.001`）→
-签名确认（复用 `ArchiveFormatDetector`）→ 分卷只取 `.001` → 跳过隐藏/系统文件 →
+签名确认（复用 `ArchiveFormatDetector`）→ 分卷只取首卷（`.000`/`.001`/`.part1.rar`）→ 跳过隐藏/系统文件 →
 按完整路径去重 → 输入顺序优先、目录内按名称排序。
 
 显式传入的文件**不做白名单过滤**（用户点名时应当看到真实格式错误），但非首卷仍会被跳过。
@@ -214,7 +214,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E3 | ⚠ `wordlist-rules` 的 `include_original=false` 去掉的是「独立原词 pass」，恒等规则仍会重产原词串；`Total` 是去重前上界 | `RulesSource` | `L3` |
 | E4 | 退出码：完成（含未找到/超时）= 0；包错误 = 1；`-Expect` 不一致 = 1；解压失败不改退出码 | `BatchRunner` / `Runner` | 既有 E2E + AOT 冒烟 |
 | E5 | 非空目标停手、空间不足跳过、非法成员默认跳过（`-StrictMembers` 整包失败） | `ArchiveContext.Extract` / `MemberPathGuard` | 既有 `ExtractionTests` |
-| E6 | 分卷断档：只认第一分卷为入口；序列中间缺卷时**开测前**报错（退出码 1，点名缺失文件），不会跑完再报「未找到密码」 | `VolumeSet` / `Runner.RunCore` | `VolumeSetTests` |
+| E6 | 分卷断档：只认第一分卷为入口（`.000`/`.001`/`.part1.rar`）；序列中间缺卷时**开测前**报错（退出码 1，点名缺失文件），不会跑完再报「未找到密码」；命名判据对齐 7-Zip `CSeqName`（2–9 位数字、位宽到顶自然变长 `.999`→`.1000`），全项目只有 `VolumeSet` 一份 | `VolumeSet` / `Runner.RunCore` | `VolumeSetTests` / `VolumePathTests` |
 | E7 | 7z 截断/尾卷缺失：用 32 字节明文起始头的 `nextHeaderOffset/Size` 推算应有长度，短于预期即报错（退出码 1，给出应有/实际字节数）；比预期长（夹带数据）不报 | `ArchiveTruncation` | `ArchiveTruncationTests` |
 | E8 | ZIP 截断/尾卷缺失：找 EOCD（中央目录结束记录），`EOCD 位置 + 22 + 注释长度` 或 `cdOffset + cdSize` 超过实际字节数即报错（退出码 1）；EOCD 整个消失时报「缺少结束记录」；ZIP64 在 EOCD64 取值，解析不出则退回旧行为 | `ZipTruncation` / `Runner.RunCore` | `ZipTruncationTests` |
 | E9 | RAR 截断/尾卷缺失：RAR 头里没有「应有总长」，改为顺块链走（RAR5 `CRC + vint 头体长度 + type/flags/[extraSize]/[dataSize]`，RAR4 固定 7 字节头 + 可选 ADD_SIZE），块跨过末尾即报错（退出码 1，给出块偏移）；多卷每卷自带结束头时按卷签名继续；头加密/SFX/未知块一律不适用 | `RarTruncation` / `Runner.RunCore` | `RarTruncationTests` |

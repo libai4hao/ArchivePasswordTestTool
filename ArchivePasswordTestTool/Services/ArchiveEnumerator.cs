@@ -139,7 +139,8 @@ namespace ArchivePasswordTestTool
                     continue;
                 }
 
-                if ((isVolume && volumeNumber != 1) || IsNonFirstRarPart(entry))
+                // 首卷可以是 .001 也可以是 .000（Unix split -d 的起点），都算入口
+                if ((isVolume && volumeNumber is not (0 or 1)) || IsNonFirstRarPart(entry))
                 {
                     skipped.Add(new SkippedEntry(entry, ArchiveSkipReason.NonFirstVolume));
                     continue;
@@ -160,29 +161,11 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
-        /// 判断文件名是否带分卷序号（.001 / .0001 之类的 2–3 位数字后缀）。
-        /// 与 <see cref="ArchiveContext.TryGetVolumePaths"/> 的识别规则保持一致。
+        /// 判断文件名是否带分卷序号（.001 / .0001 之类，2–9 位数字后缀）。
+        /// 判据来自 <see cref="VolumeSet.TryParseNumericSuffix"/>，与拼流、完整性检查同一份规则。
         /// </summary>
-        private static bool IsVolumeFile(string path, out int volumeNumber)
-        {
-            volumeNumber = 0;
-            string name = Path.GetFileName(path);
-            int dot = name.LastIndexOf('.');
-
-            if (dot <= 0)
-            {
-                return false;
-            }
-
-            string digits = name[(dot + 1)..];
-            if (digits.Length is < 2 or > 3 || !digits.All(char.IsAsciiDigit))
-            {
-                return false;
-            }
-
-            volumeNumber = int.Parse(digits);
-            return true;
-        }
+        private static bool IsVolumeFile(string path, out int volumeNumber) =>
+            VolumeSet.TryParseNumericSuffix(Path.GetFileName(path), out _, out _, out volumeNumber);
 
         /// <summary>
         /// WinRAR 分卷命名 <c>xxx.part1.rar</c>：只有 part1 是入口，

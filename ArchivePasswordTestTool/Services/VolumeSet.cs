@@ -4,30 +4,51 @@ using System.Text.RegularExpressions;
 namespace ArchivePasswordTestTool
 {
     /// <summary>
-    /// 分卷集合完整性检查：只看文件名，不读内容，判断第一分卷所在的分卷序列是否断档。
+    /// 分卷命名规则与完整性检查：只看文件名，不读内容。
     /// <para>
     /// 为什么必须检查：缺中间某一卷时，7-Zip 对每个候选密码都报「数据错误/密码错误」，
     /// 程序会一路跑完并给出「未找到正确的解压密码」（退出码 0）——把「包不完整」
     /// 说成「字典里没有这个密码」。用户随后会去换更大的字典，而真正的修法是找回那一卷。
     /// </para>
     /// <para>
-    /// 支持的两种命名（与 <see cref="ArchiveContext.TryGetVolumePaths"/>、RAR 分卷规则一致）：
+    /// 命名规则（<b>全项目唯一一份</b>：<see cref="ArchiveContext"/> 拼流、
+    /// <see cref="ArchiveTruncation"/> / <see cref="ZipTruncation"/> / <see cref="RarTruncation"/> 求和、
+    /// 目录扫描跳过后续卷，都从这里取判据）：
     /// <list type="bullet">
-    /// <item><c>name.7z.001</c> / <c>name.zip.001</c>：点号 + 2–3 位数字，从 001 开始；</item>
-    /// <item><c>name.part1.rar</c> / <c>name.part01.rar</c>：RAR 分卷，位数由第一分卷决定。</item>
+    /// <item><c>name.ext.NN</c>：最后一个点之后整段是数字、长度 2–9；首卷编号必须是 <c>0</c> 或 <c>1</c>
+    /// （对齐 7-Zip <c>CSeqName</c>：它按传入名往下递增，从中间卷开始会拼出错位的流，所以这里直接拒绝）；</item>
+    /// <item><c>name.partN.rar</c>：首卷必须是 <c>part1</c>，位宽由首卷决定（<c>part01</c> 与 <c>part1</c> 不混）。</item>
     /// </list>
+    /// 位宽自然变长：<c>.999</c> 的下一个卷是 <c>.1000</c>（与 <c>CSeqName::GetNextName</c> 的
+    /// 「最高位进位时前面补 1」等价）。<c>.r00</c> 这种 RAR 旧式命名不在支持范围（7-Zip 也把它当独立文件）。
     /// </para>
     /// <para>
     /// 能力边界（刻意不猜）：只能发现「序列中间的断档」。尾部整卷缺失时，文件名里没有任何
-    /// 能证明「应该还有第 N 卷」的信息，除非去解析 RAR5 主头的「还有下一卷」标志——
-    /// 那是格式解析层的活，不在本类。
+    /// 能证明「应该还有第 N 卷」的信息，那要靠各格式自己的尾部结构判断
+    /// （<see cref="ArchiveTruncation"/> / <see cref="ZipTruncation"/> / <see cref="RarTruncation"/>）。
     /// </para>
     /// </summary>
     internal static partial class VolumeSet
     {
+        /// <summary>数字卷号的最大位数：再长就超出 int，按普通扩展名看待</summary>
+        private const int MaxNumericDigits = 9;
+
         /// <summary>RAR 分卷名：<c>stem.partN.rar</c>（大小写不敏感）</summary>
         [GeneratedRegex(@"^(?<stem>.+)\.part(?<num>\d+)\.rar$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
         private static partial Regex RarPartName();
+
+        /// <summary>命名描述：目录 + 主干 + 位宽 + 首卷编号 + 是否 RAR 式命名</summary>
+        private readonly record struct Naming(string Directory, string Stem, int Width, int First, bool RarPart)
+        {
+            internal string PathOf(int number) => Path.Combine(Directory, NameOf(number));
+
+            internal string NameOf(int number) => RarPart
+                ? $"{Stem}.part{Pad(number, Width)}.rar"
+                : $"{Stem}.{Pad(number, Width)}";
+
+            private static string Pad(int number, int width) =>
+                number.ToString($"D{width}", CultureInfo.InvariantCulture);
+        }
 
         /// <summary>
         /// 返回缺失的分卷文件名（不含目录），按序号升序；完整或不是分卷时返回空列表。
@@ -36,26 +57,29 @@ namespace ArchivePasswordTestTool
         {
             try
             {
-                if (string.IsNullOrEmpty(firstPath) || !File.Exists(firstPath))
+                if (!TryDescribe(firstPath, out Naming naming))
                 {
                     return [];
                 }
 
-                string directory = Path.GetDirectoryName(firstPath) ?? ".";
-                string name = Path.GetFileName(firstPath);
-
-                if (TryRarPart(name, out string? rarStem, out int rarWidth, out int rarNumber))
+                HashSet<int> present = CollectPresent(naming);
+                if (present.Count == 0)
                 {
-                    // 只有第一分卷才能作为入口：从中间卷开始本来就拼不出完整流
-                    return rarNumber == 1 ? FindMissingRar(directory, rarStem, rarWidth) : [];
+                    return [];
                 }
 
-                if (TryNumericPart(name, out string? numericStem, out int numericWidth, out int numericNumber))
+                int max = present.Max();
+                var missing = new List<string>();
+
+                for (int number = naming.First; number <= max; number++)
                 {
-                    return numericNumber == 1 ? FindMissingNumeric(directory, numericStem, numericWidth) : [];
+                    if (!present.Contains(number))
+                    {
+                        missing.Add(naming.NameOf(number));
+                    }
                 }
 
-                return [];
+                return missing;
             }
             catch (Exception)
             {
@@ -65,173 +89,77 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
-        /// 按命名规则列出「第一分卷所在序列里实际存在」的全部卷（升序）。
-        /// 非分卷、或传进来的不是第一分卷时，返回只含该文件本身的单元素列表。
+        /// 按命名规则列出「第一分卷所在序列里实际存在」的全部卷（升序，允许中间有洞）。
         /// <para>
-        /// 供完整性与截断检查共用：长度求和、读尾部结束记录都要同一份卷列表，
-        /// 两处各写一遍必然出现「一处认 2 位、一处认 3 位」这类偏差。
+        /// 供完整性与截断检查共用：长度求和、读尾部结束记录都要同一份卷列表。
         /// </para>
         /// </summary>
         internal static IReadOnlyList<string> EnumeratePresent(string firstPath)
         {
             try
             {
-                if (string.IsNullOrEmpty(firstPath) || !File.Exists(firstPath))
+                if (!TryDescribe(firstPath, out Naming naming))
+                {
+                    return File.Exists(firstPath) ? [firstPath] : [];
+                }
+
+                HashSet<int> present = CollectPresent(naming);
+                if (present.Count == 0)
+                {
+                    return [firstPath];
+                }
+
+                return present.Order().Select(naming.PathOf).ToList();
+            }
+            catch (Exception)
+            {
+                return File.Exists(firstPath) ? [firstPath] : [];
+            }
+        }
+
+        /// <summary>
+        /// 从首卷开始按序号向上收集，遇到第一个缺口就停（7-Zip <c>CSeqName</c> 的行为）。
+        /// <para>
+        /// 拼流必须用这个而不是 <see cref="EnumeratePresent"/>：跨过缺口拼出来的流是错位的，
+        /// 只会让 7-Zip 把「文件不对」报成「密码不对」。
+        /// </para>
+        /// <para>传进来的不是首卷、或没有命名规则可依时返回空列表。</para>
+        /// </summary>
+        internal static IReadOnlyList<string> EnumerateSequence(string firstPath)
+        {
+            try
+            {
+                if (!TryDescribe(firstPath, out Naming naming))
                 {
                     return [];
                 }
 
-                string directory = Path.GetDirectoryName(firstPath) ?? ".";
-                string name = Path.GetFileName(firstPath);
+                var paths = new List<string>();
 
-                if (TryRarPart(name, out string rarStem, out int rarWidth, out int rarNumber) && rarNumber == 1)
+                for (int number = naming.First; ; number++)
                 {
-                    var parts = new List<(int Number, string Path)>();
-
-                    foreach (string file in Directory.EnumerateFiles(directory))
+                    string path = naming.PathOf(number);
+                    if (!File.Exists(path))
                     {
-                        if (!TryRarPart(Path.GetFileName(file), out string otherStem, out int otherWidth, out int otherNumber))
-                        {
-                            continue;
-                        }
-
-                        if (otherWidth == rarWidth && string.Equals(otherStem, rarStem, StringComparison.OrdinalIgnoreCase))
-                        {
-                            parts.Add((otherNumber, file));
-                        }
+                        break;
                     }
 
-                    if (parts.Count > 0)
-                    {
-                        return parts.OrderBy(v => v.Number).Select(v => v.Path).ToList();
-                    }
+                    paths.Add(path);
                 }
 
-                if (TryNumericPart(name, out string stem, out int width, out int number) && number == 1)
-                {
-                    var volumes = new List<(int Number, string Path)>();
-
-                    foreach (string file in Directory.EnumerateFiles(directory))
-                    {
-                        if (!TryNumericPart(Path.GetFileName(file), out string otherStem, out int otherWidth, out int otherNumber))
-                        {
-                            continue;
-                        }
-
-                        if (otherWidth == width && string.Equals(otherStem, stem, StringComparison.OrdinalIgnoreCase))
-                        {
-                            volumes.Add((otherNumber, file));
-                        }
-                    }
-
-                    if (volumes.Count > 0)
-                    {
-                        return volumes.OrderBy(v => v.Number).Select(v => v.Path).ToList();
-                    }
-                }
-
-                return [firstPath];
+                return paths;
             }
             catch (Exception)
             {
-                return [firstPath];
-            }
-        }
-
-        private static IReadOnlyList<string> FindMissingRar(string directory, string stem, int width)
-        {
-            var present = new HashSet<int>();
-
-            foreach (string file in EnumerateFileNames(directory))
-            {
-                if (!TryRarPart(file, out string? otherStem, out int otherWidth, out int number))
-                {
-                    continue;
-                }
-
-                if (otherWidth == width && string.Equals(otherStem, stem, StringComparison.OrdinalIgnoreCase))
-                {
-                    present.Add(number);
-                }
-            }
-
-            return CollectMissing(present, number => $"{stem}.part{Pad(number, width)}.rar");
-        }
-
-        private static IReadOnlyList<string> FindMissingNumeric(string directory, string stem, int width)
-        {
-            var present = new HashSet<int>();
-
-            foreach (string file in EnumerateFileNames(directory))
-            {
-                if (!TryNumericPart(file, out string? otherStem, out int otherWidth, out int number))
-                {
-                    continue;
-                }
-
-                if (otherWidth == width && string.Equals(otherStem, stem, StringComparison.OrdinalIgnoreCase))
-                {
-                    present.Add(number);
-                }
-            }
-
-            return CollectMissing(present, number => $"{stem}.{Pad(number, width)}");
-        }
-
-        /// <summary>从序号 1 到当前最大序号逐个核对，收集缺失项</summary>
-        private static IReadOnlyList<string> CollectMissing(HashSet<int> present, Func<int, string> nameOf)
-        {
-            if (present.Count == 0)
-            {
                 return [];
             }
-
-            var missing = new List<string>();
-            int max = present.Max();
-
-            for (int number = 1; number <= max; number++)
-            {
-                if (!present.Contains(number))
-                {
-                    missing.Add(nameOf(number));
-                }
-            }
-
-            return missing;
         }
 
         /// <summary>
-        /// 解析 RAR 分卷名；<paramref name="number"/> 为卷号。
-        /// 只认第一分卷作为入口：从中间分卷无法拼出完整流。
+        /// 解析 <c>name.NN</c> 数字分卷后缀（不含「首卷必须是 0/1」这层业务判断）。
+        /// internal：目录扫描要按同一规则识别「后续分卷」，规则只能有一份。
         /// </summary>
-        private static bool TryRarPart(string fileName, out string stem, out int width, out int number)
-        {
-            stem = string.Empty;
-            width = 0;
-            number = 0;
-
-            Match match = RarPartName().Match(fileName);
-            if (!match.Success)
-            {
-                return false;
-            }
-
-            string digits = match.Groups["num"].Value;
-            if (digits.Length > 9 || !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out number))
-            {
-                return false;
-            }
-
-            stem = match.Groups["stem"].Value;
-            width = digits.Length;
-            return true;
-        }
-
-        /// <summary>
-        /// 解析 <c>stem.NNN</c> 数字分卷名；<paramref name="number"/> 为卷号。
-        /// internal：<see cref="ArchiveTruncation"/> 也要按同一规则汇总各卷长度，规则只能有一份。
-        /// </summary>
-        internal static bool TryNumericPart(string fileName, out string stem, out int width, out int number)
+        internal static bool TryParseNumericSuffix(string fileName, out string stem, out int width, out int number)
         {
             stem = string.Empty;
             width = 0;
@@ -244,30 +172,118 @@ namespace ArchivePasswordTestTool
             }
 
             string digits = fileName[(dot + 1)..];
-            if (digits.Length is < 2 or > 3 || !digits.All(char.IsAsciiDigit))
+            if (digits.Length is < 2 or > MaxNumericDigits || !digits.All(char.IsAsciiDigit))
+            {
+                return false;
+            }
+
+            if (!int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out number))
             {
                 return false;
             }
 
             stem = fileName[..dot];
             width = digits.Length;
-            number = int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture);
             return true;
         }
 
-        private static string Pad(int number, int width) =>
-            number.ToString($"D{width}", CultureInfo.InvariantCulture);
-
-        private static IEnumerable<string> EnumerateFileNames(string directory)
+        private static bool TryDescribe(string firstPath, out Naming naming)
         {
-            try
+            naming = default;
+
+            if (string.IsNullOrEmpty(firstPath) || !File.Exists(firstPath))
             {
-                return Directory.EnumerateFiles(directory).Select(Path.GetFileName)!;
+                return false;
             }
-            catch (Exception)
+
+            string directory = Path.GetDirectoryName(firstPath) ?? ".";
+            string name = Path.GetFileName(firstPath);
+
+            if (TryParseRarPart(name, out string rarStem, out int rarWidth, out int rarNumber))
             {
-                return [];
+                // 只有第一分卷才能作为入口：从中间分卷无法拼出完整流
+                if (rarNumber != 1)
+                {
+                    return false;
+                }
+
+                naming = new Naming(directory, rarStem, rarWidth, 1, RarPart: true);
+                return true;
             }
+
+            if (TryParseNumericSuffix(name, out string stem, out int width, out int number) && number is 0 or 1)
+            {
+                naming = new Naming(directory, stem, width, number, RarPart: false);
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 扫目录，收集与命名描述同一组的全部卷号。
+        /// <para>
+        /// 判据是「文件名等于 <c>NameOf(卷号)</c>」而不是「位宽相同」：位宽到顶时数字会自然变长
+        /// （<c>.001</c> 的序列里 <c>.1000</c> 是第 1000 卷），按位宽比会把它漏掉。
+        /// </para>
+        /// </summary>
+        private static HashSet<int> CollectPresent(Naming naming)
+        {
+            var present = new HashSet<int>();
+
+            foreach (string path in Directory.EnumerateFiles(naming.Directory))
+            {
+                string fileName = Path.GetFileName(path);
+
+                if (naming.RarPart)
+                {
+                    if (TryParseRarPart(fileName, out string otherStem, out _, out int otherNumber)
+                        && string.Equals(otherStem, naming.Stem, StringComparison.OrdinalIgnoreCase)
+                        && IsSameName(fileName, naming.NameOf(otherNumber)))
+                    {
+                        present.Add(otherNumber);
+                    }
+
+                    continue;
+                }
+
+                if (TryParseNumericSuffix(fileName, out string stem, out _, out int number)
+                    && string.Equals(stem, naming.Stem, StringComparison.OrdinalIgnoreCase)
+                    && IsSameName(fileName, naming.NameOf(number)))
+                {
+                    present.Add(number);
+                }
+            }
+
+            return present;
+        }
+
+        private static bool IsSameName(string left, string right) =>
+            string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>解析 RAR 分卷名；<paramref name="number"/> 为卷号（是否首卷由调用方判断）</summary>
+        private static bool TryParseRarPart(string fileName, out string stem, out int width, out int number)
+        {
+            stem = string.Empty;
+            width = 0;
+            number = 0;
+
+            Match match = RarPartName().Match(fileName);
+            if (!match.Success)
+            {
+                return false;
+            }
+
+            string digits = match.Groups["num"].Value;
+            if (digits.Length > MaxNumericDigits
+                || !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out number))
+            {
+                return false;
+            }
+
+            stem = match.Groups["stem"].Value;
+            width = digits.Length;
+            return true;
         }
     }
 }

@@ -90,9 +90,36 @@ public sealed class VolumePathTests : IDisposable
         Assert.False(ArchiveContext.TryGetVolumePaths(Path.Combine(_dir, "plain.7z"), out _));
     }
 
+    /// <summary>7-Zip <c>CSeqName</c> 不限制位数：<c>.0001</c> 是合法的四位卷号</summary>
+    [Fact]
+    public void FourDigitSuffixIsSupported()
+    {
+        Volume("g.7z.0001");
+        Volume("g.7z.0002");
+
+        bool linked = ArchiveContext.TryGetVolumePaths(Path.Combine(_dir, "g.7z.0001"), out var paths);
+
+        Assert.True(linked);
+        Assert.Equal(2, paths.Count);
+        Assert.EndsWith("g.7z.0002", paths[1]);
+    }
+
+    /// <summary>Unix <c>split -d</c> 从 00 起：首卷是 .000 也要能拼流</summary>
+    [Fact]
+    public void ZeroStartSequenceIsLinked()
+    {
+        Volume("h.7z.000");
+        Volume("h.7z.001");
+
+        bool linked = ArchiveContext.TryGetVolumePaths(Path.Combine(_dir, "h.7z.000"), out var paths);
+
+        Assert.True(linked);
+        Assert.Equal(2, paths.Count);
+        Assert.EndsWith("h.7z.000", paths[0]);
+    }
+
     [Theory]
     [InlineData("f.7z.1")]     // 1 位序号
-    [InlineData("f.7z.0001")]  // 4 位序号
     [InlineData("f.7z.00x")]   // 非数字
     public void InvalidVolumeSuffixIsRejected(string name)
     {

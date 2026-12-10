@@ -47,62 +47,35 @@ namespace ArchivePasswordTestTool
         private readonly long _streamOffset;
 
         /// <summary>
-        /// 收集分卷物理文件路径：传入 name.ext.001 时按此目录收集 .001..N 直至缺失。
-        /// 仅当传入的是第一分卷且存在至少两个分卷时启用链接。
+        /// 收集分卷物理文件路径：传入 name.ext.001 时按此目录收集 .001..N 直至第一个缺口。
+        /// 仅当传入的是首分卷且存在至少两个分卷时启用链接。
+        /// <para>
+        /// 命名判据与「首卷必须是 0/1」「.999 之后是 .1000」这些细节都在 <see cref="VolumeSet"/>，
+        /// 这里只负责「够不够两卷」这个调用方契约。
+        /// </para>
         /// internal 以便测试项目直接单元测试分卷收集规则。
         /// </summary>
         internal static bool TryGetVolumePaths(string firstPath, out List<string> paths)
         {
             paths = [];
+
             try
             {
-                string dir = Path.GetDirectoryName(firstPath)!;
-                string name = Path.GetFileName(firstPath);
-
-                int dot = name.LastIndexOf('.');
-                if (dot <= 0)
+                IReadOnlyList<string> sequence = VolumeSet.EnumerateSequence(firstPath);
+                if (sequence.Count > 1)
                 {
-                    return false;
-                }
-
-                string digits = name[(dot + 1)..];
-                if (digits.Length is < 2 or > 3 || !digits.All(char.IsAsciiDigit))
-                {
-                    return false;
-                }
-
-                // 必须从第一分卷开始，从中间分卷无法拼出完整流
-                if (int.Parse(digits) != 1)
-                {
-                    return false;
-                }
-
-                string stem = name[..dot];
-
-                for (int i = 1; ; i++)
-                {
-                    string vol = Path.Combine(dir, $"{stem}.{i.ToString($"D{digits.Length}")}");
-                    if (!File.Exists(vol))
-                    {
-                        break;
-                    }
-                    paths.Add(vol);
-                }
-
-                if (paths.Count > 1)
-                {
+                    paths = [.. sequence];
                     return true;
                 }
-
-                // 契约：返回 false 时 out 列表必须为空，避免调用方误用部分匹配
-                paths = [];
-                return false;
             }
-            catch
+            catch (Exception)
             {
-                paths = [];
-                return false;
+                // 收集失败按「不是分卷」处理
             }
+
+            // 契约：返回 false 时 out 列表必须为空，避免调用方误用部分匹配
+            paths = [];
+            return false;
         }
 
         private static IInArchive OpenArchive(SevenZipLibrary library, Guid formatGuid, Guid iidInArchive, string archivePath, string? password, long streamOffset, out IArchiveSourceStream stream, out int openResult)

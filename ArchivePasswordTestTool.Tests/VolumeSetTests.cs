@@ -102,6 +102,53 @@ public sealed class VolumeSetTests : IDisposable
         Assert.Empty(VolumeSet.FindMissing(first));
     }
 
+    /// <summary>Unix split -d 从 00 起：首卷是 .000 时缺的是 .001</summary>
+    [Fact]
+    public void ZeroStartSequenceReportsGap()
+    {
+        string first = Touch("z.7z.000", "z.7z.002");
+        Assert.Equal(["z.7z.001"], VolumeSet.FindMissing(first));
+    }
+
+    /// <summary>7-Zip CSeqName 位数不设上限：.0001 是合法首卷</summary>
+    [Fact]
+    public void FourDigitSuffixIsAccepted()
+    {
+        string first = Touch("w.7z.0001", "w.7z.0003");
+        Assert.Equal(["w.7z.0002"], VolumeSet.FindMissing(first));
+    }
+
+    /// <summary>位宽到顶会自然变长：.999 之后是 .1000，不能变成 .000</summary>
+    [Fact]
+    public void VolumeNumberWidensPastTheWidth()
+    {
+        string first = Touch("v.7z.001", "v.7z.1000");
+
+        IReadOnlyList<string> present = VolumeSet.EnumeratePresent(first);
+
+        Assert.Equal(2, present.Count);
+        Assert.EndsWith("v.7z.1000", present[1]);
+    }
+
+    /// <summary>从 .002 启动不是入口：拼流会错位，检查器不参与判定</summary>
+    [Fact]
+    public void NonFirstNumericVolumeIsNotEntry()
+    {
+        string middle = Touch("u.7z.002", "u.7z.003");
+        Assert.Empty(VolumeSet.FindMissing(middle));
+        Assert.Empty(VolumeSet.EnumerateSequence(middle));
+    }
+
+    /// <summary>拼流遇到缺口必须停：.001 + .003 只能拿到一卷</summary>
+    [Fact]
+    public void SequenceStopsAtFirstGap()
+    {
+        string first = Touch("t.7z.001", "t.7z.003");
+
+        Assert.Single(VolumeSet.EnumerateSequence(first));
+        Assert.Equal(2, VolumeSet.EnumeratePresent(first).Count);
+    }
+
     /// <summary>
     /// 端到端：缺中间卷时必须以错误退出（1）并点名缺失文件，而不是「未找到密码」（0）。
     /// 用 0 字节占位文件即可——检查发生在打开归档之前。
