@@ -237,15 +237,15 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E4 | 退出码：完成（含未找到/超时）= 0；包错误 = 1；`-Expect` 不一致 = 1；解压失败不改退出码 | `BatchRunner` / `Runner` | 既有 E2E + AOT 冒烟 |
 | E5 | 非空目标停手、空间不足跳过、非法成员默认跳过（`-StrictMembers` 整包失败） | `ArchiveContext.Extract` / `MemberPathGuard` | 既有 `ExtractionTests` |
 | E6 | 分卷断档：只认第一分卷为入口（`.000`/`.001`/`.part1.rar`）；序列中间缺卷时**开测前**报错（退出码 1，点名缺失文件），不会跑完再报「未找到密码」；命名判据对齐 7-Zip `CSeqName`（2–9 位数字、位宽到顶自然变长 `.999`→`.1000`），全项目只有 `VolumeSet` 一份；**解压目录命名也走同一份规则**（`Options.ArchiveStem` → `VolumeSet.StripVolumeSuffix`），否则 `.0001` 这种能被识别成分卷、目录名里序号却剥不掉 | `VolumeSet` / `Options.ArchiveStem` / `Runner.RunCore` | `VolumeSetTests` / `VolumePathTests` / `ArchiveStemTests` |
-| E7 | 7z 截断/尾卷缺失：用 32 字节明文起始头的 `nextHeaderOffset/Size` 推算应有长度，短于预期即报错（退出码 1，给出应有/实际字节数）；比预期长（夹带数据）不报 | `ArchiveTruncation` | `ArchiveTruncationTests` |
-| E8 | ZIP 截断/尾卷缺失：找 EOCD（中央目录结束记录），`EOCD 位置 + 22 + 注释长度` 或 `cdOffset + cdSize` 超过实际字节数即报错（退出码 1）；EOCD 整个消失时报「缺少结束记录」；ZIP64 在 EOCD64 取值，解析不出则退回旧行为 | `ZipTruncation` / `Runner.RunCore` | `ZipTruncationTests` |
-| E9 | RAR 截断/尾卷缺失：RAR 头里没有「应有总长」，改为顺块链走（RAR5 `CRC + vint 头体长度 + type/flags/[extraSize]/[dataSize]`；RAR4 固定 7 字节头，`HEAD_SIZE` 已含盐与服务块数据，**文件块其后另有 `PACK_SIZE` 字节数据区**，`LHD_LARGE` 时高 32 位在固定头之后），块跨过末尾即报错（退出码 1，给出块偏移）；多卷每卷自带结束头时按卷签名继续；头加密/SFX/未知块/`LHD_SPLIT_*` 一律不适用。漏跳数据区时，数据首字节恰好构成合法头字段的归档会误报「归档不完整」——真实加密档已复现，17 个真实未加密 RAR4 归档不触发 | `RarTruncation` / `Runner.RunCore` | `RarTruncationTests` / `Rar4TruncationTests` |
+| E7 | 7z 截断/尾卷缺失：用 32 字节明文起始头的 `nextHeaderOffset/Size` 推算应有长度（**从格式检测给出的签名偏移起算**，SFX/前置杂数据同样成立），短于预期即报错（退出码 1，给出应有/实际字节数）；比预期长（夹带数据）不报 | `ArchiveTruncation` | `ArchiveTruncationTests` |
+| E8 | ZIP 截断/尾卷缺失：找 EOCD（中央目录结束记录），`归档起点 + EOCD 位置 + 22 + 注释长度` 或 `归档起点 + cdOffset + cdSize` 超过实际字节数即报错（退出码 1）；EOCD 整个消失时报「缺少结束记录」；ZIP64 在 EOCD64 取值并兼容「相对起点/文件绝对」两种偏移写法，解析不出则退回旧行为 | `ZipTruncation` / `Runner.RunCore` | `ZipTruncationTests` |
+| E9 | RAR 截断/尾卷缺失：RAR 头里没有「应有总长」，改为顺块链走（RAR5 `CRC + vint 头体长度 + type/flags/[extraSize]/[dataSize]`；RAR4 固定 7 字节头，`HEAD_SIZE` 已含盐与服务块数据，**文件块其后另有 `PACK_SIZE` 字节数据区**，`LHD_LARGE` 时高 32 位在固定头之后），**起点取格式检测给出的签名偏移**（SFX/前置杂数据），块跨过末尾即报错（退出码 1，给出块偏移）；多卷每卷自带结束头时按卷签名继续；头加密/未知块/`LHD_SPLIT_*` 一律不适用。漏跳数据区时，数据首字节恰好构成合法头字段的归档会误报「归档不完整」——真实加密档已复现，17 个真实未加密 RAR4 归档不触发 | `RarTruncation` / `Runner.RunCore` | `RarTruncationTests` / `Rar4TruncationTests` |
 | E10 | 前置杂数据：头部签名不命中时在文件前 64MB 内分块扫描（1MB/块 + 8 字节重叠），取最早的可信签名；ZIP 的 4 字节签名必须通过本地文件头结构校验（版本 10–63、方法集合、名长 1–4096）才接受，随机碰撞概率被压到可忽略；7z/RAR 签名 6–8 字节不做结构校验 | `ArchiveFormatDetector` | `FormatDetectionTests` |
 | E11 | 归档范围：起点取签名扫描结果，终点按格式自算（7z 的 `32 + nextHeaderOffset + nextHeaderSize`、ZIP 的 EOCD 声明结尾），`-SeparateArchive` 只在这两者都确定且确有夹带数据时才写 `<名称>[clean]<扩展名>`；分卷、RAR 等终点不可知的形态明确拒绝 | `ArchiveExtent` / `Runner.TrySeparateArchive` | `ArchiveExtentTests` |
 | E12 | 格式检测缓存只收「检测真跑完」的结论：`Detect` 不再吞异常，读取失败（被独占/权限/瞬时 IO）直接返回"无法识别"且**不入缓存**，否则一次瞬时失败会把该文件在本进程内永久记成非压缩包 | `ArchiveFormatDetector.DetectArchiveFormat` | `FormatDetectionTests.TransientReadFailureIsNotCached` |
 | E13 | `-ExpectFile` 解析口径唯一（`ExpectAnswers`：首个空格/制表符分隔、名与密码都非空才算一行）：文件存在但**一行可用都没有**在参数阶段报错（否则每个包都静默跳过校验）；文件有行但本包无条目时照常跑完，找到密码时提示「未做校验」，「校验通过」不能是假象 | `ExpectAnswers` / `Options.Parse` / `Runner.ResolveExpect` | `ExpectAnswersTests` |
 | E14 | 自更新只在「本进程最后一次退出」生效：后台下载全程静默（不与 Spectre Live 抢控制台）、替换排在备用屏退出之后、重定向场景不替换不重启、带 `-UpdateRestarted` 的新进程只报版本号**不重跑**测密；无就绪更新时 Ctrl+C 保持系统默认中断 | `Upgrade.CheckAndDownload` / `BatchRunner.OnCancelKeyPress` | `UpgradeTests.BuildRestartArgs*` / `RestartWaitsForAlternateScreenAndSkipsRedirected` / `CancelKeyPressTakesOverOnlyWithReadyUpdate` |
-| E15 | 快筛只排除、不认定：签名命中必须由 7-Zip 完整解包确认；整段字典被否决时默认不再逐条完整解密，但必须明确告知（`FastFilterExhausted`）并继续其余来源，`-FallbackFullDecode` 才复核；三档各自的可适用条件是白名单，任一不满足即退回完整解密（7z 只认「明文头 + 单文件 + AES→Copy + 可识别扩展名」，RAR4 只认「未加密文件名 + 单文件 + 存储 + 扩展名可识别」，ZipCrypto 只认「ASCII 密码 + store + 已知扩展名」，压缩编码 / `-mhe` / AES 一律不适用） | `FastFilter` / `PasswordProbeFactory` / `Runner.RunFastFilter` | `FastFilterTests` / `FastFilterEndToEndTests` / `SevenZipStoreProbeTests` / `Rar4FastFilterTests` |
+| E15 | 快筛只排除、不认定：签名命中必须由 7-Zip 完整解包确认；整段字典被否决时默认不再逐条完整解密，但必须明确告知（`FastFilterExhausted`）并继续其余来源，`-FallbackFullDecode` 才复核；三档各自的可适用条件是白名单，任一不满足即退回完整解密（7z 只认「明文头或仅 LZMA 编码头 + 每 folder 一条打包流 + AES→Copy + 可识别扩展名」，多文件按子流顺序映射文件名；RAR4 只认「未加密文件名 + 存储 + 首个条目 + 扩展名可识别」，ZipCrypto 只认「ASCII 密码 + store + 已知扩展名」，压缩编码 / `-mhe` / AES 一律不适用） | `FastFilter` / `PasswordProbeFactory` / `Runner.RunFastFilter` | `FastFilterTests` / `FastFilterEndToEndTests` / `SevenZipStoreProbeTests` / `Rar4FastFilterTests` |
 
 ### 最容易被误解的几条
 
@@ -466,8 +466,8 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 
 | 档 | 准入条件 |
 |----|---------|
-| 7z | 7z 格式、加密但**文件名未加密**、单文件、头为明文、编码链恰为 `[AES, Copy]`、单打包流、打包大小 = 明文补零到 16 的倍数、扩展名能映射到文件签名 |
-| RAR4 | RAR4、仅 1 个文件、加密但未加密文件名、存储模式（`method 0x30`）、`UNP_VER ≥ 29`、未分卷、未用 `LHD_LARGE`、`packSize` = `unpSize` 补零到 16 的倍数、扩展名可识别 |
+| 7z | 7z 格式、加密但**文件名未加密**、头为明文或仅 LZMA 编码（多文件默认形态，先展开再解析）、每级编码链恰为 `[AES, Copy]`、每个 folder 一条打包流、打包大小 = 该 folder 明文补零到 16 的倍数、扩展名能映射到文件签名；多文件按「有流条目顺序 → 子流顺序」映射到具体文件，固实与非固实都覆盖 |
+| RAR4 | RAR4、至少 1 个文件（只认**首个条目**）、加密但未加密文件名、存储模式（`method 0x30`）、`UNP_VER ≥ 29`、未分卷、未用 `LHD_LARGE`、`packSize` = `unpSize` 补零到 16 的倍数、扩展名可识别 |
 | ZipCrypto | ZIP 整体加密且非 header 加密、传统 ZipCrypto（`method != 99`）、条目 store、`PackedSize > 12`、扩展名可识别、密码全为 ASCII（ZIP 密码字节由 7-Zip 按 CP_ACP 转换，编码随机器而变，猜错会漏判） |
 
 键派生的落地位置：7z 用 `Interop/SevenZipAesKeyDerivation`（CNG SHA-256 批量喂数据，`2^NumCyclesPower`
@@ -487,7 +487,9 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 
 ### 实测
 
-301 条字典（正确密码在末位）、7z `-mx=0`（Copy）单文件、仅数据加密，本机 Debug 构建：
+301 条字典（正确密码在末位）、仅数据加密、本机 Debug 构建（i5-13400F，16 逻辑核）：
+
+7z `-mx=0`（Copy）单文件：
 
 | 样本 | 快筛（默认） | 完整解密（`APTT_NO_FAST_FILTER=1`） | 加速比 |
 |------|-------------|-----------------------------------|--------|
@@ -498,15 +500,23 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 完整解密则随文件线性增长（7zAES 派生 + 每候选全文件解密 + CRC）——样本越大，比值越接近
 「解密 1 次 256 MB ≈ 50 ms × 300 条」的上限，外推 1 GB 档约 35–40×。
 
+RAR4 存储单文件（`Rar4ArchiveWriter` 合成，`UNP_VER ≥ 29`、数据加密、未加密文件名）：
+
+| 样本 | 快筛（默认） | 完整解密（`APTT_NO_FAST_FILTER=1`） | 加速比 |
+|------|-------------|-----------------------------------|--------|
+| 64 MB | 1.57s | 3.31s | 2.1× |
+| 256 MB | 1.87s | 14.44s | 7.7× |
+
+比值比 7z 低，原因是 RAR4 的 KDF（SHA-1，`2^15`）比 7zAES（`2^NumCyclesPower` 次 SHA-256）
+便宜得多，完整路径里「每候选全文件 AES-CBC 解密」占的比重更大——但 AES-NI 下这段很快
+（256 MB 单候选约 48 ms），所以同样随样本增大而上升。收益结构与 7z 同形（无校验字段 →
+每候选全文件解密）。**真实 `-ma4` 加密样本仍是空白**：本机无 WinRAR，17 个真实 RAR4
+档案都是未加密包（不建探针，只用于验证块链走法不误报）。
+
 ZipCrypto 档在本仓只有约 **1.1×**（16MB / 301 条）：`ArchiveContext.TestPassword` 只测最小的
 加密条目，而 12 字节头里有 1 个校验字节，错误密码在头解密阶段就被否掉，不会解整个文件；
 完整路径代价 ≈ `候选数 × 头解密 + 候选数/256 × 文件大小`，快筛抹掉的是后一项。
 这一档的现实意义是「把 1/256 的假阳性全解也省掉」，外加接线样板。
-
-RAR4 档目前只有功能验证（合成样本端到端），没有加速比数字：本机无 WinRAR，
-`Rar4ArchiveWriter` 合成的是 KB 级样本，量不出比例；其收益结构与 7z 同形
-（无校验字段 → 每候选全文件解密）。**真实 `-ma4` 加密样本仍是空白**：手头的
-真实 RAR4 档案（17 个 WinRAR 制作的未加密包）不建探针，只用于验证块链走法不误报。
 
 RAR5 **不在快筛范围内**，这是有意的：它有 `PswCheck`，7-Zip 对错误密码在首块就否决，
 完整路径的代价本来就只有「一次密钥派生 + 一块解压」。实测一个真实 RAR5 档
@@ -762,8 +772,9 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `SourceEncodingTests` | 全仓源码文件为 UTF-8 无 BOM |
 | `ConsoleInitializationTests` | 控制台初始化早于更新检查、备用缓冲区进入后首帧前再修字体、退出双路径还原、字体写入读回校验、两种结构声明都在 |
 | `FastFilterTests` / `FastFilterEndToEndTests` | 快筛适用边界（AES / 压缩条目 / 未知扩展名 / 非 ASCII 密码一律退回完整解密）、候选上限是保险丝、探针异常退回复核；端到端对照 `APTT_NO_FAST_FILTER`、`-FallbackFullDecode` 与「按签名排除」提示 |
-| `SevenZipStoreProbeTests` / `Rar4FastFilterTests` | 7z 与 RAR4 两档的探针判定与端到端：正确/错误密码、非 Copy 编码与 `-mhe` 一律不适用、`APTT_NO_FAST_FILTER` 对照、全错字典给出「按签名排除」提示 |
-| `Rar4TruncationTests` | RAR4 块链走法：完整档不误报、切尾报残缺、头加密判「不适用」（`Rar4ArchiveWriter` 现场合成样本） |
+| `SevenZipStoreProbeTests` / `Rar4FastFilterTests` | 7z 与 RAR4 两档的探针判定与端到端：正确/错误密码、非 Copy 编码与 `-mhe` 一律不适用、多文件 store（含 LZMA 编码头、`-mhc=off` 明文头、首个条目为空流时按下一条目映射）、RAR4 多文件取首个条目、`APTT_NO_FAST_FILTER` 对照、全错字典给出「按签名排除」提示 |
+| `ArchiveTruncationTests` / `ZipTruncationTests` / `RarTruncationTests` | 三形态截断：完整档不误报、分卷求和、缺尾卷报残缺、非对应格式不适用；**前置杂数据与 SFX** 按格式检测给出的起点计算（完整包不误报、被截断仍抓到、端到端 exit 1） |
+| `Rar4TruncationTests` | RAR4 块链走法：完整档不误报、切尾报残缺、前置杂数据按扫描起点走、头加密判「不适用」（`Rar4ArchiveWriter` 现场合成样本） |
 | `Argon2dTests` / `MemoryHardPowTests` / `PowDemoTests` | PoW 算法层：Argon2d 与 BLAKE2b 对照、篡改/锚点/多 lane/往返、默克尔承诺；`HeavyFact` 五例为生产参数基准，默认跳过 |
 | `ProofMaterialTests` | 材料提取：文档测试向量、7z 明文头/编码头/密文头、多文件固实与非固实、分卷与拼接等价、ZipCrypto 与 RAR4/RAR5（合成样本）各形态、无密文即拒收 |
 | `LzmaDecoderTests` | LZMA1 原始流解码：liblzma 生成的内联向量，加多文件 7z 的头必须解成 well-formed 结构 |
