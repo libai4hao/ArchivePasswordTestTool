@@ -72,6 +72,47 @@ public sealed class Rar4TruncationTests : IDisposable
         Assert.True(result.IsTruncated);
     }
 
+    /// <summary>前置杂数据：块链从格式检测给出的起点走，完整包不能被算成残缺</summary>
+    [Fact]
+    public void JunkPrefixedCompleteRar4IsNotFlagged()
+    {
+        RarTruncation.Result result = RarTruncation.Inspect(WithLeadingJunk());
+
+        Assert.True(result.Applies);
+        Assert.False(result.IsTruncated, $"offset={result.Offset}");
+    }
+
+    /// <summary>前置杂数据 + 尾部被切：文件块的数据区越过末尾仍要被抓到</summary>
+    [Fact]
+    public void JunkPrefixedCutTailIsDetected()
+    {
+        string path = WithLeadingJunk();
+        var info = new FileInfo(path);
+        using (var stream = info.Open(FileMode.Open, FileAccess.ReadWrite))
+        {
+            stream.SetLength(info.Length - 20);
+        }
+
+        RarTruncation.Result result = RarTruncation.Inspect(path);
+
+        Assert.True(result.Applies);
+        Assert.True(result.IsTruncated);
+    }
+
+    private string WithLeadingJunk()
+    {
+        string target = Path.Combine(directory, "junk-stored.rar");
+        var junk = new byte[2048];
+        new Random(19).NextBytes(junk);
+
+        using var output = File.Create(target);
+        output.Write(junk);
+        using var input = File.OpenRead(CreateStored());
+        input.CopyTo(output);
+
+        return target;
+    }
+
     /// <summary>头部加密的 RAR4：主头之后就是密文，块链走不了，只能判「不适用」</summary>
     [Fact]
     public void HeaderEncryptedRar4IsNotApplicable()

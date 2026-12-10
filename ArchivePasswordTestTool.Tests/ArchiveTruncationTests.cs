@@ -108,9 +108,83 @@ public sealed class ArchiveTruncationTests(TestDataFixture fixture) : IDisposabl
         Assert.False(ArchiveTruncation.Inspect(fixture.Archive("Payload.bin")).Applies);
     }
 
-    /// <summary>SFX：签名不在偏移 0，本类不猜，交给 7-Zip 自己处理</summary>
+    /// <summary>
+    /// 前置杂数据：归档起点由格式检测给出，推算长度必须从该偏移起算，
+    /// 否则完整包会被算短、误报「归档不完整」。
+    /// </summary>
     [Fact]
-    public void SfxIsNotApplicable()
+    public void JunkPrefixedCompleteArchiveMatchesStartHeader()
+    {
+        const int junkBytes = 4096;
+        string path = WithLeadingJunk("Secret.7z", "junk.7z", junkBytes);
+        long originalLength = new FileInfo(fixture.Archive("Secret.7z")).Length;
+
+        ArchiveTruncation.Result result = ArchiveTruncation.Inspect(path);
+
+        Assert.True(result.Applies);
+        Assert.False(result.IsTruncated);
+        Assert.Equal(originalLength + junkBytes, result.ExpectedBytes);
+        Assert.Equal(result.ExpectedBytes, result.ActualBytes);
+    }
+
+    /// <summary>前置杂数据 + 尾部被截：仍要按「归档起点 + 起始头声明的总长」抓到</summary>
+    [Fact]
+    public void JunkPrefixedTruncatedTailIsDetected()
+    {
+        string path = WithLeadingJunk("Secret.7z", "junk-cut.7z", 4096);
+        var info = new FileInfo(path);
+        using (var stream = info.Open(FileMode.Open, FileAccess.ReadWrite))
+        {
+            stream.SetLength(info.Length - 1000);
+        }
+
+        ArchiveTruncation.Result result = ArchiveTruncation.Inspect(path);
+
+        Assert.True(result.Applies);
+        Assert.True(result.IsTruncated);
+        Assert.Equal(new FileInfo(path).Length, result.ActualBytes);
+        Assert.True(result.ExpectedBytes > result.ActualBytes);
+    }
+
+    /// <summary>端到端：前置杂数据 + 截断，同样必须以退出码 1 报「归档不完整」</summary>
+    [Fact]
+    public void JunkPrefixedTruncatedArchiveFailsFastInEndToEnd()
+    {
+        string path = WithLeadingJunk("Secret.7z", "junk-broken.7z", 8192);
+        var info = new FileInfo(path);
+        using (var stream = info.Open(FileMode.Open, FileAccess.ReadWrite))
+        {
+            stream.SetLength(info.Length - 4096);
+        }
+
+        string dict = Path.Combine(directory, "dict.txt");
+        File.WriteAllText(dict, "wrong1\nwrong2\n");
+
+        var (exitCode, output) = TestProcessRunner.RunTool(
+            $"-D \"{dict}\" -F \"{path}\" -NoGpu -NoQuery -NoReport",
+            new SilentTestOutput());
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains((new FileInfo(fixture.Archive("Secret.7z")).Length + 8192).ToString(), output);
+    }
+
+    private string WithLeadingJunk(string sourceName, string targetName, int junkBytes)
+    {
+        string target = Path.Combine(directory, targetName);
+        var junk = new byte[junkBytes];
+        new Random(11).NextBytes(junk);
+
+        using var output = File.Create(target);
+        output.Write(junk);
+        using var input = File.OpenRead(fixture.Archive(sourceName));
+        input.CopyTo(output);
+
+        return target;
+    }
+
+    /// <summary>RAR SFX（签名不在偏移 0）不是 7z，本类不参与</summary>
+    [Fact]
+    public void RarSfxIsNotApplicable()
     {
         Assert.False(ArchiveTruncation.Inspect(fixture.Archive("RarSfx.exe")).Applies);
     }

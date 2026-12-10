@@ -16,8 +16,12 @@ namespace ArchivePasswordTestTool
     /// ZIP 走中央目录校验、RAR 需解析结束头（后者还要处理头部加密），不在本类。
     /// </para>
     /// <para>
-    /// 不适用（返回 <see langword="null"/>）的情形：签名不在偏移 0（SFX 封装）、
-    /// 文件短于 32 字节、文件不存在或读失败。判断「比预期短」才报，比预期长（夹带数据）不报。
+    /// 签名偏移由 <see cref="ArchiveFormatDetector"/> 给出（普通包为 0，SFX/前置杂数据为
+    /// 扫描到的位置），推算的长度从该偏移起算；偏移无法确定或签名校验不过即视为不适用。
+    /// </para>
+    /// <para>
+    /// 不适用（返回 <see langword="null"/>）的情形：不是 7z、文件短于 32 字节、
+    /// 文件不存在或读失败。判断「比预期短」才报，比预期长（夹带数据）不报。
     /// </para>
     /// </summary>
     internal static class ArchiveTruncation
@@ -44,7 +48,7 @@ namespace ArchivePasswordTestTool
                     return default;
                 }
 
-                byte[]? startHeader = ReadStartHeader(firstPath);
+                byte[]? startHeader = ReadStartHeader(firstPath, out long startOffset);
                 if (startHeader is null)
                 {
                     return default;
@@ -53,13 +57,19 @@ namespace ArchivePasswordTestTool
                 ulong nextHeaderOffset = BinaryPrimitives.ReadUInt64LittleEndian(startHeader.AsSpan(NextHeaderOffsetPosition));
                 ulong nextHeaderSize = BinaryPrimitives.ReadUInt64LittleEndian(startHeader.AsSpan(NextHeaderOffsetPosition + 8));
 
-                // 恶意/损坏的头可能给出天文数字：超过 long 范围或超过 1 TiB 一律视为不可信，
-                // 宁可退回旧行为（交给 7-Zip 自己报错），也不拿它去吓用户
-                ulong expected = unchecked((ulong)StartHeaderSize + nextHeaderOffset + nextHeaderSize);
-                if (nextHeaderOffset > long.MaxValue || nextHeaderSize > long.MaxValue || expected > 1UL << 40)
+                // 恶意/损坏的头可能给出天文数字：超过 1 TiB 一律视为不可信，
+                // 宁可退回旧行为（交给 7-Zip 自己报错），也不拿它去吓用户。
+                // 偏移与两个长度都先各限一次再加，避免 ulong 溢出绕过上限判断
+                const ulong Limit = 1UL << 40;
+                ulong expected = (ulong)startOffset + StartHeaderSize;
+                if (nextHeaderOffset > Limit || nextHeaderSize > Limit
+                    || expected + nextHeaderOffset > Limit
+                    || expected + nextHeaderOffset + nextHeaderSize > Limit)
                 {
                     return default;
                 }
+
+                expected += nextHeaderOffset + nextHeaderSize;
 
                 long actual = SumVolumeLengths(firstPath);
 
@@ -72,11 +82,28 @@ namespace ArchivePasswordTestTool
             }
         }
 
-        /// <summary>读 32 字节起始头；签名不在偏移 0 或读不满时返回 null</summary>
-        private static byte[]? ReadStartHeader(string path)
+        /// <summary>
+        /// 读 32 字节起始头；签名偏移取格式检测结论（普通包 0、SFX/前置杂数据为扫描位置），
+        /// 读不满或该偏移处签名不符时返回 null。
+        /// </summary>
+        private static byte[]? ReadStartHeader(string path, out long startOffset)
         {
+            startOffset = 0;
+
+            (Guid format, long offset) = ArchiveFormatDetector.DetectArchiveFormat(path);
+            if (format != SevenZipGuids.CLSID_CFormat7z || offset < 0)
+            {
+                return null;
+            }
+
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (offset + StartHeaderSize > stream.Length)
+            {
+                return null;
+            }
+
             var buffer = new byte[StartHeaderSize];
+            stream.Position = offset;
             int read = stream.ReadAtLeast(buffer, StartHeaderSize, throwOnEndOfStream: false);
 
             if (read < StartHeaderSize)
@@ -84,7 +111,13 @@ namespace ArchivePasswordTestTool
                 return null;
             }
 
-            return buffer.AsSpan(0, SevenZipSignature.Length).SequenceEqual(SevenZipSignature) ? buffer : null;
+            if (!buffer.AsSpan(0, SevenZipSignature.Length).SequenceEqual(SevenZipSignature))
+            {
+                return null;
+            }
+
+            startOffset = offset;
+            return buffer;
         }
 
         /// <summary>

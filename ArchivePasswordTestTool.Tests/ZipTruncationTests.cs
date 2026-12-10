@@ -105,11 +105,58 @@ public sealed class ZipTruncationTests(TestDataFixture fixture) : IDisposable
         Assert.False(ZipTruncation.Inspect(fixture.Archive("Payload.bin")).Applies);
     }
 
-    /// <summary>SFX/自解压：签名不在偏移 0，留给 7-Zip 自己判断</summary>
+    /// <summary>RAR SFX（签名不在偏移 0）不是 ZIP，本类不参与</summary>
     [Fact]
-    public void SfxIsNotApplicable()
+    public void RarSfxIsNotApplicable()
     {
         Assert.False(ZipTruncation.Inspect(fixture.Archive("RarSfx.exe")).Applies);
+    }
+
+    /// <summary>
+    /// 前置杂数据：中央目录里的偏移相对归档起点，必须加上格式检测给出的起点，
+    /// 否则「目录末端」会落在 EOCD 之前，被误判成目录被截断。
+    /// </summary>
+    [Fact]
+    public void JunkPrefixedCompleteZipIsNotFlagged()
+    {
+        string path = WithLeadingJunk("SecretZip.zip", "junk.zip", 4096);
+
+        ZipTruncation.Result result = ZipTruncation.Inspect(path);
+
+        Assert.True(result.Applies);
+        Assert.False(result.IsTruncated, $"expected={result.ExpectedBytes} actual={result.ActualBytes}");
+    }
+
+    /// <summary>前置杂数据 + 尾部被切：结束记录随之消失，必须报残缺</summary>
+    [Fact]
+    public void JunkPrefixedTruncatedZipIsDetected()
+    {
+        string path = WithLeadingJunk("SecretZip.zip", "junk-cut.zip", 4096);
+        var info = new FileInfo(path);
+        using (var stream = info.Open(FileMode.Open, FileAccess.ReadWrite))
+        {
+            stream.SetLength(info.Length - 200);
+        }
+
+        ZipTruncation.Result result = ZipTruncation.Inspect(path);
+
+        Assert.True(result.Applies);
+        Assert.True(result.IsTruncated);
+        Assert.True(result.EndRecordMissing);
+    }
+
+    private string WithLeadingJunk(string sourceName, string targetName, int junkBytes)
+    {
+        string target = Path.Combine(directory, targetName);
+        var junk = new byte[junkBytes];
+        new Random(13).NextBytes(junk);
+
+        using var output = File.Create(target);
+        output.Write(junk);
+        using var input = File.OpenRead(fixture.Archive(sourceName));
+        input.CopyTo(output);
+
+        return target;
     }
 
     /// <summary>端到端：截断的 ZIP 必须以退出码 1 报错，而不是跑完说「未找到密码」；断言只看 ZIP 字样，不绑语言</summary>

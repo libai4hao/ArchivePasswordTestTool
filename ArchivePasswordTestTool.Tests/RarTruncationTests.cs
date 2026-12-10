@@ -92,10 +92,60 @@ public sealed class RarTruncationTests(TestDataFixture fixture) : IDisposable
         Assert.False(RarTruncation.Inspect(fixture.Archive("Rar5HeaderSplit.part1.rar")).Applies);
     }
 
+    /// <summary>
+    /// SFX：块链从格式检测给出的偏移起走（4 KB MZ 桩之后才是归档），
+    /// 完整包不能被当成残缺，也不能因为不在偏移 0 就整段放弃检查。
+    /// </summary>
     [Fact]
-    public void SfxIsNotApplicable()
+    public void SfxIsInspectedFromItsOffset()
     {
-        Assert.False(RarTruncation.Inspect(fixture.Archive("RarSfx.exe")).Applies);
+        RarTruncation.Result result = RarTruncation.Inspect(fixture.Archive("RarSfx.exe"));
+
+        Assert.True(result.Applies);
+        Assert.False(result.IsTruncated, $"offset={result.Offset}");
+    }
+
+    /// <summary>前置杂数据：起点由格式检测给出，完整包不能被算成残缺</summary>
+    [Fact]
+    public void JunkPrefixedCompleteRarIsNotFlagged()
+    {
+        string path = WithLeadingJunk(4096);
+
+        RarTruncation.Result result = RarTruncation.Inspect(path);
+
+        Assert.True(result.Applies);
+        Assert.False(result.IsTruncated, $"offset={result.Offset}");
+    }
+
+    /// <summary>前置杂数据 + 尾部被切：越过末尾的数据区仍要被抓到</summary>
+    [Fact]
+    public void JunkPrefixedCutTailIsDetected()
+    {
+        string path = WithLeadingJunk(4096);
+        var info = new FileInfo(path);
+        using (var stream = info.Open(FileMode.Open, FileAccess.ReadWrite))
+        {
+            stream.SetLength(info.Length - 100);
+        }
+
+        RarTruncation.Result result = RarTruncation.Inspect(path);
+
+        Assert.True(result.Applies);
+        Assert.True(result.IsTruncated);
+    }
+
+    private string WithLeadingJunk(int junkBytes)
+    {
+        string target = Path.Combine(directory, "junk-single.rar");
+        var junk = new byte[junkBytes];
+        new Random(17).NextBytes(junk);
+
+        using var output = File.Create(target);
+        output.Write(junk);
+        using var input = File.OpenRead(fixture.Archive("Rar5Single.rar"));
+        input.CopyTo(output);
+
+        return target;
     }
 
     [Fact]

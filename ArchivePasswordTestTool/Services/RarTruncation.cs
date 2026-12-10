@@ -14,7 +14,11 @@ namespace ArchivePasswordTestTool
     /// 只能顺序走块链——好在走块只需要「头体长度 + dataSize」，不需要解密、不需要解压。
     /// </para>
     /// <para>
-    /// 一律「不适用」退回旧行为的情形：签名不在偏移 0（SFX/自解压）、头被加密
+    /// 归档起点由 <see cref="ArchiveFormatDetector"/> 给出（普通包为 0，SFX/前置杂数据为
+    /// 扫描到的位置），块链从该偏移起算；多卷仍按各卷拼接后的逻辑流走。
+    /// </para>
+    /// <para>
+    /// 一律「不适用」退回旧行为的情形：不是 RAR、头被加密
     /// （RAR5 遇到 <c>HEAD_CRYPT</c>、RAR4 主头置了加密标志，此时块头本身是密文）、
     /// 未知块类型、块头大小离谱、走块次数超上限（畸形文件）。完整性检查宁可漏报，不能误报。
     /// </para>
@@ -77,25 +81,28 @@ namespace ArchivePasswordTestTool
                 }
 
                 var reader = new VolumeReader(volumes);
-                if (reader.Length < Rar5Signature.Length)
+
+                // 归档起点由格式检测给出：普通包为 0，SFX/前置杂数据为扫描到的位置
+                (Guid format, long startOffset) = ArchiveFormatDetector.DetectArchiveFormat(volumes[0]);
+
+                if (format == SevenZipGuids.CLSID_CFormatRar5)
                 {
-                    return default;
+                    if (startOffset + Rar5Signature.Length > reader.Length)
+                    {
+                        return default;
+                    }
+
+                    return WalkRar5(reader, startOffset);
                 }
 
-                Span<byte> head = stackalloc byte[Rar5Signature.Length];
-                if (!reader.TryRead(0, head))
+                if (format == SevenZipGuids.CLSID_CFormatRar)
                 {
-                    return default;
-                }
+                    if (startOffset + Rar4Signature.Length > reader.Length)
+                    {
+                        return default;
+                    }
 
-                if (head.SequenceEqual(Rar5Signature))
-                {
-                    return WalkRar5(reader);
-                }
-
-                if (head[..Rar4Signature.Length].SequenceEqual(Rar4Signature))
-                {
-                    return WalkRar4(reader);
+                    return WalkRar4(reader, startOffset);
                 }
 
                 return default;
@@ -111,9 +118,9 @@ namespace ArchivePasswordTestTool
         /// <c>type vint / flags vint / [extraSize vint] / [dataSize vint]</c>；
         /// 数据区紧随头之后，长度为 <c>dataSize</c>。
         /// </summary>
-        private static Result WalkRar5(VolumeReader reader)
+        private static Result WalkRar5(VolumeReader reader, long startOffset)
         {
-            long position = Rar5Signature.Length;
+            long position = startOffset + Rar5Signature.Length;
             var probe = new byte[16];
 
             for (int guard = 0; guard < MaxBlocks; guard++)
@@ -228,9 +235,9 @@ namespace ArchivePasswordTestTool
         /// RAR4 块链：<c>CRC(2) + type(1) + flags(2) + headSize(2)</c>，<c>headSize</c> 含 7 字节固定头、
         /// 文件名、盐与服务块的数据区；<b>只有文件块另有 <c>PACK_SIZE</c> 字节的数据区</b>跟在其后。
         /// </summary>
-        private static Result WalkRar4(VolumeReader reader)
+        private static Result WalkRar4(VolumeReader reader, long startOffset)
         {
-            long position = Rar4Signature.Length;
+            long position = startOffset + Rar4Signature.Length;
             var probe = new byte[11];
 
             for (int guard = 0; guard < MaxBlocks; guard++)

@@ -18,15 +18,14 @@ namespace ArchivePasswordTestTool
     /// </list>
     /// </para>
     /// <para>
-    /// 只处理签名位于偏移 0 的 ZIP（含 <c>.zip.001</c> 分卷，按各卷之和计算）。
+    /// 归档起点由 <see cref="ArchiveFormatDetector"/> 给出（普通包为 0，SFX/前置杂数据为
+    /// 扫描到的位置），中央目录里声明的相对偏移一律加上这个起点再与实际字节数比。
     /// SFX/自解压（开头是 PE）、ZIP64 解析不出、读失败，一律「不适用」，退回旧行为——
     /// 完整性检查宁可漏报，也不能把好包判成坏包。
     /// </para>
     /// </summary>
     internal static class ZipTruncation
     {
-        private static readonly byte[] LocalHeaderSignature = [0x50, 0x4B, 0x03, 0x04];
-        private static readonly byte[] EmptyArchiveSignature = [0x50, 0x4B, 0x05, 0x06];
         private static readonly byte[] EocdSignature = [0x50, 0x4B, 0x05, 0x06];
         private static readonly byte[] Zip64LocatorSignature = [0x50, 0x4B, 0x06, 0x07];
         private static readonly byte[] Zip64EocdSignature = [0x50, 0x4B, 0x06, 0x06];
@@ -66,7 +65,8 @@ namespace ArchivePasswordTestTool
                     return default;
                 }
 
-                if (!StartsWith(volumes[0], LocalHeaderSignature) && !StartsWith(volumes[0], EmptyArchiveSignature))
+                (Guid format, long startOffset) = ArchiveFormatDetector.DetectArchiveFormat(volumes[0]);
+                if (format != SevenZipGuids.CLSID_CFormatZip)
                 {
                     return default;
                 }
@@ -90,7 +90,7 @@ namespace ArchivePasswordTestTool
                     return new Result(true, true, declaredEnd, actual, EndRecordMissing: false);
                 }
 
-                if (!TryReadCentralDirectoryRange(tail, tailStart, eocd, out long centralDirectoryEnd))
+                if (!TryReadCentralDirectoryRange(tail, tailStart, eocd, startOffset, out long centralDirectoryEnd))
                 {
                     // ZIP64 结构没解析出来就不猜：宁可漏报
                     return default;
@@ -142,8 +142,14 @@ namespace ArchivePasswordTestTool
         /// <summary>
         /// 读中央目录区间末端（绝对文件偏移）。ZIP64 时从 EOCD64 取真实值；
         /// 解析不出（结构不在窗口内、签名对不上）返回 false。
+        /// <para>
+        /// 归档内声明的偏移按规范相对归档起点：非 ZIP64 的 <c>offset</c> 一定加
+        /// <paramref name="startOffset"/>；EOCD64 里的偏移两种写法都见过（相对起点 / 文件绝对），
+        /// 与 EOCD64 自身位置对得上的那一种才算数。
+        /// </para>
         /// </summary>
-        private static bool TryReadCentralDirectoryRange(byte[] tail, long tailStart, int eocd, out long end)
+        private static bool TryReadCentralDirectoryRange(
+            byte[] tail, long tailStart, int eocd, long startOffset, out long end)
         {
             end = 0;
 
@@ -155,7 +161,7 @@ namespace ArchivePasswordTestTool
 
             if (!zip64)
             {
-                end = (long)offset + size;
+                end = startOffset + (long)offset + size;
                 return true;
             }
 
@@ -167,7 +173,7 @@ namespace ArchivePasswordTestTool
 
             ulong eocd64Offset = BinaryPrimitives.ReadUInt64LittleEndian(tail.AsSpan(locator + 8));
 
-            // EOCD64 紧邻 locator 之前、长度固定；位置还要与 locator 里声明的绝对偏移对上，
+            // EOCD64 紧邻 locator 之前、长度固定；位置还要与 locator 里声明的偏移对上，
             // 否则说明窗口截断方式不对，宁可不判
             int eocd64 = locator - Zip64EocdLength;
             if (eocd64 < 0 || !tail.AsSpan(eocd64, Zip64EocdSignature.Length).SequenceEqual(Zip64EocdSignature))
@@ -175,7 +181,19 @@ namespace ArchivePasswordTestTool
                 return false;
             }
 
-            if (eocd64Offset != (ulong)(tailStart + eocd64))
+            long absoluteEocd64 = tailStart + eocd64;
+            long baseOffset;
+
+            if (eocd64Offset == (ulong)absoluteEocd64)
+            {
+                baseOffset = 0;
+            }
+            else if (absoluteEocd64 >= startOffset
+                && eocd64Offset == (ulong)(absoluteEocd64 - startOffset))
+            {
+                baseOffset = startOffset;
+            }
+            else
             {
                 return false;
             }
@@ -188,7 +206,7 @@ namespace ArchivePasswordTestTool
                 return false;
             }
 
-            end = (long)offset64 + (long)size64;
+            end = baseOffset + (long)offset64 + (long)size64;
             return true;
         }
 
@@ -224,12 +242,5 @@ namespace ArchivePasswordTestTool
             return result;
         }
 
-        private static bool StartsWith(string path, byte[] signature)
-        {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            var buffer = new byte[signature.Length];
-            return stream.ReadAtLeast(buffer, signature.Length, throwOnEndOfStream: false) == signature.Length
-                && buffer.AsSpan().SequenceEqual(signature);
-        }
     }
 }
