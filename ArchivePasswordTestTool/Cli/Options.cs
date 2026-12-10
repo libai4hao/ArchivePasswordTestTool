@@ -24,6 +24,12 @@ namespace ArchivePasswordTestTool
         /// <summary>测试前是否请求在线字典（默认开启，-NoQuery 关闭）</summary>
         public bool QueryOnline { get; init; }
 
+        /// <summary>
+        /// 是否把归档数据单独拷成 <c>&lt;名称&gt;[clean]&lt;扩展名&gt;</c>（-SeparateArchive）。
+        /// 默认关闭：测密不需要它（7-Zip 自己跳过前置与尾随数据），而写出一份副本属于用户该自己决定的磁盘开销。
+        /// </summary>
+        public bool SeparateArchive { get; init; }
+
         /// <summary>找到密码后是否回传（默认开启，-NoReport 关闭）</summary>
         public bool ReportOnline { get; init; }
 
@@ -187,6 +193,7 @@ namespace ArchivePasswordTestTool
                 OnlineServiceUrl = Arguments.GetParameter(args, "Api", OnlineService.DefaultServiceUrl).Replace("\"", "").Trim().TrimEnd('/'),
                 QueryOnline = !HasFlag(args, "NoQuery"),
                 ReportOnline = !HasFlag(args, "NoReport"),
+                SeparateArchive = HasFlag(args, "SeparateArchive"),
                 NoGpu = HasFlag(args, "NoGpu")
                     || Environment.GetEnvironmentVariable("APTT_GPU") == "0",
                 ExtractEnabled = !HasFlag(args, "NoExtract")

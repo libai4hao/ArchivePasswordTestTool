@@ -157,6 +157,21 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
   <data name="ArchiveRarTruncated" xml:space="preserve">
     <value>Archive RAR incomplète (probablement tronquée) : le bloc à l'offset {0} est coupé</value>
   </data>
+  <data name="SeparateArchiveFailed" xml:space="preserve">
+    <value>Échec de la séparation des données de l'archive : {0}</value>
+  </data>
+  <data name="SeparateArchiveUnknownEnd" xml:space="preserve">
+    <value>Impossible de déterminer la fin de l'archive pour ce format — ignoré</value>
+  </data>
+  <data name="SeparateArchiveNotNeeded" xml:space="preserve">
+    <value>Aucune donnée superflue avant ou après l'archive — rien à séparer</value>
+  </data>
+  <data name="SeparateArchiveWritten" xml:space="preserve">
+    <value>Données de l'archive écrites dans : {0}</value>
+  </data>
+  <data name="SeparateArchiveMultiVolume" xml:space="preserve">
+    <value>Impossible de séparer une archive multi-volume (données réparties sur plusieurs fichiers) — ignoré</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Utilisation de 7-Zip installé : {0}</value>
   </data>

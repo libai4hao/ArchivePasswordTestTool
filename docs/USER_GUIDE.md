@@ -58,6 +58,7 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `-NoExtract` | 只报密码、不写盘（等同 `APTT_EXTRACT=0`） | 解压开启 |
 | `-X <目录>` | 指定解压根目录 | 压缩包所在目录 |
 | `-Overwrite` | 目标非空时逐文件覆盖同名文件（**不清空目录**） | 非空即停手 |
+| `-SeparateArchive` | 把归档部分单独拷成 `<名称>[clean]<扩展名>`（用于「文件 5MB、包内只有 2MB」这类夹带数据的情形）；分卷、终点不可知的格式、本来没有多余数据时明确跳过 | 关闭 |
 | `-StrictMembers` | 成员路径非法时整包失败 | 跳过该成员继续 |
 
 两条保护提示（原文）：

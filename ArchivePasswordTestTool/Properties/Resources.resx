@@ -157,6 +157,21 @@ Please download and install 7-Zip first.</value>
   <data name="ArchiveRarTruncated" xml:space="preserve">
     <value>Incomplete RAR archive (probably truncated): the block at offset {0} is cut off</value>
   </data>
+  <data name="SeparateArchiveFailed" xml:space="preserve">
+    <value>Failed to separate archive data: {0}</value>
+  </data>
+  <data name="SeparateArchiveUnknownEnd" xml:space="preserve">
+    <value>Cannot determine where the archive ends for this format — skipped</value>
+  </data>
+  <data name="SeparateArchiveNotNeeded" xml:space="preserve">
+    <value>Archive has no extra leading or trailing data — nothing to separate</value>
+  </data>
+  <data name="SeparateArchiveWritten" xml:space="preserve">
+    <value>Archive data written to: {0}</value>
+  </data>
+  <data name="SeparateArchiveMultiVolume" xml:space="preserve">
+    <value>Cannot separate a multi-volume archive (its data is spread over several files) — skipped</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Using installed 7-Zip: {0}</value>
   </data>

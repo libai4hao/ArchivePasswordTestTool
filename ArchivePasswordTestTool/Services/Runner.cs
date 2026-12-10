@@ -121,6 +121,13 @@ namespace ArchivePasswordTestTool
             using var archiveContext = new ArchiveContext(options.SevenZipDllPath, archivePath, password: null);
             var archiveInfo = archiveContext.Info;
 
+            // 显式要求时把归档部分单独拷出来。放在加密判断之前：
+            // 「这个文件里哪部分才是归档」与加不加密无关，未加密的包同样值得导出一份
+            if (options.SeparateArchive)
+            {
+                TrySeparateArchive();
+            }
+
             if (!archiveInfo.IsEncrypted)
             {
                 archiveEncrypted = false;
@@ -459,6 +466,46 @@ namespace ArchivePasswordTestTool
                 : timedOut ? StageStatus.Timeout
                 : StageStatus.Exhausted;
             return new StageOutcome(stage.Name, status, tested, watch.Elapsed, found);
+        }
+
+        /// <summary>
+        /// 把归档数据单独拷成 <c>&lt;名称&gt;[clean]&lt;扩展名&gt;</c>（<c>-SeparateArchive</c>）。
+        /// <para>
+        /// 三种情形明确拒绝而不是尽力而为：分卷（多个文件拼成的流，切出单文件既不符合格式也不符合预期）、
+        /// 终点算不出来（该格式尾部无法从结构上确认）、本来就没有夹带数据（写一份等大副本纯属浪费磁盘）。
+        /// </para>
+        /// </summary>
+        private void TrySeparateArchive()
+        {
+            try
+            {
+                if (VolumeSet.EnumerateSequence(archivePath).Count > 1)
+                {
+                    Ui.WriteWarning(Resources.SeparateArchiveMultiVolume);
+                    return;
+                }
+
+                if (!ArchiveExtent.TryGet(archivePath, out long start, out long end))
+                {
+                    Ui.WriteWarning(Resources.SeparateArchiveUnknownEnd);
+                    return;
+                }
+
+                long length = new FileInfo(archivePath).Length;
+                if (start == 0 && end >= length)
+                {
+                    Ui.WriteWarning(Resources.SeparateArchiveNotNeeded);
+                    return;
+                }
+
+                string target = ArchiveExtent.BuildTargetPath(archivePath);
+                ArchiveExtent.Write(archivePath, start, end, target);
+                Ui.WriteNote(string.Format(Resources.SeparateArchiveWritten, target));
+            }
+            catch (Exception ex)
+            {
+                Ui.WriteWarning(string.Format(Resources.SeparateArchiveFailed, ex.Message));
+            }
         }
 
         private TestOutcome BuildOutcome(bool inspected)

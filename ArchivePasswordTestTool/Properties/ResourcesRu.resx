@@ -157,6 +157,21 @@
   <data name="ArchiveRarTruncated" xml:space="preserve">
     <value>RAR-архив неполон (вероятно, обрезан): блок по смещению {0} обрывается</value>
   </data>
+  <data name="SeparateArchiveFailed" xml:space="preserve">
+    <value>Не удалось выделить данные архива: {0}</value>
+  </data>
+  <data name="SeparateArchiveUnknownEnd" xml:space="preserve">
+    <value>Не удалось определить конец архива для этого формата — пропущено</value>
+  </data>
+  <data name="SeparateArchiveNotNeeded" xml:space="preserve">
+    <value>Лишних данных до или после архива нет — разделять нечего</value>
+  </data>
+  <data name="SeparateArchiveWritten" xml:space="preserve">
+    <value>Данные архива записаны в: {0}</value>
+  </data>
+  <data name="SeparateArchiveMultiVolume" xml:space="preserve">
+    <value>Многотомный архив нельзя разделить (данные в нескольких файлах) — пропущено</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>Используется установленный 7-Zip: {0}</value>
   </data>

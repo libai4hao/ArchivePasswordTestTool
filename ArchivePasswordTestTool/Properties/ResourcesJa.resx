@@ -157,6 +157,21 @@
   <data name="ArchiveRarTruncated" xml:space="preserve">
     <value>RAR アーカイブが不完全です（切り詰められた可能性）：オフセット {0} のブロックが途中で切れています</value>
   </data>
+  <data name="SeparateArchiveFailed" xml:space="preserve">
+    <value>アーカイブ部分の書き出しに失敗しました：{0}</value>
+  </data>
+  <data name="SeparateArchiveUnknownEnd" xml:space="preserve">
+    <value>この形式ではアーカイブの終端を特定できません — スキップ</value>
+  </data>
+  <data name="SeparateArchiveNotNeeded" xml:space="preserve">
+    <value>アーカイブ前後に余分なデータがないため、分離は不要です</value>
+  </data>
+  <data name="SeparateArchiveWritten" xml:space="preserve">
+    <value>アーカイブ部分を書き出しました：{0}</value>
+  </data>
+  <data name="SeparateArchiveMultiVolume" xml:space="preserve">
+    <value>分割アーカイブは分離できません（データが複数ファイルに分散）— スキップ</value>
+  </data>
   <data name="UsingInstalledSevenZip" xml:space="preserve">
     <value>インストール済みの 7-Zip を使用します: {0}</value>
   </data>

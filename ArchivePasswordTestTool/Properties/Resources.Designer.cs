@@ -134,6 +134,61 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Cannot separate a multi-volume archive (its data is spread over several files) — skipped 的本地化字符串。
+        /// </summary>
+        public static string SeparateArchiveMultiVolume
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("SeparateArchiveMultiVolume", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Cannot determine where the archive ends for this format — skipped 的本地化字符串。
+        /// </summary>
+        public static string SeparateArchiveUnknownEnd
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("SeparateArchiveUnknownEnd", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Archive has no extra leading or trailing data — nothing to separate 的本地化字符串。
+        /// </summary>
+        public static string SeparateArchiveNotNeeded
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("SeparateArchiveNotNeeded", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Archive data written to: {0} 的本地化字符串。
+        /// </summary>
+        public static string SeparateArchiveWritten
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("SeparateArchiveWritten", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Failed to separate archive data: {0} 的本地化字符串。
+        /// </summary>
+        public static string SeparateArchiveFailed
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("SeparateArchiveFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 {0} is not an encrypted archive. 的本地化字符串。
         /// </summary>
         public static string ArchiveNotEncrypted
