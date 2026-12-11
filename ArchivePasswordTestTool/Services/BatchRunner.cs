@@ -175,7 +175,12 @@ namespace ArchivePasswordTestTool
                     if (ResumePlan.TryLoad(options.JsonPath, fingerprint, out ResumePlan loaded, out string problem))
                     {
                         resume = loaded;
-                        Ui.WriteNote(string.Format(Resources.ResumeSummary, loaded.FoundCount));
+                        // 0 个已找到时不打这行：会读成「续跑什么都没做」，而阶段级跳过另有提示
+                        if (loaded.FoundCount > 0)
+                        {
+                            Ui.WriteNote(string.Format(Resources.ResumeSummary, loaded.FoundCount));
+                        }
+
                         if (!loaded.StagesUsable)
                         {
                             Ui.WriteWarning(Resources.ResumeDictionaryChanged);
