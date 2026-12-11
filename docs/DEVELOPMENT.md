@@ -262,6 +262,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E20 | `-Exclude`/`-Ext` 只作用于目录扫描，`-F`/`-FileList` 点名的文件永远照跑（规则写错时必须还能得到真实结果）；`-Ext` 分卷按基础扩展名判断（`-Ext 7z` 放行 `a.7z.001`）；`-FileList` 条目缺失即报错，相对路径相对清单所在目录 | `ArchiveSelection` / `ArchiveFileList` / `ArchiveEnumerator` | `ArchiveSelectionTests` / `BatchInputEndToEndTests` |
 | E21 | `-Config` 只认显式路径、未知键报错、路径相对配置文件目录、CLI 永远压过配置；一次性候选参数刻意不进配置 | `ConfigFile` / `Options.Parse` | `ConfigFileTests` |
 | E22 | `-Log` 是跨运行追加的 TSV 流水（与账本的「快照重写」分工明确），制表符/换行在写入前替换成空格，写失败只提示一次；`-Scan` 走独立分支（不建字典、不进备用屏，输出即交付物），账本 `status=scanned` 单独成类，严格模式扫描错误返回 3 | `RunLogWriter` / `Scanner` / `BatchRunner` | `RunLogTests` / `ScanTests` / `LedgerTests.ScannedOutcomeHasOwnStatusAndCount` |
+| E23 | ZIP 截断判读对**瞬时占用**（`IOException` / `UnauthorizedAccessException`）重试 3 次、40/80 ms 退避；结构解析失败仍按「不适用」。理由：`Inspect` 的 catch-all 会把杀软/同步盘短暂持有句柄变成「本类不适用」，等于把可能残缺的包放行为正常包（CI 上偶发过一次） | `ZipTruncation.Inspect` | `ZipTruncationTests` |
 
 ### 最容易被误解的几条
 
