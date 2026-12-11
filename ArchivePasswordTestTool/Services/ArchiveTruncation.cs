@@ -39,7 +39,35 @@ namespace ArchivePasswordTestTool
             internal bool IsTruncated => Applies && ActualBytes < ExpectedBytes;
         }
 
+        /// <summary>
+        /// 打开/读取被临时占用时重试的次数，理由同 <see cref="ZipTruncation"/>：
+        /// 只读判读重试不改变结论，但不重试会让杀软/同步盘的短时句柄把「可能残缺」静默变成「不适用」。
+        /// </summary>
+        private const int ReadAttempts = 3;
+
+        /// <summary>重试间隔，按尝试次数线性退避</summary>
+        private const int RetryDelayMilliseconds = 40;
+
         internal static Result Inspect(string firstPath)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return InspectOnce(firstPath);
+                }
+                catch (Exception exception) when (attempt < ReadAttempts && IsTransient(exception))
+                {
+                    Thread.Sleep(RetryDelayMilliseconds * attempt);
+                }
+            }
+        }
+
+        /// <summary>只对「瞬时打不开/读不到」重试</summary>
+        private static bool IsTransient(Exception exception) =>
+            exception is IOException or UnauthorizedAccessException;
+
+        private static Result InspectOnce(string firstPath)
         {
             try
             {
