@@ -139,10 +139,16 @@ public sealed class ZipTruncationTests(TestDataFixture fixture) : IDisposable
         }
 
         ZipTruncation.Result result = ZipTruncation.Inspect(path);
+        (Guid format, long offset) = ArchiveFormatDetector.DetectArchiveFormat(path);
 
-        Assert.True(result.Applies);
-        Assert.True(result.IsTruncated);
-        Assert.True(result.EndRecordMissing);
+        // 诊断信息刻意只含长度/格式/偏移，不含路径：CI 上偶发「不适用」时要能一眼看出是哪一步丢了
+        string diagnostics = $"len={new FileInfo(path).Length} format={format} offset={offset} " +
+            $"applies={result.Applies} truncated={result.IsTruncated} expected={result.ExpectedBytes} " +
+            $"actual={result.ActualBytes} eocdMissing={result.EndRecordMissing}";
+
+        Assert.True(result.Applies, diagnostics);
+        Assert.True(result.IsTruncated, diagnostics);
+        Assert.True(result.EndRecordMissing, diagnostics);
     }
 
     private string WithLeadingJunk(string sourceName, string targetName, int junkBytes)

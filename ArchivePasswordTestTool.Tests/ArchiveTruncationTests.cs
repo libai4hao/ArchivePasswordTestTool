@@ -139,11 +139,16 @@ public sealed class ArchiveTruncationTests(TestDataFixture fixture) : IDisposabl
         }
 
         ArchiveTruncation.Result result = ArchiveTruncation.Inspect(path);
+        (Guid format, long offset) = ArchiveFormatDetector.DetectArchiveFormat(path);
 
-        Assert.True(result.Applies);
-        Assert.True(result.IsTruncated);
+        // 只含长度/格式/偏移，不含路径：CI 偶发「不适用」时要能看出是哪一步丢了
+        string diagnostics = $"len={new FileInfo(path).Length} format={format} offset={offset} " +
+            $"applies={result.Applies} expected={result.ExpectedBytes} actual={result.ActualBytes}";
+
+        Assert.True(result.Applies, diagnostics);
+        Assert.True(result.IsTruncated, diagnostics);
         Assert.Equal(new FileInfo(path).Length, result.ActualBytes);
-        Assert.True(result.ExpectedBytes > result.ActualBytes);
+        Assert.True(result.ExpectedBytes > result.ActualBytes, diagnostics);
     }
 
     /// <summary>端到端：前置杂数据 + 截断，同样必须以退出码 1 报「归档不完整」</summary>
