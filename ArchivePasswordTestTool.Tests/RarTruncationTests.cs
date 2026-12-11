@@ -130,8 +130,11 @@ public sealed class RarTruncationTests(TestDataFixture fixture) : IDisposable
 
         RarTruncation.Result result = RarTruncation.Inspect(path);
 
-        Assert.True(result.Applies);
-        Assert.True(result.IsTruncated);
+        // 诊断信息只含长度/偏移，不含路径：CI 上偶发「不适用」时要能一眼看出是格式探测还是块链走丢了
+        string diagnostics = $"len={info.Length} applies={result.Applies} " +
+            $"truncated={result.IsTruncated} offset={result.Offset}";
+        Assert.True(result.Applies, diagnostics);
+        Assert.True(result.IsTruncated, diagnostics);
     }
 
     private string WithLeadingJunk(int junkBytes)

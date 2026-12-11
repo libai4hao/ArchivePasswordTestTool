@@ -362,7 +362,16 @@ public sealed class TestDataFixture
         });
     }
 
-    /// <summary>写出一组 RAR 样本：先删掉同名基线的旧分卷（<c>stem.part*.rar</c>），再生成。</summary>
+    /// <summary>
+    /// 写出一组 RAR 样本：先写到同目录的暂存名，再逐个替换成正式名，最后清掉不再需要的旧分卷。
+    /// <para>
+    /// 为什么不能直接写正式名：夹具每次构造都会重写 RAR 样本，而另一条并行集合里的读者
+    /// 可能正好在拷这些文件——直接覆盖会让它拷到「已被截断、还没写完」的半成品。
+    /// CI 上的表现是 <c>RarTruncationTests.JunkPrefixedCutTailIsDetected</c> 偶发
+    /// <c>Applies=false</c>（格式探测在残缺样本上当然认不出 RAR）。暂存 + 替换让读者
+    /// 只会看到旧的完整文件或新的完整文件。
+    /// </para>
+    /// </summary>
     private void WriteRarFixture(string name, Rar5WriterOptions options)
     {
         string path = Archive(name);
@@ -372,12 +381,26 @@ public sealed class TestDataFixture
             stem = stem[..^".part1".Length];
         }
 
-        foreach (string stale in Directory.EnumerateFiles(TestDataDir, $"{stem}.part*.rar"))
+        // 暂存名加前缀，避免与正式名混淆；写完后逐个 Move（同卷内替换是原子的）
+        string staging = Path.Combine(TestDataDir, "~" + Path.GetFileName(path));
+        IReadOnlyList<string> staged = Rar5ArchiveWriter.Create(staging, options);
+
+        var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string file in staged)
         {
-            File.Delete(stale);
+            string target = Path.Combine(TestDataDir, Path.GetFileName(file)["~".Length..]);
+            File.Move(file, target, overwrite: true);
+            written.Add(Path.GetFileName(target));
         }
 
-        _ = Rar5ArchiveWriter.Create(path, options);
+        // 旧分卷（例如以前 7 卷、现在 3 卷）在替换完成后才清理，读者任何时刻都有完整一套
+        foreach (string stale in Directory.EnumerateFiles(TestDataDir, $"{stem}.part*.rar"))
+        {
+            if (!written.Contains(Path.GetFileName(stale)))
+            {
+                File.Delete(stale);
+            }
+        }
     }
 
     // ---------- 工具方法 ----------

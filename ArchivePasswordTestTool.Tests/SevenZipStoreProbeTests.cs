@@ -19,10 +19,8 @@ namespace ArchivePasswordTestTool.Tests;
 /// </para>
 /// </summary>
 // 必须进 TestData 集合：本类自带 Lazy<TestDataFixture>，而夹具构造会把 TestData 下的
-// RAR 样本整体重写一遍（TestDataFixture.CreateRarFixtureFiles 刻意覆盖）。与集合内的
-// 截断/端到端用例并行时，读者会拷到正被重写的文件——本地可稳定复现
-// RarTruncationTests.CompleteRarIsNotFlagged(Rar5Split.part1.rar) 失败，
-// CI 上表现为 JunkPrefixedCutTailIsDetected 偶发 Applies=false。
+// RAR 样本整体重写一遍（TestDataFixture.CreateRarFixtureFiles 刻意覆盖）。夹具侧已改成
+// 「暂存后原子替换」，读者不会再拷到半成品；仍留在集合里是为了不重复付出构造开销。
 [Collection(TestDataCollection.Name)]
 public sealed class SevenZipStoreProbeTests
 {
