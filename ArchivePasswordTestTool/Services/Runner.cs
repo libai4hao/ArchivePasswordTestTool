@@ -12,6 +12,19 @@ namespace ArchivePasswordTestTool
     internal sealed record TestJob(string ArchivePath, PasswordDictionary? Dictionary, Options Options);
 
     /// <summary>
+    /// 归档的只读探测快照。开测前一次性取好，供账本（-Json）等机器可读输出使用：
+    /// 账本消费方关心「这是什么包」而不是「程序怎么测的」，因此不复用 ArchiveInfo 的
+    /// 可变标志位（它会在测试过程中被改写，例如 header 加密判定）。
+    /// </summary>
+    internal sealed record ArchiveProbe(
+        string Format,
+        bool Encrypted,
+        bool HeaderEncryption,
+        uint Members,
+        int Volumes,
+        long SizeBytes);
+
+    /// <summary>
     /// 单个压缩包的测试结果。批量编排（BatchRunner）据此决定汇总、结果落盘与退出码。
     /// Error 非空表示该包未能完成（格式不识别、文件损坏、7z.dll 故障等），其余字段无意义。
     /// </summary>
@@ -27,7 +40,8 @@ namespace ArchivePasswordTestTool
         ExtractOutcome? Extract = null,
         string Stage = "",
         IReadOnlyList<StageOutcome>? Stages = null,
-        StageStatus Status = StageStatus.Exhausted)
+        StageStatus Status = StageStatus.Exhausted,
+        ArchiveProbe? Probe = null)
     {
         public static TestOutcome Failed(string archivePath, string error) =>
             new(archivePath, false, true, null, 0, TimeSpan.Zero, string.Empty, error);
@@ -61,6 +75,7 @@ namespace ArchivePasswordTestTool
         private string foundStage = string.Empty;
         private StageStatus ladderStatus = StageStatus.Exhausted;
         private IReadOnlyList<StageOutcome> stageOutcomes = [];
+        private ArchiveProbe? probe;
         private TimeSpan ladderElapsed;
         private bool gpuBelowThresholdNoted;
 
@@ -131,6 +146,15 @@ namespace ArchivePasswordTestTool
 
             using var archiveContext = new ArchiveContext(options.SevenZipDllPath, archivePath, password: null);
             var archiveInfo = archiveContext.Info;
+
+            // 账本用的探测快照：在这里定格，之后 ArchiveInfo 的加密标志会被测试过程改写
+            probe = new ArchiveProbe(
+                archiveInfo.Format,
+                archiveInfo.IsEncrypted,
+                archiveInfo.IsHeaderEncryption,
+                archiveInfo.FileCount,
+                VolumeSet.EnumeratePresent(archivePath).Count,
+                SafeLength(archivePath));
 
             // 显式要求时把归档部分单独拷出来。放在加密判断之前：
             // 「这个文件里哪部分才是归档」与加不加密无关，未加密的包同样值得导出一份
@@ -697,7 +721,21 @@ namespace ArchivePasswordTestTool
                 Extract: extractOutcome,
                 Stage: foundStage,
                 Stages: stageOutcomes,
-                Status: ladderStatus);
+                Status: ladderStatus,
+                Probe: probe);
+        }
+
+        /// <summary>归档体积只用于账本展示：读不到时返回 0，不影响测密</summary>
+        private static long SafeLength(string path)
+        {
+            try
+            {
+                return new FileInfo(path).Length;
+            }
+            catch (Exception)
+            {
+                return 0;
+            }
         }
 
         private bool TryAcquireUiRefresh()

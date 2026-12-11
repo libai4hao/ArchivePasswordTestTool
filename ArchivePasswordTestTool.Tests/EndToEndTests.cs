@@ -798,6 +798,81 @@ public sealed class EndToEndTests(TestDataFixture fx, ITestOutputHelper output)
         Assert.DoesNotContain("GPU ·", Output);
     }
 
+    // ── P1：结构化账本（-Json）、退出码（-StrictExitCodes）、自检（-Check）──
+
+    [Fact]
+    public void JsonLedgerRecordsFoundOutcome()
+    {
+        string ledger = Path.Combine(Path.GetTempPath(), $"aptt-ledger-{Guid.NewGuid():N}.json");
+        try
+        {
+            var (ExitCode, _) = RunTool(
+                $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -Json \"{ledger}\"");
+
+            Assert.Equal(0, ExitCode);
+            Assert.True(File.Exists(ledger), "未生成账本文件");
+
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(ledger));
+            JsonElement root = document.RootElement;
+            Assert.Equal(1, root.GetProperty("targets").GetArrayLength());
+            Assert.Equal(1, root.GetProperty("counts").GetProperty("found").GetInt32());
+
+            JsonElement target = root.GetProperty("targets")[0];
+            Assert.Equal("found", target.GetProperty("status").GetString());
+            Assert.Equal(TestDataFixture.CorrectPassword, target.GetProperty("password").GetString());
+            Assert.Equal("7z", target.GetProperty("probe").GetProperty("format").GetString());
+            Assert.True(target.GetProperty("probe").GetProperty("encrypted").GetBoolean());
+        }
+        finally
+        {
+            try { File.Delete(ledger); } catch { /* 清理失败不影响断言 */ }
+        }
+    }
+
+    [Fact]
+    public void JsonWithoutPathFailsFast()
+    {
+        var (ExitCode, _) = RunTool(
+            $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -Json");
+
+        Assert.Equal(1, ExitCode);
+    }
+
+    /// <summary>默认语义（未找到=0）不变；-StrictExitCodes 才区分 0 / 2</summary>
+    [Theory]
+    [InlineData("Dict7.txt", false, 0)]
+    [InlineData("Dict7.txt", true, 2)]
+    [InlineData("DictOK.txt", true, 0)]
+    public void StrictExitCodesDifferentiatesNotFound(string dictionary, bool strict, int expected)
+    {
+        string extra = strict ? " -StrictExitCodes" : string.Empty;
+        var (ExitCode, _) = RunTool(
+            $"-D \"{fx.Dict(dictionary)}\" -F \"{fx.Archive("Secret.7z")}\"{extra}");
+
+        Assert.Equal(expected, ExitCode);
+    }
+
+    [Fact]
+    public void StrictExitCodesReportsRunErrorAsThree()
+    {
+        var (ExitCode, _) = RunTool(
+            $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("NotAnArchive.exe")}\" -StrictExitCodes");
+
+        Assert.Equal(3, ExitCode);
+    }
+
+    /// <summary>-Check 不需要任何输入即可完成，并在主屏输出 [check] 行</summary>
+    [Fact]
+    public void CheckReportsEnvironmentWithoutInputs()
+    {
+        var (ExitCode, Output) = RunTool("-Check", timeoutMs: 300_000);
+
+        Assert.Equal(0, ExitCode);
+        int checkLines = Output.Split('\n').Count(line => line.Contains("[check]", StringComparison.Ordinal));
+        Assert.True(checkLines >= 3, $"自检输出行不足（{checkLines}）：\n{Output}");
+        Assert.Contains(Program.VersionText, Output);
+    }
+
     /// <summary>无参数启动主程序并经 stdin 依次喳入引导答案，返回退出码与全量输出</summary>
     private (int ExitCode, string Output) RunToolWithStdin(params string[] lines)
     {

@@ -520,4 +520,46 @@
   <data name="FastFilterFallback" xml:space="preserve">
     <value>按 -FallbackFullDecode 对字典做完整解密复核（较慢）</value>
   </data>
+  <data name="CheckHeader" xml:space="preserve">
+    <value>自检：只检查运行环境，不测试任何压缩包。</value>
+  </data>
+  <data name="CheckVersion" xml:space="preserve">
+    <value>[check] 版本: {0}</value>
+  </data>
+  <data name="CheckSevenZipUsable" xml:space="preserve">
+    <value>[check] 7z.dll: {0}（可加载）</value>
+  </data>
+  <data name="CheckSevenZipUnusable" xml:space="preserve">
+    <value>[check] 7z.dll: {0}（无法加载）</value>
+  </data>
+  <data name="CheckSevenZipEmbedded" xml:space="preserve">
+    <value>[check] 7z.dll: 内嵌版可用（{0}）</value>
+  </data>
+  <data name="CheckSevenZipMissing" xml:space="preserve">
+    <value>[check] 7z.dll: 未找到（安装 7-Zip，或用 -lib 指定）</value>
+  </data>
+  <data name="CheckHashcat" xml:space="preserve">
+    <value>[check] hashcat: {0} {1}（{2}）</value>
+  </data>
+  <data name="CheckHashcatUnavailable" xml:space="preserve">
+    <value>[check] hashcat: 不可用 — {0}</value>
+  </data>
+  <data name="CheckCpu" xml:space="preserve">
+    <value>[check] CPU: {0} 逻辑核，并行上限 {1}</value>
+  </data>
+  <data name="CheckLanguage" xml:space="preserve">
+    <value>[check] 界面语言: {0}</value>
+  </data>
+  <data name="CheckDone" xml:space="preserve">
+    <value>[check] 自检完成。</value>
+  </data>
+  <data name="JsonPathRequired" xml:space="preserve">
+    <value>-Json 需要指定输出文件路径。</value>
+  </data>
+  <data name="JsonPathIsDirectory" xml:space="preserve">
+    <value>-Json 指向的是目录，请给出文件路径：{0}</value>
+  </data>
+  <data name="LedgerWriteFailed" xml:space="preserve">
+    <value>JSON 账本写入失败（后续不再提示）：{0}</value>
+  </data>
 </root>

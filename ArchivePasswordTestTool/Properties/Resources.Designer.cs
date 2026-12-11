@@ -1484,5 +1484,131 @@ namespace ArchivePasswordTestTool.Properties
                 return EmbeddedResourceManager.GetString("ExpectFileEntryMissing", resourceCulture);
             }
         }
+
+        /// <summary>查找类似 Environment check — this run does not test any archive. 的本地化字符串（-Check 首行）。</summary>
+        public static string CheckHeader
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("CheckHeader", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 [check] Version: {0} 的本地化字符串（自检版本行）。</summary>
+        public static string CheckVersion
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("CheckVersion", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 [check] 7z.dll: {0} (loadable) 的本地化字符串（7z.dll 可用）。</summary>
+        public static string CheckSevenZipUsable
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("CheckSevenZipUsable", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 [check] 7z.dll: {0} (failed to load) 的本地化字符串（7z.dll 加载失败）。</summary>
+        public static string CheckSevenZipUnusable
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("CheckSevenZipUnusable", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 [check] 7z.dll: embedded copy available ({0}) 的本地化字符串（回退到内嵌副本）。</summary>
+        public static string CheckSevenZipEmbedded
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("CheckSevenZipEmbedded", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 [check] 7z.dll: not found… 的本地化字符串（既无安装也无内嵌）。</summary>
+        public static string CheckSevenZipMissing
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("CheckSevenZipMissing", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 [check] hashcat: {0} {1} ({2}) 的本地化字符串（hashcat 与设备）。</summary>
+        public static string CheckHashcat
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("CheckHashcat", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 [check] hashcat: unavailable — {0} 的本地化字符串（GPU 不可用原因）。</summary>
+        public static string CheckHashcatUnavailable
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("CheckHashcatUnavailable", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 [check] CPU: {0} logical cores, parallelism cap {1} 的本地化字符串。</summary>
+        public static string CheckCpu
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("CheckCpu", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 [check] UI language: {0} 的本地化字符串（自检界面语言行）。</summary>
+        public static string CheckLanguage
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("CheckLanguage", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 [check] Check finished. 的本地化字符串（自检结尾行）。</summary>
+        public static string CheckDone
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("CheckDone", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 -Json needs an output file path. 的本地化字符串（-Json 缺值）。</summary>
+        public static string JsonPathRequired
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("JsonPathRequired", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 -Json points to a directory… 的本地化字符串（-Json 指向目录）。</summary>
+        public static string JsonPathIsDirectory
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("JsonPathIsDirectory", resourceCulture);
+            }
+        }
+
+        /// <summary>查找类似 Failed to write the JSON ledger… 的本地化字符串（账本写盘失败）。</summary>
+        public static string LedgerWriteFailed
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("LedgerWriteFailed", resourceCulture);
+            }
+        }
     }
 }

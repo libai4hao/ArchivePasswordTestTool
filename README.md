@@ -14,6 +14,7 @@
 - **多个密码字典按顺序合并测试**：`-D` 可重复，前一个字典的密码优先测试，跨文件自动去重
 - **批量处理**：`-F` 可重复，既可传多个压缩包，也可传文件夹（递归扫描，只收 7z/zip/rar/SFX/分卷首卷）
 - **交互式下一轮**：无参数启动时，处理完成后可继续选择新的压缩包，沿用上一轮字典
+- **自动化友好**：`-Json <路径>` 输出结构化账本（逐包状态、探测快照、阶段明细、耗时，与 `[results].txt` 并存）；`-StrictExitCodes` 把退出码细分为 0 全命中 / 1 部分 / 2 全未命中 / 3 错误；`-Check` 只检查运行环境、不测试任何包
 - **无需字典也能猜**：`-p` 直给密码、`-Mask` 掩码、`-Range` 数字区间、`-Incremental` 增量爆破、`-Builtin` 内置常用库（common / common-zh / keyboard / all）
 - **字典规则变换**：`-D dict.txt -Rules leet` 对词表逐词做 `lower/upper/capitalize/swapcase/leet/reverse` 变换；必须与 `-D` 同用（它变换的是词典，单独给出会直接报参数错误）
 - **密码猜不中时自动升级（回退阶梯）**：字典跑完未命中时按 `quick / standard / deep` 档位依次尝试规则变体、内置库、日期、PIN、掩码与增量；未指定 `-Effort` 时按格式取默认档（ZipCrypto → standard；ZIP AES 字典 < 50 万行 → standard、≥ 50 万行 → quick；7z / RAR → quick），`-NoFallback` 可退回「只跑字典」
@@ -118,6 +119,18 @@ ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 | `-NoFailureLog` | 不写失败清单 | 写入 |
 
 **默认档按格式取**：ZipCrypto ZIP 与 ZIP AES（字典 < 50 万行）为 `standard`，ZIP AES（≥ 50 万行）与 7z / RAR 为 `quick`。各阶段有时间上限，超时记 `Timeout` 并继续下一阶段；GPU 阶段剩余预算 < 30 秒不启用。失败清单含明文密码字段，注意保管。详见[使用手册](docs/USER_GUIDE.md#6-密码猜不中时会发生什么回退阶梯)。
+
+## 自动化：账本、退出码、自检
+
+| 参数 | 说明 | 默认 |
+|------|------|------|
+| `-Json <路径>` | 结构化账本（JSON）：任务元数据 + 逐包 `status` / 探测（格式、加密、header、成员数、分卷、体积）/ 阶段明细 / 尝试数 / 耗时 / 解压结果。每完成一个包整体重写一次（中断最多丢当前包）；与 `<名称>[results].txt` 并存 | 不写 |
+| `-StrictExitCodes` | 退出码细分：`0` 全部命中 / `1` 部分命中 / `2` 全部未命中（含全部跳过）/ `3` 参数、运行或期望校验错误 | 关闭（`0` = 正常跑完，含未找到） |
+| `-Check` | 只检查运行环境：版本、7z.dll（已安装 / `-lib` / 内嵌）、hashcat 与 GPU、CPU 并行上限、界面语言；不测试任何包、不写任何文件。输出以 `[check]` 开头，便于 grep | 无 |
+
+账本 `targets[].status` 取值：`found` / `not-found` / `skipped`（未加密）/ `password-mismatch` / `error`；`counts` 按同一口径汇总。未加密的包计为 `skipped`，**不算**「未命中」。
+
+**退出码为什么不默认改**：`0` = 正常跑完（含未找到）是既有语义，计划任务与脚本用它判断「任务是否执行完毕」；静默改成非 0 会让别人的分支悄悄变化。要「一个数」的调用方加 `-StrictExitCodes`，要精确原因就读账本或失败清单。
 
 ## GPU 加速（可选）
 

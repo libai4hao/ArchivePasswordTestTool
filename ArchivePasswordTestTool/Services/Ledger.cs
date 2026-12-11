@@ -1,0 +1,293 @@
+using ArchivePasswordTestTool.Properties;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace ArchivePasswordTestTool
+{
+    /// <summary>
+    /// 结构化账本的根文档（-Json）。字段沿用 aptt 的骨架：任务级元数据 + 逐目标结果，
+    /// 并补齐 C# 独有的探测快照（格式/成员数/分卷）与解压结果。
+    /// <para>
+    /// 与 <c>&lt;名称&gt;[results].txt</c> 的分工：txt 给人看，账本给脚本看；两者都由同一个
+    /// <see cref="TestOutcome"/> 生成，不各自计算一遍（避免两份真相）。
+    /// </para>
+    /// <para>
+    /// 密码是明文（与结果文件既有行为一致）：账本落在用户显式给的路径上，
+    /// 程序不额外把它写进临时目录或日志。
+    /// </para>
+    /// </summary>
+    internal sealed class LedgerDocument
+    {
+        public string Tool { get; set; } = "ArchivePasswordTestTool";
+        public string Version { get; set; } = string.Empty;
+        public string StartedAt { get; set; } = string.Empty;
+        public string UpdatedAt { get; set; } = string.Empty;
+        public double ElapsedSeconds { get; set; }
+        public string Effort { get; set; } = "auto";
+        public double? BudgetSeconds { get; set; }
+        public bool StrictExitCodes { get; set; }
+        public List<string> Dictionaries { get; set; } = [];
+        public LedgerCounts Counts { get; set; } = new();
+        public List<LedgerTarget> Targets { get; set; } = [];
+    }
+
+    /// <summary>任务级计数（状态口径与 <see cref="Ledger.StatusOf"/> 一致）</summary>
+    internal sealed class LedgerCounts
+    {
+        public int Found { get; set; }
+        public int NotFound { get; set; }
+        public int Skipped { get; set; }
+        public int Mismatch { get; set; }
+        public int Error { get; set; }
+    }
+
+    /// <summary>单个目标的账本条目</summary>
+    internal sealed class LedgerTarget
+    {
+        public string Path { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+        public LedgerProbe? Probe { get; set; }
+        public string? Password { get; set; }
+        public string Stage { get; set; } = string.Empty;
+        public long Attempts { get; set; }
+        public double ElapsedSeconds { get; set; }
+        public List<LedgerStage> Stages { get; set; } = [];
+        public LedgerExtract? Extract { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    /// <summary>探测快照（开测前定格，不受测试过程改写）</summary>
+    internal sealed class LedgerProbe
+    {
+        public string Format { get; set; } = "unknown";
+        public bool Encrypted { get; set; }
+        public bool HeaderEncryption { get; set; }
+        public uint Members { get; set; }
+        public int Volumes { get; set; }
+        public long SizeBytes { get; set; }
+    }
+
+    /// <summary>阶梯阶段明细</summary>
+    internal sealed class LedgerStage
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+        public long Attempts { get; set; }
+        public double ElapsedSeconds { get; set; }
+    }
+
+    /// <summary>解压结果（未开解压时为 null，而不是「空成功」）</summary>
+    internal sealed class LedgerExtract
+    {
+        public bool Ok { get; set; }
+        public int FileCount { get; set; }
+        public long TotalBytes { get; set; }
+        public int Skipped { get; set; }
+        public string Destination { get; set; } = string.Empty;
+        public string? Error { get; set; }
+    }
+
+    /// <summary>
+    /// 账本构建与原子落盘。写失败只警告一次、不中断整批：
+    /// 账本是附加产物，不该让已经在跑的测密因为磁盘满而作废。
+    /// </summary>
+    internal static class Ledger
+    {
+        /// <summary>状态口径（与失败清单的 kind 不同：这里是「结果」，那里只记失败）</summary>
+        public static string StatusOf(TestOutcome outcome)
+        {
+            if (outcome.Error is not null)
+            {
+                return "error";
+            }
+            if (!outcome.Encrypted)
+            {
+                return "skipped";
+            }
+            if (outcome.Status == StageStatus.PasswordMismatch)
+            {
+                return "password-mismatch";
+            }
+            return string.IsNullOrEmpty(outcome.Password) ? "not-found" : "found";
+        }
+
+        /// <summary>由本轮全部结果构建文档（纯函数，便于单测；不做 IO）</summary>
+        public static LedgerDocument Build(
+            IReadOnlyList<TestOutcome> outcomes, Options options, DateTimeOffset started, DateTimeOffset updated)
+        {
+            var document = new LedgerDocument
+            {
+                Version = Program.VersionText,
+                // 与失败清单同一时间口径（UTC + Z）：本地时间会带 +08:00，被 JSON 编码器转义成
+                // \u002B，虽然合法但对人和 jq 之外的工具都不好读；需要本地时间看 ElapsedSeconds 即可
+                StartedAt = started.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+                UpdatedAt = updated.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+                ElapsedSeconds = Round((updated - started).TotalSeconds),
+                Effort = options.Effort?.ToString().ToLowerInvariant() ?? "auto",
+                BudgetSeconds = options.BudgetSeconds,
+                StrictExitCodes = options.StrictExitCodes,
+                Dictionaries = [.. options.DictionaryPaths],
+            };
+
+            foreach (TestOutcome outcome in outcomes)
+            {
+                string status = StatusOf(outcome);
+                document.Targets.Add(new LedgerTarget
+                {
+                    Path = outcome.ArchivePath,
+                    Name = Path.GetFileName(outcome.ArchivePath),
+                    Status = status,
+                    Probe = ToProbe(outcome.Probe),
+                    Password = outcome.Password,
+                    Stage = outcome.Stage,
+                    Attempts = outcome.Tested,
+                    ElapsedSeconds = Round(outcome.Elapsed.TotalSeconds),
+                    Stages = outcome.Stages is { Count: > 0 } stages
+                        ? [.. stages.Select(stage => new LedgerStage
+                        {
+                            Name = stage.Name,
+                            Status = stage.Status.ToString(),
+                            Attempts = stage.Attempts,
+                            ElapsedSeconds = Round(stage.Elapsed.TotalSeconds),
+                        })]
+                        : [],
+                    Extract = outcome.Extract is { } extract
+                        ? new LedgerExtract
+                        {
+                            Ok = extract.Error is null,
+                            FileCount = extract.FileCount,
+                            TotalBytes = extract.TotalBytes,
+                            Skipped = extract.Skipped.Count,
+                            Destination = extract.Destination,
+                            Error = extract.Error,
+                        }
+                        : null,
+                    Reason = outcome.Error ?? outcome.Extract?.Error,
+                });
+
+                switch (status)
+                {
+                    case "found":
+                        document.Counts.Found++;
+                        break;
+                    case "not-found":
+                        document.Counts.NotFound++;
+                        break;
+                    case "skipped":
+                        document.Counts.Skipped++;
+                        break;
+                    case "password-mismatch":
+                        document.Counts.Mismatch++;
+                        break;
+                    default:
+                        document.Counts.Error++;
+                        break;
+                }
+            }
+
+            return document;
+        }
+
+        /// <summary>
+        /// 原子写：同目录临时文件 + 覆盖式改名。中途被杀不会留下半截 JSON
+        /// （半截账本比没有账本更糟：解析方会把它当成「本次只有这么多目标」）。
+        /// </summary>
+        public static void Write(string path, LedgerDocument document)
+        {
+            string full = Path.GetFullPath(path);
+            string? directory = Path.GetDirectoryName(full);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            string json = JsonSerializer.Serialize(document, LedgerJsonContext.Default.LedgerDocument);
+            string temporary = $"{full}.{Environment.ProcessId}.tmp";
+
+            try
+            {
+                File.WriteAllText(temporary, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                File.Move(temporary, full, overwrite: true);
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(temporary))
+                    {
+                        File.Delete(temporary);
+                    }
+                }
+                catch (Exception)
+                {
+                    // 清理临时文件失败无关紧要：下次写入会用不同的进程号覆盖自己的临时名
+                }
+            }
+        }
+
+        private static LedgerProbe? ToProbe(ArchiveProbe? probe)
+        {
+            return probe is null ? null : new LedgerProbe
+            {
+                Format = probe.Format,
+                Encrypted = probe.Encrypted,
+                HeaderEncryption = probe.HeaderEncryption,
+                Members = probe.Members,
+                Volumes = probe.Volumes,
+                SizeBytes = probe.SizeBytes,
+            };
+        }
+
+        private static double Round(double seconds) => Math.Round(seconds, 3);
+    }
+
+    /// <summary>
+    /// 会话级账本写入器：每完成一个目标就整体重写一次。
+    /// <para>
+    /// 为什么按包重写而不是攒到最后：账本最大的用户是「跑了 8 小时被 Ctrl+C / 断电打断」
+    /// 的场景，攒到最后等于一次都不落盘。文件是几十 KB 量级，重写成本可以忽略。
+    /// </para>
+    /// </summary>
+    internal sealed class LedgerWriter(string path, Options options)
+    {
+        private readonly List<TestOutcome> outcomes = [];
+        private readonly DateTimeOffset started = DateTimeOffset.Now;
+        private bool warned;
+
+        /// <summary>账本路径（测试与提示用）</summary>
+        public string Path => path;
+
+        /// <summary>追加一个结果并立即落盘；失败只警告一次</summary>
+        public void Add(TestOutcome outcome)
+        {
+            outcomes.Add(outcome);
+
+            try
+            {
+                Ledger.Write(path, Ledger.Build(outcomes, options, started, DateTimeOffset.Now));
+            }
+            catch (Exception ex)
+            {
+                if (warned)
+                {
+                    return;
+                }
+
+                warned = true;
+                Ui.WriteWarning(string.Format(Resources.LedgerWriteFailed, ex.Message));
+            }
+        }
+    }
+
+    /// <summary>Json 源生成：账本序列化不依赖反射，IL 裁剪后可用（AOT 冒烟会兜住遗漏）</summary>
+    [JsonSourceGenerationOptions(
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+    [JsonSerializable(typeof(LedgerDocument))]
+    internal partial class LedgerJsonContext : JsonSerializerContext
+    {
+    }
+}

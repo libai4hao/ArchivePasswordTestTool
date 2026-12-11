@@ -125,6 +125,19 @@ namespace ArchivePasswordTestTool
         /// <summary>-NoFailureLog：关闭失败清单</summary>
         public bool NoFailureLog { get; init; }
 
+        /// <summary>
+        /// -Json：结构化账本（JSON）输出路径。与 <c>&lt;名称&gt;[results].txt</c> **并存**，
+        /// 不替换：txt 给人看，账本给脚本/jq 看；两者都由同一个 TestOutcome 生成。
+        /// </summary>
+        public string? JsonPath { get; init; }
+
+        /// <summary>
+        /// -StrictExitCodes：细分退出码 0 全命中 / 1 部分命中 / 2 全未命中 / 3 运行或校验错误。
+        /// 默认关闭——既有语义是「正常跑完即 0（含未找到）」，计划任务与脚本依赖它判断
+        /// 「任务是否执行完毕」；静默改变这层含义会让别人的定时任务悄悄错判。
+        /// </summary>
+        public bool StrictExitCodes { get; init; }
+
         /// <summary>-Range 解析结果</summary>
         public sealed record RangeSpec(long Start, long End, int? Width, int Step);
 
@@ -145,6 +158,10 @@ namespace ArchivePasswordTestTool
         {
             // ① 解析 7z.dll：已安装 → CWD\7z.dll → -lib；全部缺失即时报错等待确认退出
             string dllPath = ResolveSevenZipDll(args);
+
+            // -Json 必须带可写文件路径：目录或空值在参数阶段报错，避免跑完一轮才发现
+            // 账本根本没落盘（那正是无人值守最需要它的场景）
+            string? jsonPath = ParseJsonPath(args);
 
             // -ExpectFile 在校验路径前先取出：两条分支（交互/带参）共用，带参分支会校验存在性
             string? expectFile = Arguments.GetParameter<string>(args, "ExpectFile");
@@ -246,7 +263,36 @@ namespace ArchivePasswordTestTool
                 ExpectFile = expectFile,
                 FailureLogPath = Arguments.GetParameter<string>(args, "FailureLog"),
                 NoFailureLog = HasFlag(args, "NoFailureLog"),
+                JsonPath = jsonPath,
+                StrictExitCodes = HasFlag(args, "StrictExitCodes"),
             };
+        }
+
+        /// <summary>
+        /// -Json 路径校验：给了旗标就必须有可用的文件路径。
+        /// 空值、指向已存在目录都在参数阶段报错——账本是无人值守场景的产物，
+        /// 「跑完才发现没写出去」比启动即失败代价高得多。
+        /// </summary>
+        internal static string? ParseJsonPath(string[] args)
+        {
+            if (!HasFlag(args, "Json"))
+            {
+                return null;
+            }
+
+            // 旗标缺值时 GetParameter 返回空串：这里统一按「需要路径」报错，而不是静默忽略
+            string path = Arguments.NormalizePath(Arguments.GetParameter(args, "Json", string.Empty));
+            if (path.Length == 0)
+            {
+                throw new ArgumentException(Resources.JsonPathRequired);
+            }
+
+            if (Directory.Exists(path))
+            {
+                throw new ArgumentException(string.Format(Resources.JsonPathIsDirectory, path));
+            }
+
+            return path;
         }
 
         /// <summary>-Effort 优先，其次 APTT_EFFORT；都缺省返回 null（按格式取默认档）</summary>

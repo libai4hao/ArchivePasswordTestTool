@@ -32,12 +32,21 @@ namespace ArchivePasswordTestTool
             {
                 ConsoleTitle.Initialize();
 
-                if (AnsiConsole.Profile.Out.IsTerminal)
+                if (SelfCheck.IsRequested(args))
                 {
-                    AnsiConsole.Clear();
+                    // 自检输出必须留在主屏：备用缓冲区退出时会整块丢弃，
+                    // 且 -Check 的典型用法是管道里 grep，绕开备用屏与清屏才拿得到结果
+                    exitCode = SelfCheck.Run(args);
                 }
+                else
+                {
+                    if (AnsiConsole.Profile.Out.IsTerminal)
+                    {
+                        AnsiConsole.Clear();
+                    }
 
-                Ui.RunInAlternateScreenWhenSupported(() => exitCode = RunSession());
+                    Ui.RunInAlternateScreenWhenSupported(() => exitCode = RunSession());
+                }
             }
             catch (Exception ex)
             {
@@ -135,20 +144,16 @@ namespace ArchivePasswordTestTool
 
                 int exitCode = 0;
 
+                // 账本一次创建、跨轮累积：交互式「下一轮」换的是目标，不是一次新的任务记录
+                LedgerWriter? ledger = options.JsonPath is { } jsonPath
+                    ? new LedgerWriter(jsonPath, options)
+                    : null;
+
                 while (true)
                 {
-                    var outcomes = RunBatch(enumeration.Archives, options, dictionary, saveResults);
+                    var outcomes = RunBatch(enumeration.Archives, options, dictionary, saveResults, ledger);
 
-                    if (outcomes.Any(outcome => outcome.Error is not null))
-                    {
-                        exitCode = 1;
-                    }
-
-                    // -Expect 校验不一致：仅当显式给定期望答案时改变退出码语义
-                    if (outcomes.Any(outcome => outcome.Status == StageStatus.PasswordMismatch))
-                    {
-                        exitCode = 1;
-                    }
+                    exitCode = ExitCodes.Compute(outcomes, options.StrictExitCodes);
 
                     if (outcomes.Count > 1)
                     {
@@ -208,7 +213,8 @@ namespace ArchivePasswordTestTool
             IReadOnlyList<string> archives,
             Options options,
             PasswordDictionary? dictionary,
-            bool saveResults)
+            bool saveResults,
+            LedgerWriter? ledger)
         {
             var outcomes = new List<TestOutcome>(archives.Count);
 
@@ -221,6 +227,9 @@ namespace ArchivePasswordTestTool
                 outcomes.Add(outcome);
 
                 FailureLog.Append(outcome, options);
+
+                // 每包一次整体重写：中断/断电最多丢当前这一个包，而不是整场记录
+                ledger?.Add(outcome);
 
                 if (outcome.Error is not null)
                 {

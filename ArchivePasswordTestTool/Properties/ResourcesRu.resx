@@ -520,4 +520,46 @@
   <data name="FastFilterFallback" xml:space="preserve">
     <value>Выполняется полное расшифрование словаря (-FallbackFullDecode); это медленнее.</value>
   </data>
+  <data name="CheckHeader" xml:space="preserve">
+    <value>Проверка окружения — эта проверка не тестирует архивы.</value>
+  </data>
+  <data name="CheckVersion" xml:space="preserve">
+    <value>[check] Версия: {0}</value>
+  </data>
+  <data name="CheckSevenZipUsable" xml:space="preserve">
+    <value>[check] 7z.dll: {0} (загружается)</value>
+  </data>
+  <data name="CheckSevenZipUnusable" xml:space="preserve">
+    <value>[check] 7z.dll: {0} (не удалось загрузить)</value>
+  </data>
+  <data name="CheckSevenZipEmbedded" xml:space="preserve">
+    <value>[check] 7z.dll: доступна встроенная копия ({0})</value>
+  </data>
+  <data name="CheckSevenZipMissing" xml:space="preserve">
+    <value>[check] 7z.dll: не найден (установите 7-Zip или укажите -lib)</value>
+  </data>
+  <data name="CheckHashcat" xml:space="preserve">
+    <value>[check] hashcat: {0} {1} ({2})</value>
+  </data>
+  <data name="CheckHashcatUnavailable" xml:space="preserve">
+    <value>[check] hashcat: недоступен — {0}</value>
+  </data>
+  <data name="CheckCpu" xml:space="preserve">
+    <value>[check] CPU: {0} логических ядер, предел параллелизма {1}</value>
+  </data>
+  <data name="CheckLanguage" xml:space="preserve">
+    <value>[check] Язык интерфейса: {0}</value>
+  </data>
+  <data name="CheckDone" xml:space="preserve">
+    <value>[check] Проверка завершена.</value>
+  </data>
+  <data name="JsonPathRequired" xml:space="preserve">
+    <value>Для -Json нужен путь к выходному файлу.</value>
+  </data>
+  <data name="JsonPathIsDirectory" xml:space="preserve">
+    <value>-Json указывает на папку; укажите путь к файлу: {0}</value>
+  </data>
+  <data name="LedgerWriteFailed" xml:space="preserve">
+    <value>Не удалось записать JSON-журнал (дальнейшие ошибки не сообщаются): {0}</value>
+  </data>
 </root>

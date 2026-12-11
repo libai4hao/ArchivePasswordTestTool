@@ -8,7 +8,7 @@
 ArchivePasswordTestTool/
 ├─ Program.cs        程序入口：启动模式路由 + 版本号（从程序集元数据读取）
 ├─ Acceleration/     GPU 加速：hashcat 探测、哈希提取（7z2hashcat / ZIP AES）、会话编排
-├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance）
+├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance / ExitCodes）
 ├─ Candidates/     候选生成：ICandidateSource / ICandidateCursor 契约与各种源
 │                    （Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、
 │                    素材化游标 MaterializedCursor、流式游标 StreamingCursor、Skip 偏移、内嵌词表资产 Data/（common/common-zh/keyboard）
@@ -36,7 +36,8 @@ ArchivePasswordTestTool/
 │                    ArchiveExtent（归档范围与 `[clean]` 拷贝）、ExpectAnswers（-ExpectFile 解析）、
 │                    SevenZip（环境定位）、Sync（在线共享交互）、
 │                    PasswordDictionary（多字典合并）、DictionaryEncoding（字典编码探测）、
-│                    ResultsWriter、HttpTransport、Upgrade、OnlineService
+│                    ResultsWriter、HttpTransport、Upgrade、OnlineService、
+│                    Ledger（-Json 账本：状态口径/原子写/逐包重写）、SelfCheck（-Check 环境自检）
 ├─ Ui/               界面输出与交互引导（Spectre.Console：Ui / Banner / ConsoleTitle / InteractivePrompts）
 └─ Properties/       多语言资源（resx，en/zh-CN/ja/fr/ru）
 
@@ -251,6 +252,8 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E14 | 自更新只在「本进程最后一次退出」生效：后台下载全程静默（不与 Spectre Live 抢控制台）、替换排在备用屏退出之后、重定向场景不替换不重启、带 `-UpdateRestarted` 的新进程只报版本号**不重跑**测密；无就绪更新时 Ctrl+C 保持系统默认中断 | `Upgrade.CheckAndDownload` / `BatchRunner.OnCancelKeyPress` | `UpgradeTests.BuildRestartArgs*` / `RestartWaitsForAlternateScreenAndSkipsRedirected` / `CancelKeyPressTakesOverOnlyWithReadyUpdate` |
 | E15 | 快筛只排除、不认定：签名命中必须由 7-Zip 完整解包确认；整段字典被否决时默认不再逐条完整解密，但必须明确告知（`FastFilterExhausted`）并继续其余来源，`-FallbackFullDecode` 才复核；三档各自的可适用条件是白名单，任一不满足即退回完整解密（7z 只认「明文头或仅 LZMA 编码头 + 每 folder 一条打包流 + AES→Copy + 可识别扩展名」，多文件按子流顺序映射文件名；RAR4 只认「未加密文件名 + 存储 + 首个条目 + 扩展名可识别」，ZipCrypto 只认「ASCII 密码 + store + 已知扩展名」，压缩编码 / `-mhe` / AES 一律不适用） | `FastFilter` / `PasswordProbeFactory` / `Runner.RunFastFilter` | `FastFilterTests` / `FastFilterEndToEndTests` / `SevenZipStoreProbeTests` / `Rar4FastFilterTests` |
 | E16 | 引导用户打开发布页时，只有「元数据来自认证通道」且 `html_url` 是 https 绝对地址才采信它；空 SNI 通道（tag/digest/html_url 同源、可被整段改写）一律打开硬编码 `ReleasesPageUrl`，`file:`/UNC/自定义协议即使来自认证通道也回落 | `Upgrade.ChooseReleasesUrl` | `UpgradeTests.ChooseReleasesUrlTrustsHtmlUrlOnlyOverAuthenticatedHttps` / `GuideToReleasesPageUsesChosenUrlNotRawHtmlUrl` |
+| E17 | 退出码默认语义不可静默改动（`0` 含「未找到」），细分只在 `-StrictExitCodes` 下生效（0 全命中 / 1 部分 / 2 全未命中含全部跳过 / **3 优先于一切命中统计**）；未加密包计 `skipped`、不进可测集合；所有机器可读状态（账本 `status`、`counts`、失败清单 kind）由同一份 `TestOutcome` 推导，不各算一遍 | `Cli/ExitCodes` / `Services/Ledger.StatusOf` | `ExitCodesTests` / `LedgerTests` / `EndToEndTests.StrictExitCodes*` / `JsonLedgerRecordsFoundOutcome` |
+| E18 | `-Json` 账本每完成一个包整体重写（原子改名、临时名带进程号），写失败只警告一次且**不中断整批**；`-Check` 只报告环境、不测包不写盘、缺 hashcat/7z.dll 仍返回 0；两者都必须在主屏输出（备用屏会整块丢弃） | `LedgerWriter` / `SelfCheck` / `BatchRunner.Run` | `LedgerTests.WriterRewritesAfterEachTarget` / `SelfCheckTests` / `EndToEndTests.CheckReportsEnvironmentWithoutInputs` |
 
 ### 最容易被误解的几条
 
@@ -802,6 +805,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `MultiProcessFailureTests` | worker 无回复退出按异常报错、收尾时重投队列不得残留（漏测不许报"未找到"） |
 | `DictionaryEncodingTests` | 字典编码探测（GBK/UTF-8/BOM/截断尾字符）与真实密码可读性 |
 | `ResultsWriterTests` | 结果文件密码行三态；保存询问按"已探测"而非"已加密"守卫 |
+| `LedgerTests` / `ExitCodesTests` / `SelfCheckTests` | P1 自动化层：账本状态口径与计数（found/not-found/skipped/password-mismatch/error）、camelCase 字段契约、原子写无残留、逐包重写、`-Json` 参数校验；默认退出码逐条锁定（0 含未找到）与 `-StrictExitCodes` 四码矩阵（错误优先、跳过不计未命中）；自检行序与 `[check]` 前缀、dll 不可用回落内嵌、原因压单行 |
 | `EmbeddedSevenZipTests` | 内嵌 `7z.dll` / 许可证存在性、提取落地尺寸、缓存复用、并发提取不互相踩踏 |
 | `EndToEndTests.EmbeddedSevenZipWorksWhenNoInstalledSevenZip` | 强制走内嵌 dll 时真的能解包破密（语言无关判据：exit 0 + ASCII 密码命中） |
 | `MemberPathGuardTests` / `ExtractionTests` | S1 解压成员路径护栏（绝对路径/`..`/ADS/设备名/尾点空格）与真实解包 |
@@ -810,6 +814,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `LadderTests` | S4 档位阶段表、NoFallback、显式候选优先、wordlist-rules 不含原词（Total=base×4）、`-Rules` 覆盖默认规则集、未知规则报错、ParseEffort |
 | `FailureLogTests` | S4 失败清单 kind 分类、JSONL 追加、`-NoFailureLog` 关闭、找到且解压正常不记录 |
 | `EndToEndTests`（S4 新增 6 例） | `-p` 无字典破解、NoFallback 无源 exit 1、`-Expect` 不一致 exit 1 / 一致 exit 0、`-Mask` 现场建包破解、`-Budget` 超时 exit 0 |
+| `EndToEndTests`（P1 新增 7 例） | 账本真实落盘与字段（`counts`/`probe`/`password`）、`-Json` 缺值 exit 1、`-StrictExitCodes` 的 0/2/3 三态、`-Check` 无任何输入即可完成且输出 `[check]` 行 |
 | `InvariantTests` | 隐式不变量真值表：单方法 exactly-once、Reset/Prepend 语义、`Total` 可空、控制字符过滤、GPU 阈值边界、批大小公式、无静默漏测、跨阶段不去重（30 例，含 6 条 CORRECTION） |
 
 ## 控制台显示适配（Windows）

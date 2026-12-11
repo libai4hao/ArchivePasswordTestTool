@@ -520,4 +520,46 @@
   <data name="FastFilterFallback" xml:space="preserve">
     <value>-FallbackFullDecode により辞書を完全復号で再確認します（低速）</value>
   </data>
+  <data name="CheckHeader" xml:space="preserve">
+    <value>環境チェック — この実行ではアーカイブをテストしません。</value>
+  </data>
+  <data name="CheckVersion" xml:space="preserve">
+    <value>[check] バージョン: {0}</value>
+  </data>
+  <data name="CheckSevenZipUsable" xml:space="preserve">
+    <value>[check] 7z.dll: {0}（読み込み可能）</value>
+  </data>
+  <data name="CheckSevenZipUnusable" xml:space="preserve">
+    <value>[check] 7z.dll: {0}（読み込み失敗）</value>
+  </data>
+  <data name="CheckSevenZipEmbedded" xml:space="preserve">
+    <value>[check] 7z.dll: 内蔵版が利用可能（{0}）</value>
+  </data>
+  <data name="CheckSevenZipMissing" xml:space="preserve">
+    <value>[check] 7z.dll: 見つかりません（7-Zip をインストールするか -lib で指定）</value>
+  </data>
+  <data name="CheckHashcat" xml:space="preserve">
+    <value>[check] hashcat: {0} {1}（{2}）</value>
+  </data>
+  <data name="CheckHashcatUnavailable" xml:space="preserve">
+    <value>[check] hashcat: 利用不可 — {0}</value>
+  </data>
+  <data name="CheckCpu" xml:space="preserve">
+    <value>[check] CPU: 論理コア {0}、並列上限 {1}</value>
+  </data>
+  <data name="CheckLanguage" xml:space="preserve">
+    <value>[check] UI 言語: {0}</value>
+  </data>
+  <data name="CheckDone" xml:space="preserve">
+    <value>[check] チェック完了。</value>
+  </data>
+  <data name="JsonPathRequired" xml:space="preserve">
+    <value>-Json には出力ファイルのパスが必要です。</value>
+  </data>
+  <data name="JsonPathIsDirectory" xml:space="preserve">
+    <value>-Json がディレクトリを指しています。ファイルパスを指定してください: {0}</value>
+  </data>
+  <data name="LedgerWriteFailed" xml:space="preserve">
+    <value>JSON 台帳の書き込みに失敗しました（以降は通知しません）: {0}</value>
+  </data>
 </root>

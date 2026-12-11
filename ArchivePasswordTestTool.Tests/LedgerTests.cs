@@ -1,0 +1,207 @@
+using System.Text.Json;
+
+namespace ArchivePasswordTestTool.Tests;
+
+/// <summary>
+/// 结构化账本（-Json）：状态口径、计数、字段映射、原子落盘与逐包重写。
+/// <para>
+/// 账本是无人值守场景唯一可信的机器可读结果，因此测试直接锁定 JSON 字段名
+/// （camelCase）——改字段名等于破坏所有下游 jq 脚本。
+/// </para>
+/// </summary>
+public sealed class LedgerTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"ApttLedger{Guid.NewGuid():N}");
+
+    public LedgerTests() => Directory.CreateDirectory(_dir);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); } catch { }
+    }
+
+    private static TestOutcome Outcome(
+        string name = "Secret.7z",
+        string? password = "pw",
+        bool encrypted = true,
+        string? error = null,
+        StageStatus status = StageStatus.Exhausted,
+        ArchiveProbe? probe = null,
+        ExtractOutcome? extract = null,
+        IReadOnlyList<StageOutcome>? stages = null,
+        string stage = "wordlist") =>
+        new(Path.Combine("C:\\archives", name), true, encrypted, password, 42, TimeSpan.FromSeconds(1.5),
+            "hash", error, extract, stage, stages, status,
+            probe ?? new ArchiveProbe("7z", encrypted, false, 3, 1, 2048));
+
+    // ---- 状态口径 ----
+
+    [Theory]
+    [InlineData(true, "pw", null, "Found", "found")]
+    [InlineData(true, null, null, "Exhausted", "not-found")]
+    [InlineData(false, null, null, "Skipped", "skipped")]
+    [InlineData(true, "pw", null, "PasswordMismatch", "password-mismatch")]
+    [InlineData(true, null, "boom", "Exhausted", "error")]
+    public void StatusUsesResultNotFailureKind(
+        bool encrypted, string? password, string? error, string status, string expected)
+    {
+        // Theory 数据只能用公共类型：StageStatus 是 internal，按名字解析
+        var parsed = Enum.Parse<StageStatus>(status);
+        Assert.Equal(expected, Ledger.StatusOf(Outcome(password: password, encrypted: encrypted, error: error, status: parsed)));
+    }
+
+    /// <summary>未加密的包状态是 skipped，不是 not-found——「没有密码」与「没找到密码」不能混</summary>
+    [Fact]
+    public void UnencryptedIsSkippedEvenWithEmptyPassword()
+    {
+        TestOutcome outcome = Outcome(password: null, encrypted: false, status: StageStatus.Skipped);
+        Assert.Equal("skipped", Ledger.StatusOf(outcome));
+    }
+
+    // ---- 文档构建 ----
+
+    [Fact]
+    public void BuildAggregatesCountsAndMapsEveryField()
+    {
+        var options = new Options
+        {
+            DictionaryPaths = ["C:\\dicts\\a.txt", "C:\\dicts\\b.txt"],
+            Effort = Effort.Quick,
+            BudgetSeconds = 600,
+            StrictExitCodes = true,
+        };
+        var started = new DateTimeOffset(2026, 12, 11, 10, 0, 0, TimeSpan.FromHours(8));
+        var stages = new List<StageOutcome>
+        {
+            new("wordlist", StageStatus.Exhausted, 10, TimeSpan.FromSeconds(0.5), null),
+            new("mask-6", StageStatus.Found, 32, TimeSpan.FromSeconds(1), "pw"),
+        };
+        var extract = new ExtractOutcome("C:\\out\\Secret", 4, 900, ["../evil"], null);
+
+        LedgerDocument document = Ledger.Build(
+            [
+                Outcome(stages: stages, stage: "mask-6", extract: extract),
+                Outcome(name: "Other.7z", password: null),
+                Outcome(name: "Plain.zip", password: null, encrypted: false, status: StageStatus.Skipped),
+            ],
+            options,
+            started,
+            started.AddSeconds(12.5));
+
+        Assert.Equal("ArchivePasswordTestTool", document.Tool);
+        Assert.Equal(Program.VersionText, document.Version);
+        Assert.Equal("quick", document.Effort);
+        Assert.Equal(600, document.BudgetSeconds);
+        Assert.True(document.StrictExitCodes);
+        Assert.Equal(2, document.Dictionaries.Count);
+        Assert.Equal(12.5, document.ElapsedSeconds);
+
+        Assert.Equal(1, document.Counts.Found);
+        Assert.Equal(1, document.Counts.NotFound);
+        Assert.Equal(1, document.Counts.Skipped);
+        Assert.Equal(0, document.Counts.Error);
+        Assert.Equal(0, document.Counts.Mismatch);
+
+        LedgerTarget first = document.Targets[0];
+        Assert.Equal("Secret.7z", first.Name);
+        Assert.Equal("found", first.Status);
+        Assert.Equal("pw", first.Password);
+        Assert.Equal(42, first.Attempts);
+        Assert.Equal(1.5, first.ElapsedSeconds);
+        Assert.Equal("7z", first.Probe!.Format);
+        Assert.Equal(3u, first.Probe.Members);
+        Assert.Equal(2, first.Stages.Count);
+        Assert.Equal("mask-6", first.Stages[1].Name);
+        Assert.True(first.Extract!.Ok);
+        Assert.Equal(4, first.Extract.FileCount);
+        Assert.Equal(1, first.Extract.Skipped);
+    }
+
+    [Fact]
+    public void FailedOutcomeCarriesReasonAndNoProbe()
+    {
+        TestOutcome failed = TestOutcome.Failed("C:\\archives\\Broken.7z", "格式不识别");
+        LedgerDocument document = Ledger.Build([failed], new Options(), DateTimeOffset.Now, DateTimeOffset.Now);
+
+        Assert.Equal("error", document.Targets[0].Status);
+        Assert.Equal("格式不识别", document.Targets[0].Reason);
+        Assert.Null(document.Targets[0].Probe);
+        Assert.Equal(1, document.Counts.Error);
+    }
+
+    // ---- 落盘 ----
+
+    [Fact]
+    public void WriteIsAtomicAndCamelCased()
+    {
+        string path = Path.Combine(_dir, "nested", "ledger.json");
+        LedgerDocument document = Ledger.Build([Outcome()], new Options(), DateTimeOffset.Now, DateTimeOffset.Now);
+
+        Ledger.Write(path, document);
+
+        Assert.True(File.Exists(path));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.tmp"));
+
+        using JsonDocument parsed = JsonDocument.Parse(File.ReadAllText(path));
+        JsonElement root = parsed.RootElement;
+        Assert.Equal("ArchivePasswordTestTool", root.GetProperty("tool").GetString());
+        Assert.Equal(1, root.GetProperty("counts").GetProperty("found").GetInt32());
+
+        JsonElement target = root.GetProperty("targets")[0];
+        Assert.Equal("found", target.GetProperty("status").GetString());
+        Assert.Equal("7z", target.GetProperty("probe").GetProperty("format").GetString());
+        Assert.Equal(3, target.GetProperty("probe").GetProperty("members").GetInt32());
+        Assert.Equal("pw", target.GetProperty("password").GetString());
+    }
+
+    [Fact]
+    public void WriteOverwritesPreviousDocumentWithoutLeftoverTemp()
+    {
+        string path = Path.Combine(_dir, "ledger.json");
+        Ledger.Write(path, Ledger.Build([Outcome()], new Options(), DateTimeOffset.Now, DateTimeOffset.Now));
+        Ledger.Write(path, Ledger.Build([Outcome(), Outcome(name: "b.7z")], new Options(), DateTimeOffset.Now, DateTimeOffset.Now));
+
+        using JsonDocument parsed = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(2, parsed.RootElement.GetProperty("targets").GetArrayLength());
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void WriterRewritesAfterEachTarget()
+    {
+        string path = Path.Combine(_dir, "ledger.json");
+        var writer = new LedgerWriter(path, new Options());
+
+        writer.Add(Outcome());
+        using (JsonDocument first = JsonDocument.Parse(File.ReadAllText(path)))
+        {
+            Assert.Equal(1, first.RootElement.GetProperty("targets").GetArrayLength());
+        }
+
+        writer.Add(Outcome(name: "Second.7z", password: null));
+        using JsonDocument second = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(2, second.RootElement.GetProperty("targets").GetArrayLength());
+        Assert.Equal(1, second.RootElement.GetProperty("counts").GetProperty("notFound").GetInt32());
+    }
+
+    // ---- -Json 参数校验 ----
+
+    [Fact]
+    public void JsonFlagWithoutValueThrows() =>
+        Assert.Throws<ArgumentException>(() => Options.ParseJsonPath(["-Json"]));
+
+    [Fact]
+    public void JsonFlagPointingAtDirectoryThrows() =>
+        Assert.Throws<ArgumentException>(() => Options.ParseJsonPath(["-Json", _dir]));
+
+    [Fact]
+    public void JsonFlagAcceptsFilePathWithQuotes()
+    {
+        string path = Path.Combine(_dir, "out.json");
+        Assert.Equal(path, Options.ParseJsonPath(["-Json", $"\"{path}\""]));
+    }
+
+    [Fact]
+    public void MissingJsonFlagIsNull() =>
+        Assert.Null(Options.ParseJsonPath(["-D", "x.txt"]));
+}

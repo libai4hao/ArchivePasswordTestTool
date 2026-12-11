@@ -520,4 +520,46 @@ You can also download it manually from the releases page.</value>
   <data name="FastFilterFallback" xml:space="preserve">
     <value>Falling back to full decryption of the dictionary (-FallbackFullDecode); this is slower.</value>
   </data>
+  <data name="CheckHeader" xml:space="preserve">
+    <value>Environment check — this run does not test any archive.</value>
+  </data>
+  <data name="CheckVersion" xml:space="preserve">
+    <value>[check] Version: {0}</value>
+  </data>
+  <data name="CheckSevenZipUsable" xml:space="preserve">
+    <value>[check] 7z.dll: {0} (loadable)</value>
+  </data>
+  <data name="CheckSevenZipUnusable" xml:space="preserve">
+    <value>[check] 7z.dll: {0} (failed to load)</value>
+  </data>
+  <data name="CheckSevenZipEmbedded" xml:space="preserve">
+    <value>[check] 7z.dll: embedded copy available ({0})</value>
+  </data>
+  <data name="CheckSevenZipMissing" xml:space="preserve">
+    <value>[check] 7z.dll: not found (install 7-Zip or pass -lib)</value>
+  </data>
+  <data name="CheckHashcat" xml:space="preserve">
+    <value>[check] hashcat: {0} {1} ({2})</value>
+  </data>
+  <data name="CheckHashcatUnavailable" xml:space="preserve">
+    <value>[check] hashcat: unavailable — {0}</value>
+  </data>
+  <data name="CheckCpu" xml:space="preserve">
+    <value>[check] CPU: {0} logical cores, parallelism cap {1}</value>
+  </data>
+  <data name="CheckLanguage" xml:space="preserve">
+    <value>[check] UI language: {0}</value>
+  </data>
+  <data name="CheckDone" xml:space="preserve">
+    <value>[check] Check finished.</value>
+  </data>
+  <data name="JsonPathRequired" xml:space="preserve">
+    <value>-Json needs an output file path.</value>
+  </data>
+  <data name="JsonPathIsDirectory" xml:space="preserve">
+    <value>-Json points to a directory; give a file path: {0}</value>
+  </data>
+  <data name="LedgerWriteFailed" xml:space="preserve">
+    <value>Failed to write the JSON ledger (further failures are not reported): {0}</value>
+  </data>
 </root>

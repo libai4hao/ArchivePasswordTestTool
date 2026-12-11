@@ -28,6 +28,8 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `-NoQuery` | 关闭「测试前按哈希查询在线共享密码」 | 开启 |
 | `-NoReport` | 关闭「找到密码后自动回传」 | 开启 |
 | `-NoGpu` | 禁用 GPU/hashcat 加速（等同 `APTT_GPU=0`） | 自动探测 |
+| `-Json <路径>` | 结构化账本（JSON），每完成一个包整体重写；与 `[results].txt` 并存 | 不写 |
+| `-Check` | 只检查运行环境（7z.dll / hashcat / CPU / 语言），不测试任何包、不写文件；输出以 `[check]` 开头 | 无 |
 
 解压、候选生成与回退阶梯的参数分别见 [§4 破解后自动解压](#4-破解后自动解压)、[§5 候选生成](#5-候选生成无需字典)、[§6 回退阶梯](#6-密码猜不中时会发生什么回退阶梯)。
 
@@ -159,6 +161,7 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
 | `-ExpectFile <路径>` | 答案文件：每行 `<压缩包文件名> <密码>`（空格/制表符分隔），按本包文件名忽略大小写取匹配行；`-Expect` 优先；文件不存在或**一行可用的都没有**（全空行/缺分隔符/空密码）启动即报错；文件有行但没有本包条目时照常跑完并提示「未做校验」 | 无 |
 | `-FailureLog <路径>` | 失败清单 JSONL 路径 | `<压缩包目录>/aptt-failures.jsonl` |
 | `-NoFailureLog` | 不写失败清单 | 写入 |
+| `-StrictExitCodes` | 退出码细分：0 全命中 / 1 部分 / 2 全未命中（含全部跳过）/ 3 参数、运行或校验错误 | 关闭（0 = 跑完，含未找到） |
 
 ### 超时与退出码
 
@@ -166,6 +169,8 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
 - 退出码口径不变：找到密码 → 0；未找到（含超时耗尽）→ 0；格式不识别/缺参/归档不完整 → 1；
   在交互确认处按 Ctrl+C 中断 → 130。
 - **`-Expect`/`-ExpectFile` 例外**：找到的密码与期望不一致时记 `PasswordMismatch` 并置退出码 **1**（仍会报出实际找到的密码）。
+- **`-StrictExitCodes`（可选）**：`0` 全部命中 / `1` 部分命中 / `2` 全部未命中（含全部跳过）/ `3` 参数、运行或期望校验错误。未加密的包计为 `skipped`，不参与命中统计。默认模式的语义**不变**——计划任务用它判断「任务是否执行完毕」，不能静默改。
+- **`-Json <路径>`**：账本每完成一个包整体重写一次（中断最多丢当前包）；`targets[].status` 取 `found / not-found / skipped / password-mismatch / error`，`counts` 按同一口径汇总，另含 `probe`（格式/加密/header/成员数/分卷/体积）与 `stages` 阶段明细。
 
 ### 失败清单
 

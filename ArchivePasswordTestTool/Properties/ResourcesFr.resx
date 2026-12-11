@@ -520,4 +520,46 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   <data name="FastFilterFallback" xml:space="preserve">
     <value>Retour au déchiffrement complet du dictionnaire (-FallbackFullDecode) ; plus lent.</value>
   </data>
+  <data name="CheckHeader" xml:space="preserve">
+    <value>Vérification de l'environnement — cette exécution ne teste aucune archive.</value>
+  </data>
+  <data name="CheckVersion" xml:space="preserve">
+    <value>[check] Version : {0}</value>
+  </data>
+  <data name="CheckSevenZipUsable" xml:space="preserve">
+    <value>[check] 7z.dll : {0} (chargeable)</value>
+  </data>
+  <data name="CheckSevenZipUnusable" xml:space="preserve">
+    <value>[check] 7z.dll : {0} (échec du chargement)</value>
+  </data>
+  <data name="CheckSevenZipEmbedded" xml:space="preserve">
+    <value>[check] 7z.dll : copie intégrée disponible ({0})</value>
+  </data>
+  <data name="CheckSevenZipMissing" xml:space="preserve">
+    <value>[check] 7z.dll : introuvable (installez 7-Zip ou passez -lib)</value>
+  </data>
+  <data name="CheckHashcat" xml:space="preserve">
+    <value>[check] hashcat : {0} {1} ({2})</value>
+  </data>
+  <data name="CheckHashcatUnavailable" xml:space="preserve">
+    <value>[check] hashcat : indisponible — {0}</value>
+  </data>
+  <data name="CheckCpu" xml:space="preserve">
+    <value>[check] CPU : {0} cœurs logiques, plafond de parallélisme {1}</value>
+  </data>
+  <data name="CheckLanguage" xml:space="preserve">
+    <value>[check] Langue de l'interface : {0}</value>
+  </data>
+  <data name="CheckDone" xml:space="preserve">
+    <value>[check] Vérification terminée.</value>
+  </data>
+  <data name="JsonPathRequired" xml:space="preserve">
+    <value>-Json nécessite un chemin de fichier de sortie.</value>
+  </data>
+  <data name="JsonPathIsDirectory" xml:space="preserve">
+    <value>-Json pointe vers un dossier ; indiquez un chemin de fichier : {0}</value>
+  </data>
+  <data name="LedgerWriteFailed" xml:space="preserve">
+    <value>Échec de l'écriture du journal JSON (les échecs suivants ne sont plus signalés) : {0}</value>
+  </data>
 </root>
