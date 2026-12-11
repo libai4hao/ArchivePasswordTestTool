@@ -50,7 +50,36 @@ namespace ArchivePasswordTestTool
             long ActualBytes,
             bool EndRecordMissing);
 
+        /// <summary>
+        /// 打开/读取被临时占用时重试的次数。判读本身是只读的，重试不会改变结论；
+        /// 不重试的话，杀毒软件或同步盘在新文件上短暂持有句柄，会让「可能残缺」静默变成
+        /// 「本类不适用」——正好是这套检查要防的那种误判（CI 上偶发过一次）。
+        /// </summary>
+        private const int ReadAttempts = 3;
+
+        /// <summary>重试间隔，按尝试次数线性退避</summary>
+        private const int RetryDelayMilliseconds = 40;
+
         internal static Result Inspect(string firstPath)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return InspectOnce(firstPath);
+                }
+                catch (Exception exception) when (attempt < ReadAttempts && IsTransient(exception))
+                {
+                    Thread.Sleep(RetryDelayMilliseconds * attempt);
+                }
+            }
+        }
+
+        /// <summary>只对「瞬时打不开/读不到」重试，解析类异常照旧按不适用处理</summary>
+        private static bool IsTransient(Exception exception) =>
+            exception is IOException or UnauthorizedAccessException;
+
+        private static Result InspectOnce(string firstPath)
         {
             try
             {
