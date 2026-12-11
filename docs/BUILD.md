@@ -99,6 +99,15 @@ hashcat-8.0.0\
 6.x / 7.x / 8.x 均可；程序会自动适配 8.0.0 的参数变化
 （8.0 移除 `--stdin`、`--quiet` 不再抑制状态屏）。
 
+工具装在别处（比如统一的软件仓库）时，用目录联接把发行包挂到程序目录即可，不必复制：
+
+```bat
+mklink /J hashcat-8.0.0 D:\tools\hashcat-8.0.0
+mklink /J 7z2hashcat64-2.0 D:\tools\7z2hashcat64-2.0
+```
+
+用 `-Check` 可以确认程序是否认到了工具与 GPU（会打印 hashcat 版本与设备名）。
+
 > 推荐 hashcat 8.0.0：6.2.6 / 7.1.2 在 11600（7-Zip）大字典下存在
 > `module_hash_encode` 崩溃/挂起问题；8.0.0 + 程序的 `--status-timer 3600`
 > + `--potfile-disable` 已实测跑完 14,459,679 行。
