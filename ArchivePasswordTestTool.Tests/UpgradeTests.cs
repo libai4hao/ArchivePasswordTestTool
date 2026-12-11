@@ -566,6 +566,61 @@ public class UpgradeTests
         Assert.Contains("Authenticated: false", source[emptySni..], StringComparison.Ordinal);
     }
 
+    /// <summary>硬编码发布页（与 Upgrade.ReleasesPageUrl 同值），供地址选择用例比对</summary>
+    private const string ReleasesPage = "https://github.com/libai4hao/ArchivePasswordTestTool/releases/latest";
+
+    /// <summary>合法的 Release <c>html_url</c>（认证通道下应当被原样打开）</summary>
+    private const string ReleaseTagPage =
+        "https://github.com/libai4hao/ArchivePasswordTestTool/releases/tag/2.6.8-Release";
+
+    /// <summary>
+    /// 打开发布页的地址选择：只有「元数据来自认证通道」且 <c>html_url</c> 是 https 绝对地址时才采信它。
+    /// <para>
+    /// 回归用例：旧实现在空 SNI 通道下也照用 <c>info.HtmlUrl</c>——那条通道不带域名、
+    /// 主机名不参与证书校验，整个 JSON 都可能被中间人改写。提示文案说「请前往发布页手动下载」，
+    /// 点确认后却可能被带去攻击者塞进的任意站点（钓鱼 / 任意 URL 跳转）。
+    /// 未认证一律回落硬编码发布页；认证通道下也只放行 https（ShellExecute 不执行 file:/自定义协议）。
+    /// </para>
+    /// </summary>
+    [Theory]
+    [InlineData(true, ReleaseTagPage, ReleaseTagPage)]                       // 认证通道 + 正常地址 → 原样使用
+    [InlineData(false, "https://evil.example/aptt/download", ReleasesPage)]  // 空 SNI 通道伪造 html_url → 硬编码发布页
+    [InlineData(false, null, ReleasesPage)]                                  // 空 SNI 且未给地址
+    [InlineData(true, null, ReleasesPage)]                                   // 认证通道但缺字段
+    [InlineData(true, "", ReleasesPage)]
+    [InlineData(true, "   ", ReleasesPage)]
+    [InlineData(true, "http://github.com/libai4hao/ArchivePasswordTestTool", ReleasesPage)]        // 明文
+    [InlineData(true, "file:///C:/Windows/System32/cmd.exe", ReleasesPage)]                        // 本地文件
+    [InlineData(true, "javascript:alert(1)", ReleasesPage)]                                        // 应用协议
+    [InlineData(true, @"\\attacker\share\payload", ReleasesPage)]                                  // UNC
+    public void ChooseReleasesUrlTrustsHtmlUrlOnlyOverAuthenticatedHttps(
+        bool metadataAuthenticated,
+        string? htmlUrl,
+        string expected)
+    {
+        Assert.Equal(expected, Upgrade.ChooseReleasesUrl(metadataAuthenticated, htmlUrl));
+    }
+
+    /// <summary>
+    /// 接线守护：引导路径必须走 <see cref="Upgrade.ChooseReleasesUrl"/>，
+    /// 不得再出现「直接拿 info.HtmlUrl 兜底」的写法——那正是信任链断裂的入口。
+    /// </summary>
+    [Fact]
+    public void GuideToReleasesPageUsesChosenUrlNotRawHtmlUrl()
+    {
+        string source = File.ReadAllText(UpgradeSourcePath());
+
+        int guide = source.IndexOf("private static bool GuideToReleasesPage", StringComparison.Ordinal);
+        Assert.True(guide >= 0, "Upgrade.cs 中未找到 GuideToReleasesPage");
+
+        int end = source.IndexOf("\n        /// <summary>", guide, StringComparison.Ordinal);
+        string body = end > guide ? source[guide..end] : source[guide..];
+
+        Assert.Contains(
+            "OpenReleasesPage(ChooseReleasesUrl(metadataAuthenticated, info.HtmlUrl))", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("info.HtmlUrl ??", body, StringComparison.Ordinal);
+    }
+
     private static string UpgradeSourcePath() =>
         Path.Combine(TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "Upgrade.cs");
 

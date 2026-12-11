@@ -250,6 +250,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E13 | `-ExpectFile` 解析口径唯一（`ExpectAnswers`：首个空格/制表符分隔、名与密码都非空才算一行）：文件存在但**一行可用都没有**在参数阶段报错（否则每个包都静默跳过校验）；文件有行但本包无条目时照常跑完，找到密码时提示「未做校验」，「校验通过」不能是假象 | `ExpectAnswers` / `Options.Parse` / `Runner.ResolveExpect` | `ExpectAnswersTests` |
 | E14 | 自更新只在「本进程最后一次退出」生效：后台下载全程静默（不与 Spectre Live 抢控制台）、替换排在备用屏退出之后、重定向场景不替换不重启、带 `-UpdateRestarted` 的新进程只报版本号**不重跑**测密；无就绪更新时 Ctrl+C 保持系统默认中断 | `Upgrade.CheckAndDownload` / `BatchRunner.OnCancelKeyPress` | `UpgradeTests.BuildRestartArgs*` / `RestartWaitsForAlternateScreenAndSkipsRedirected` / `CancelKeyPressTakesOverOnlyWithReadyUpdate` |
 | E15 | 快筛只排除、不认定：签名命中必须由 7-Zip 完整解包确认；整段字典被否决时默认不再逐条完整解密，但必须明确告知（`FastFilterExhausted`）并继续其余来源，`-FallbackFullDecode` 才复核；三档各自的可适用条件是白名单，任一不满足即退回完整解密（7z 只认「明文头或仅 LZMA 编码头 + 每 folder 一条打包流 + AES→Copy + 可识别扩展名」，多文件按子流顺序映射文件名；RAR4 只认「未加密文件名 + 存储 + 首个条目 + 扩展名可识别」，ZipCrypto 只认「ASCII 密码 + store + 已知扩展名」，压缩编码 / `-mhe` / AES 一律不适用） | `FastFilter` / `PasswordProbeFactory` / `Runner.RunFastFilter` | `FastFilterTests` / `FastFilterEndToEndTests` / `SevenZipStoreProbeTests` / `Rar4FastFilterTests` |
+| E16 | 引导用户打开发布页时，只有「元数据来自认证通道」且 `html_url` 是 https 绝对地址才采信它；空 SNI 通道（tag/digest/html_url 同源、可被整段改写）一律打开硬编码 `ReleasesPageUrl`，`file:`/UNC/自定义协议即使来自认证通道也回落 | `Upgrade.ChooseReleasesUrl` | `UpgradeTests.ChooseReleasesUrlTrustsHtmlUrlOnlyOverAuthenticatedHttps` / `GuideToReleasesPageUsesChosenUrlNotRawHtmlUrl` |
 
 ### 最容易被误解的几条
 
@@ -610,6 +611,12 @@ GitHub 会为 Release 资产提供 digest（现网发布都带），缺失只出
 - 标准 TLS 失败才退回空 SNI，结果只用于「提示有新版本」，**一律不自动替换**，
   只引导到发布页手动下载；
 - 两者都不满足时（无摘要、无 exe 资产）同样只提示并引导。
+- **「打开发布页」的地址也受这条边界约束**：`html_url` 与 tag、digest 来自**同一次响应**，
+  空 SNI 通道下整段 JSON 都能被中间人改写。因此未认证时只打开硬编码的
+  `ReleasesPageUrl`（`Upgrade.ChooseReleasesUrl`），认证通道下也只接受 **https 绝对地址**
+  （`OpenReleasesPage` 走 ShellExecute，`file:`/UNC/自定义协议一律回落硬编码地址）。
+  漏了这一条，提示语说「请前往发布页手动下载」、点确认却被带去任意站点，等于把
+  「去哪下载」的决定权交回给可被篡改的一方。
 
 `Upgrade.CanAutoUpdate(authenticated, asset)` 是唯一的准入判定，回归测试锁定它排在下载之前。
 
@@ -790,7 +797,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `Argon2dTests` / `MemoryHardPowTests` / `PowDemoTests` | PoW 算法层：Argon2d 与 BLAKE2b 对照、篡改/锚点/多 lane/往返、默克尔承诺；`HeavyFact` 五例为生产参数基准，默认跳过 |
 | `ProofMaterialTests` | 材料提取：文档测试向量、7z 明文头/编码头/密文头、多文件固实与非固实、分卷与拼接等价、ZipCrypto 与 RAR4/RAR5（合成样本）各形态、无密文即拒收 |
 | `LzmaDecoderTests` | LZMA1 原始流解码：liblzma 生成的内联向量，加多文件 7z 的头必须解成 well-formed 结构 |
-| `UpgradeTests` | 版本比较/节流/每版本只处置一次、下载门槛（认证元数据 + sha256 摘要）、候选地址顺序、自更新的退出时机（后台静默下载 → 备用屏退出后替换 → 重启标记只报版本号、不重跑） |
+| `UpgradeTests` | 版本比较/节流/每版本只处置一次、下载门槛（认证元数据 + sha256 摘要）、候选地址顺序、自更新的退出时机（后台静默下载 → 备用屏退出后替换 → 重启标记只报版本号、不重跑）、打开发布页的地址只采信认证通道的 https `html_url`（未认证/非 https 一律回落硬编码发布页） |
 | `MultiProcessBatchSizeTests` | 每个工作进程至少分到一批活 |
 | `MultiProcessFailureTests` | worker 无回复退出按异常报错、收尾时重投队列不得残留（漏测不许报"未找到"） |
 | `DictionaryEncodingTests` | 字典编码探测（GBK/UTF-8/BOM/截断尾字符）与真实密码可读性 |

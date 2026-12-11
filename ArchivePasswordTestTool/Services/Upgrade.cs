@@ -653,6 +653,8 @@ namespace ArchivePasswordTestTool
 
         /// <summary>
         /// 不能自动更新时的引导：说明原因（未认证通道 / 无摘要）并按需打开发布页。
+        /// 打开的地址由 <see cref="ChooseReleasesUrl"/> 决定——未认证通道一律用硬编码的
+        /// 发布页，**不采信响应里的 <c>html_url</c>**（那条通道连主机名都不校验）。
         /// 返回 true 表示该版本已处置完，调用方可以记下「已提示」。
         /// </summary>
         private static bool GuideToReleasesPage(bool metadataAuthenticated, UpgradeReleasesInfo info)
@@ -670,10 +672,37 @@ namespace ArchivePasswordTestTool
 
             if (InteractivePrompts.ConfirmSingleKey(Resources.UpgradeOpenReleasesPrompt, defaultYes: true))
             {
-                OpenReleasesPage(info.HtmlUrl ?? ReleasesPageUrl);
+                OpenReleasesPage(ChooseReleasesUrl(metadataAuthenticated, info.HtmlUrl));
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// 决定「打开发布页」实际使用的地址（纯函数，便于单测）。
+        /// <para>
+        /// <c>html_url</c> 与 tag、digest 来自**同一次响应**，因此它是否可信完全取决于那次
+        /// 响应走的是哪条通道：空 SNI 通道不带域名、主机名不参与校验，中间人可以整段改写 JSON，
+        /// 把 <c>html_url</c> 换成任意站点。此时提示文案说的是「请前往发布页手动下载」，
+        /// 打开的就必须是我们自己写死的 <see cref="ReleasesPageUrl"/>——否则「去哪里下载」
+        /// 的决定权就被交回给了能被篡改的一方（钓鱼页 / 任意 URL 跳转）。
+        /// </para>
+        /// <para>
+        /// 认证通道下也只接受 **https 绝对地址**：<see cref="OpenReleasesPage"/> 走 ShellExecute，
+        /// <c>file:</c>、UNC、自定义应用协议这类形态都不该被顺手执行。
+        /// </para>
+        /// </summary>
+        internal static string ChooseReleasesUrl(bool metadataAuthenticated, string? htmlUrl)
+        {
+            if (metadataAuthenticated
+                && !string.IsNullOrWhiteSpace(htmlUrl)
+                && Uri.TryCreate(htmlUrl, UriKind.Absolute, out Uri? uri)
+                && uri.Scheme == Uri.UriSchemeHttps)
+            {
+                return htmlUrl;
+            }
+
+            return ReleasesPageUrl;
         }
 
         /// <summary>
