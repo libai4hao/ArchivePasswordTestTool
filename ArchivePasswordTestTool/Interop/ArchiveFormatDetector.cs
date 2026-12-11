@@ -75,7 +75,10 @@ namespace ArchivePasswordTestTool
 
             try
             {
-                return FormatDetectionCache.GetOrAdd((fullPath, length, writeTicks), static key => Detect(key.Path));
+                // 瞬时占用要重试：探测结论是完整性检查与模式选择的依据，
+                // 一次 IOException 直接返回「无法识别」会把它降级成「不适用」
+                return TransientRetry.Run(() =>
+                    FormatDetectionCache.GetOrAdd((fullPath, length, writeTicks), static key => Detect(key.Path)));
             }
             catch (Exception)
             {

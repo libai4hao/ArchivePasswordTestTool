@@ -69,6 +69,19 @@ namespace ArchivePasswordTestTool
         {
             try
             {
+                return TransientRetry.Run(() => InspectOnce(firstPath));
+            }
+            catch (Exception)
+            {
+                // 重试用尽仍读不到：按不适用退回旧行为
+                return default;
+            }
+        }
+
+        private static Result InspectOnce(string firstPath)
+        {
+            try
+            {
                 if (string.IsNullOrEmpty(firstPath) || !File.Exists(firstPath))
                 {
                     return default;
@@ -107,8 +120,9 @@ namespace ArchivePasswordTestTool
 
                 return default;
             }
-            catch (Exception)
+            catch (Exception exception) when (!TransientRetry.IsTransient(exception))
             {
+                // 解析类异常按不适用处理；瞬时 IO 交给外层重试
                 return default;
             }
         }

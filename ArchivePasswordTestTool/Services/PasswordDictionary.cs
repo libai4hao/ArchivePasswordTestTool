@@ -221,6 +221,31 @@ namespace ArchivePasswordTestTool
             return false;
         }
 
+        /// <summary>归属回溯的缓存条目上限：批量任务里同一个密码往往命中很多包</summary>
+        private const int SourceCacheLimit = 4096;
+
+        private readonly Dictionary<string, string?> sourceCache = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 带缓存的归属回溯：同一密码第二次出现时不再重读字典。
+        /// 批量场景（一批包共用同一个密码）下把「每包一次全量扫描」降为「每密码一次」。
+        /// </summary>
+        public bool TryLocateSourceCached(string password, out string? sourcePath)
+        {
+            if (sourceCache.TryGetValue(password, out sourcePath))
+            {
+                return sourcePath is not null;
+            }
+
+            bool found = TryLocateSource(password, out sourcePath);
+            if (sourceCache.Count < SourceCacheLimit)
+            {
+                sourceCache[password] = sourcePath;
+            }
+
+            return found;
+        }
+
         /// <summary>
         /// 线程安全地取出下一个密码；字典耗尽时返回 null（防御性兜底，正常迭代数等于 Count）
         /// </summary>

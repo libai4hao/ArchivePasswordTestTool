@@ -20,8 +20,10 @@ namespace ArchivePasswordTestTool
     /// <para>
     /// 归档起点由 <see cref="ArchiveFormatDetector"/> 给出（普通包为 0，SFX/前置杂数据为
     /// 扫描到的位置），中央目录里声明的相对偏移一律加上这个起点再与实际字节数比。
-    /// SFX/自解压（开头是 PE）、ZIP64 解析不出、读失败，一律「不适用」，退回旧行为——
-    /// 完整性检查宁可漏报，也不能把好包判成坏包。
+    /// SFX/自解压（开头是 PE）、ZIP64 结构在窗口里对不上、读失败，一律按「不适用」或
+    /// 「判不出」退回旧行为——完整性检查宁可漏报，也不能把好包判成坏包。
+    /// 例外：ZIP64 locator 指向的结束记录超出文件末尾，那种偏移在任何写法下都不成立，
+    /// 按「缺少结束记录」判残缺。
     /// </para>
     /// </summary>
     internal static class ZipTruncation
@@ -50,34 +52,18 @@ namespace ArchivePasswordTestTool
             long ActualBytes,
             bool EndRecordMissing);
 
-        /// <summary>
-        /// 打开/读取被临时占用时重试的次数。判读本身是只读的，重试不会改变结论；
-        /// 不重试的话，杀毒软件或同步盘在新文件上短暂持有句柄，会让「可能残缺」静默变成
-        /// 「本类不适用」——正好是这套检查要防的那种误判（CI 上偶发过一次）。
-        /// </summary>
-        private const int ReadAttempts = 3;
-
-        /// <summary>重试间隔，按尝试次数线性退避</summary>
-        private const int RetryDelayMilliseconds = 40;
-
         internal static Result Inspect(string firstPath)
         {
-            for (int attempt = 1; ; attempt++)
+            try
             {
-                try
-                {
-                    return InspectOnce(firstPath);
-                }
-                catch (Exception exception) when (attempt < ReadAttempts && IsTransient(exception))
-                {
-                    Thread.Sleep(RetryDelayMilliseconds * attempt);
-                }
+                return TransientRetry.Run(() => InspectOnce(firstPath));
+            }
+            catch (Exception)
+            {
+                // 重试用尽仍读不到：按不适用退回旧行为，绝不把「读不到」说成「包是好的」
+                return default;
             }
         }
-
-        /// <summary>只对「瞬时打不开/读不到」重试，解析类异常照旧按不适用处理</summary>
-        private static bool IsTransient(Exception exception) =>
-            exception is IOException or UnauthorizedAccessException;
 
         private static Result InspectOnce(string firstPath)
         {
@@ -119,10 +105,20 @@ namespace ArchivePasswordTestTool
                     return new Result(true, true, declaredEnd, actual, EndRecordMissing: false);
                 }
 
-                if (!TryReadCentralDirectoryRange(tail, tailStart, eocd, startOffset, out long centralDirectoryEnd))
+                if (!TryReadCentralDirectoryRange(
+                        tail, tailStart, eocd, startOffset, actual,
+                        out long centralDirectoryEnd, out bool zip64EndBeyondFile))
                 {
-                    // ZIP64 结构没解析出来就不猜：宁可漏报
-                    return default;
+                    if (zip64EndBeyondFile)
+                    {
+                        // locator 指向的 ZIP64 结束记录落在文件末尾之外：那不是「解析方式不对」，
+                        // 是记录真的不在了（尾部被截）
+                        return new Result(true, true, declaredEnd, actual, EndRecordMissing: true);
+                    }
+
+                    // 结构在窗口里对不上：不判残缺，但也不退回「不适用」——
+                    // 已确认是 ZIP，退回不适用等于把完整性检查整个关掉
+                    return new Result(true, false, declaredEnd, actual, EndRecordMissing: false);
                 }
 
                 if (centralDirectoryEnd > eocdPosition)
@@ -132,8 +128,9 @@ namespace ArchivePasswordTestTool
 
                 return new Result(true, false, declaredEnd, actual, EndRecordMissing: false);
             }
-            catch (Exception)
+            catch (Exception exception) when (!TransientRetry.IsTransient(exception))
             {
+                // 解析类异常按不适用处理；瞬时 IO 交给外层重试，不能在这里吞掉
                 return default;
             }
         }
@@ -176,11 +173,17 @@ namespace ArchivePasswordTestTool
         /// <paramref name="startOffset"/>；EOCD64 里的偏移两种写法都见过（相对起点 / 文件绝对），
         /// 与 EOCD64 自身位置对得上的那一种才算数。
         /// </para>
+        /// <para>
+        /// <paramref name="endBeyondFile"/> 为 true 表示 locator 声明的 EOCD64 偏移超过了
+        /// 归档实际长度——两种偏移写法下都解释不通，只能是记录被截掉。
+        /// </para>
         /// </summary>
         private static bool TryReadCentralDirectoryRange(
-            byte[] tail, long tailStart, int eocd, long startOffset, out long end)
+            byte[] tail, long tailStart, int eocd, long startOffset, long actual,
+            out long end, out bool endBeyondFile)
         {
             end = 0;
+            endBeyondFile = false;
 
             ushort entries = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(eocd + 10));
             uint size = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(eocd + 12));
@@ -201,6 +204,14 @@ namespace ArchivePasswordTestTool
             }
 
             ulong eocd64Offset = BinaryPrimitives.ReadUInt64LittleEndian(tail.AsSpan(locator + 8));
+
+            // 两种偏移写法（相对归档起点 / 文件绝对）都不可能超过归档总长：
+            // 超过了就是 locator 指向的记录已经被截掉，这一条足以判残缺
+            if (eocd64Offset > (ulong)actual)
+            {
+                endBeyondFile = true;
+                return false;
+            }
 
             // EOCD64 紧邻 locator 之前、长度固定；位置还要与 locator 里声明的偏移对上，
             // 否则说明窗口截断方式不对，宁可不判

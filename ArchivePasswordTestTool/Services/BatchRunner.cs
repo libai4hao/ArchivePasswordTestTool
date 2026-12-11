@@ -282,13 +282,18 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
-        /// 字典命中率记账：每个参与的字典记一次 run；密码命中 wordlist 阶段时，
+        /// 字典命中率记账：每个真正测过的目标记一次 run；密码命中 wordlist 阶段时，
         /// 回溯它实际来自哪份字典，只给那份记 hit（找不到归属就只记 run）。
+        /// <para>
+        /// 「真正测过」以 <see cref="TestOutcome.Tested"/> &gt; 0 为准：未加密被跳过、
+        /// 截断/缺卷报错的包一个候选都没试过，把它们算进分母会把命中率一路稀释到 0，
+        /// 排序也就失去意义。
+        /// </para>
         /// </summary>
         private static void RecordDictionaryStats(
             DictHistory? history, PasswordDictionary? dictionary, TestOutcome outcome)
         {
-            if (history is null || dictionary is null)
+            if (history is null || dictionary is null || !ShouldCountAsParticipated(outcome))
             {
                 return;
             }
@@ -297,11 +302,14 @@ namespace ArchivePasswordTestTool
 
             if (outcome.Stage == "wordlist"
                 && !string.IsNullOrEmpty(outcome.Password)
-                && dictionary.TryLocateSource(outcome.Password!, out string? source))
+                && dictionary.TryLocateSourceCached(outcome.Password!, out string? source))
             {
                 history.RecordHit(source!);
             }
         }
+
+        /// <summary>这个目标是否消耗过字典（跳过/报错的目标测试数为 0）</summary>
+        internal static bool ShouldCountAsParticipated(TestOutcome outcome) => outcome.Tested > 0;
 
         /// <summary>循环与保存询问需要真实终端；管道/重定向下全部退化（与单包时代一致）</summary>
         private static bool IsInteractive()

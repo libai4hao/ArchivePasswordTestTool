@@ -151,6 +151,40 @@ public sealed class ZipTruncationTests(TestDataFixture fixture) : IDisposable
         Assert.True(result.EndRecordMissing, diagnostics);
     }
 
+    /// <summary>
+    /// ZIP64 locator 声明的结束记录偏移超过文件末尾：两种偏移写法下都不成立，
+    /// 只能是记录被截掉，必须报残缺（这是 review 里「ZIP64 解析失败整套检查被关掉」的回归用例）。
+    /// </summary>
+    [Fact]
+    public void Zip64EndRecordBeyondFileIsDetected()
+    {
+        string path = Path.Combine(directory, "zip64-cut.zip");
+
+        const int eocd64 = 100;
+        const int locator = eocd64 + 56;
+        const int eocd = locator + 20;
+        byte[] bytes = new byte[eocd + 22];
+
+        void Put(int offset, params byte[] values) => values.CopyTo(bytes, offset);
+
+        Put(0, 0x50, 0x4B, 0x03, 0x04);                       // 本地文件头签名，让格式检测认成 ZIP
+        Put(eocd64, 0x50, 0x4B, 0x06, 0x06);                  // ZIP64 EOCD 签名
+        Put(locator, 0x50, 0x4B, 0x06, 0x07);                 // ZIP64 locator 签名
+        Put(locator + 8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF); // 指向文件之外
+        Put(eocd, 0x50, 0x4B, 0x05, 0x06);                    // EOCD 签名
+        Put(eocd + 10, 0xFF, 0xFF);                           // entries = 0xFFFF → ZIP64
+        Put(eocd + 12, 0xFF, 0xFF, 0xFF, 0xFF);               // size = 0xFFFFFFFF
+        Put(eocd + 16, 0xFF, 0xFF, 0xFF, 0xFF);               // offset = 0xFFFFFFFF
+
+        File.WriteAllBytes(path, bytes);
+
+        ZipTruncation.Result result = ZipTruncation.Inspect(path);
+
+        Assert.True(result.Applies);
+        Assert.True(result.IsTruncated);
+        Assert.True(result.EndRecordMissing);
+    }
+
     private string WithLeadingJunk(string sourceName, string targetName, int junkBytes)
     {
         string target = Path.Combine(directory, targetName);
