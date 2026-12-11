@@ -19,7 +19,8 @@
 - **字典规则变换**：`-D dict.txt -Rules leet` 对词表逐词做 `lower/upper/capitalize/swapcase/leet/reverse` 变换；必须与 `-D` 同用（它变换的是词典，单独给出会直接报参数错误）
 - **密码猜不中时自动升级（回退阶梯）**：字典跑完未命中时按 `quick / standard / deep` 档位依次尝试规则变体、内置库、日期、PIN、掩码与增量；未指定 `-Effort` 时按格式取默认档（ZipCrypto → standard；ZIP AES 字典 < 50 万行 → standard、≥ 50 万行 → quick；7z / RAR → quick），`-NoFallback` 可退回「只跑字典」
 - **快速判错（7z Copy / RAR4 / ZipCrypto）**：对「错误密码必须解到文件尾才能被 CRC 否决」的形态，自己派生密钥、只解首块比对文件格式签名，把每候选的成本从「整个文件」降到「一次密钥派生 + 一块解密」；命中的候选再由 7-Zip 权威确认，签名否决整个字典时不再逐条完整解密（会明确提示），`-FallbackFullDecode` 可强制复核，`APTT_NO_FAST_FILTER=1` 可整体关闭。7z 实测 256MB/301 条 9.9×（64MB 3.5×），RAR4 256MB 7.7×（64MB 2.1×），都随样本增大而上升；多文件 store 包（固实/非固实、明文头或 LZMA 编码头）同样适用，按子流顺序取具体文件；ZipCrypto 本仓约 1.1×（原因见开发文档的算式）
-- **可选 GPU 加速（AMD/OpenCL）**：header 加密 7z 与 WinZip AES ZIP 可交给同目录的 hashcat 计算；
+- **可选 GPU 加速（AMD/OpenCL）**：header 加密 7z 与 WinZip AES ZIP 可交给同目录的 hashcat 计算，
+  `-Mask` 掩码直接在 GPU 内核里生成候选；
   候选密码仍由 7z.dll 最终确认，`-NoGpu` 可强制回退 CPU
 - **自带 7-Zip 引擎**：下载单个 exe 即可使用，无需预装 7-Zip（也可用系统已安装的版本或 `-lib` 指定）
 - 自动查找系统中已安装的 7-Zip，也可手动指定 7z.dll 路径；三者全无时给出官方下载引导（可选一键打开浏览器）
@@ -188,6 +189,7 @@ GPU 加速通过外部的 **hashcat 6.2.6+（OpenCL）** 完成，程序本身�
 | 支持格式 | **header 加密 7z**（`-mhe=on`，头部压缩方式 0/1/2/7 均可）、**WinZip AES ZIP**（AES-128/192/256） |
 | 不支持 | 普通 7z（仅文件数据加密）、ZipCrypto ZIP、RAR4/RAR5、分卷 7z → 自动使用 CPU |
 | 启用条件 | hashcat 可用 + GPU 设备可用 + 字典规模达到阈值（7z ≥ 25,000 行、ZIP AES ≥ 500,000 行，`APTT_GPU_MIN` 可统一覆盖） |
+| 掩码 | `-Mask` 与内建 `mask-*` 阶段整条交给 `hashcat -a 3`，候选在 GPU 内部生成；阈值同上（按键空间大小判断） |
 | 结果确认 | hashcat 给出的候选仍逐条交给 7z.dll 实际验证，不会直接采信 |
 | 临时文件 | hash/outfile 位于独立临时目录，结束后删除；不使用 potfile |
 

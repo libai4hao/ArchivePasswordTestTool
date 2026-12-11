@@ -99,5 +99,50 @@ namespace ArchivePasswordTestTool
                 onProgress,
                 runtimeSeconds);
         }
+
+        /// <summary>
+        /// 掩码加速：候选由 hashcat 在 GPU 上按 <c>-a 3</c> 生成，确认仍走 7z.dll。
+        /// 命中与否只由 7z.dll 决定，hashcat 报告的候选一律视为「待确认」。
+        /// </summary>
+        public static HashcatRunResult RunMask(
+            GpuHashJob job,
+            HashcatInstallation installation,
+            string archivePath,
+            ArchiveInfo info,
+            MaskSpec mask,
+            long? keyspace,
+            string dllPath,
+            ArchiveContext archiveContext,
+            Action<long> onProgress,
+            int? runtimeSeconds = null)
+        {
+            bool Confirm(string candidate)
+            {
+                if (!info.IsHeaderEncryption)
+                {
+                    return archiveContext.TestPassword(candidate);
+                }
+
+                try
+                {
+                    using var context = new ArchiveContext(dllPath, archivePath, candidate, info);
+                    return context.TestPassword(candidate);
+                }
+                catch (ArchivePasswordException)
+                {
+                    return false;
+                }
+            }
+
+            return HashcatSession.RunMask(
+                installation,
+                job.Mode,
+                job.HashLine,
+                mask,
+                keyspace,
+                Confirm,
+                onProgress,
+                runtimeSeconds);
+        }
     }
 }

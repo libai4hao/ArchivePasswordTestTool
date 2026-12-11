@@ -30,11 +30,15 @@ namespace ArchivePasswordTestTool.Candidates
         public MaskSource(string mask, IReadOnlyDictionary<int, string>? customSets = null, string? name = null)
         {
             Mask = mask;
+            CustomSets = customSets ?? new Dictionary<int, string>();
             _tokens = Parse(mask, customSets);
             Name = name ?? $"mask:{mask}";
         }
 
         public string Mask { get; }
+
+        /// <summary>自定义字符集（键为 1..4，对应 ?1..?4）。交给 GPU 时原样转成 -1..-4</summary>
+        public IReadOnlyDictionary<int, string> CustomSets { get; }
 
         public string Name { get; }
 

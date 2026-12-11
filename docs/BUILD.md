@@ -122,7 +122,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 - 样本由 `TestDataFixture` 幂等生成到 `TestData/`（不入库）；需要 7-Zip CLI 生成样本。
 - RAR 用例不再需要 WinRAR：样本由 `Infrastructure/Rar5ArchiveWriter` 纯托管合成（固定盐/IV，字节可复现），CI 上同样执行。
 - GPU E2E 需要主程序目录有 `hashcat.exe` 与 `7z2hashcat64-2.0.exe`，否则自动跳过。
-- 当前基线：**756 通过 / 5 跳过**（2026-12-11，含 7z/ZIP/RAR 三形态截断检测、前置杂数据与 SFX 的截断判定、`-SeparateArchive`、自更新退出时机与「发布页地址只采信认证通道 https `html_url`」、`-Json` 账本 / `-StrictExitCodes` / `-Check`、`-DictOrder`（含命中率历史）/ `-D` 目录 / `-Exclude`/`-Ext`/`-FileList` / `-Config` / `-Log` / `-Scan`、7z Copy / RAR4 / ZipCrypto 三档快筛（含多文件 store、部分加密不建探针、RAR4 大样本加速比）、PoW 算法层与材料提取、在线共享新契约；5 个跳过的重型基准用 `APTT_HEAVY_TESTS=1` 手动跑）。
+- 当前基线：**774 通过 / 5 跳过**（2026-12-11，含 7z/ZIP/RAR 三形态截断检测、前置杂数据与 SFX 的截断判定、ZIP64 结束记录越界、瞬时占用重试语义（`TransientRetry`）、`-SeparateArchive`、自更新退出时机与「发布页地址只采信认证通道 https `html_url`」、`-Json` 账本 / `-StrictExitCodes` / `-Check`、`-DictOrder`（含命中率历史）/ `-D` 目录 / `-Exclude`/`-Ext`/`-FileList` / `-Config` / `-Log` / `-Scan`、7z Copy / RAR4 / ZipCrypto 三档快筛（含多文件 store、部分加密不建探针、RAR4 大样本加速比）、GPU 掩码（`-Mask` 走 `-a 3`，CPU 与 GPU 两条路径都有用例）、PoW 算法层与材料提取、在线共享新契约；5 个跳过的重型基准用 `APTT_HEAVY_TESTS=1` 手动跑）。
 
 ## 6. 发布检查清单
 

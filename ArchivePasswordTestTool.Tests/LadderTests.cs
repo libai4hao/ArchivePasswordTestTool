@@ -128,4 +128,41 @@ public sealed class LadderTests : IDisposable
         var options = new Options { Effort = Effort.Quick, Rules = ["bogus"] };
         Assert.ThrowsAny<ArgumentException>(() => Ladder.Build(options, Info7z(), dict, "x"));
     }
+
+    [Fact]
+    public void MaskStagesCarryMaskSpec()
+    {
+        var options = new Options { Effort = Effort.Deep };
+        var stages = Ladder.Build(options, Info7z(), null, "x");
+
+        // 掩码阶段整条可以交给 hashcat -a 3：必须带上掩码本身
+        var expected = new Dictionary<string, string>
+        {
+            ["mask-llll"] = "?l?l?l?l",
+            ["mask-dddddd"] = "?d?d?d?d?d?d",
+            ["mask-word-dd"] = "?u?l?l?l?l?d?d",
+        };
+
+        foreach ((string name, string mask) in expected)
+        {
+            LadderStage stage = stages.Single(s => s.Name == name);
+            Assert.NotNull(stage.Mask);
+            Assert.Equal(mask, stage.Mask!.Mask);
+        }
+
+        // 非掩码阶段不能带，否则会被误交给 -a 3
+        Assert.Null(stages.Single(s => s.Name == "dates").Mask);
+        Assert.Null(stages.Single(s => s.Name == "incremental-4").Mask);
+    }
+
+    [Fact]
+    public void ExplicitMaskCarriesCustomCharsets()
+    {
+        var options = new Options { NoFallback = true, Mask = "?1?1", CustomCharsets = ["ab"] };
+        LadderStage stage = Assert.Single(Ladder.Build(options, Info7z(), null, "x"));
+
+        Assert.NotNull(stage.Mask);
+        Assert.Equal("?1?1", stage.Mask!.Mask);
+        Assert.Equal("ab", stage.Mask.CustomSets[0]);
+    }
 }

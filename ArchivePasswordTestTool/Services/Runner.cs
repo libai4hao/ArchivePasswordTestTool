@@ -472,7 +472,8 @@ namespace ArchivePasswordTestTool
                 gpuReady = GpuPasswordTester.TryPrepare(options, archivePath, info, out job, out installation, out gpuReason);
             }
             // 格式可加速但字典低于阈值：整包只提示一次，避免用户误以为 GPU 坏了
-            if (!options.NoGpu && GpuPasswordTester.IsCandidateFormat(info)
+            // （掩码阶段不比「字典行数」，不打印这句话，否则会把键空间说成字典）
+            if (!options.NoGpu && stage.Mask is null && GpuPasswordTester.IsCandidateFormat(info)
                 && countForPlan < Planner.GpuMinPasswordsFor(info) && !gpuBelowThresholdNoted)
             {
                 Ui.WriteNote(string.Format(Resources.GpuBelowThreshold, countForPlan, Planner.GpuMinPasswordsFor(info)));
@@ -495,7 +496,12 @@ namespace ArchivePasswordTestTool
             if (mode == ExecutionMode.Gpu)
             {
                 int? runtime = limits.TimeLimit is TimeSpan t ? (int)Math.Max(1, Math.Ceiling(t.TotalSeconds)) : null;
-                HashcatRunResult result = RunGpu(job, installation, info, cursor, context, total, runtime);
+
+                // 掩码阶段整条交给 hashcat -a 3（键空间在 GPU 内部生成），
+                // 其余阶段仍按候选流走 stdin
+                HashcatRunResult result = stage.Mask is MaskSpec mask
+                    ? RunGpuMask(job, installation, info, mask, context, total, runtime)
+                    : RunGpu(job, installation, info, cursor, context, total, runtime);
                 found = result.Password;
                 tested = result.Submitted;
                 timedOut = result.TimedOut;
@@ -794,6 +800,40 @@ namespace ArchivePasswordTestTool
                     runtimeSeconds);
 
                 if (!result.Failed && string.IsNullOrEmpty(result.Password) && total is long tt && result.Submitted >= tt)
+                {
+                    bar.Value = bar.MaxValue;
+                }
+            });
+            return result;
+        }
+
+        /// <summary>GPU 掩码模式：hashcat -a 3 生成候选，7z.dll 最终确认。</summary>
+        private HashcatRunResult RunGpuMask(
+            GpuHashJob job, HashcatInstallation installation, ArchiveInfo info, MaskSpec mask,
+            ArchiveContext context, long? total, int? runtimeSeconds)
+        {
+            HashcatRunResult result = default!;
+            CreateProgress().Start(ctx =>
+            {
+                var bar = ctx.AddTask(Resources.TestingPasswordProgress, maxValue: total ?? 1);
+                if (total is null)
+                {
+                    bar.IsIndeterminate = true;
+                }
+
+                result = GpuPasswordTester.RunMask(job, installation, archivePath, info, mask, total,
+                    options.SevenZipDllPath, context,
+                    guessed =>
+                    {
+                        if (TryAcquireUiRefresh() && total is long t)
+                        {
+                            bar.Value = Math.Min(guessed, t);
+                            ConsoleTitle.ShowProgress(Resources.TestingPasswordProgress, bar.Value, bar.MaxValue);
+                        }
+                    },
+                    runtimeSeconds);
+
+                if (!result.Failed && string.IsNullOrEmpty(result.Password) && total is long tt)
                 {
                     bar.Value = bar.MaxValue;
                 }

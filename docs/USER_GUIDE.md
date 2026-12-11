@@ -280,6 +280,28 @@ hashcat 首次启动需要初始化 OpenCL 并编译内核，通常有 **8–15 
 - GPU 会话有 **120 秒无进展看门狗**：hashcat 卡死时终止并回退，不会无限挂起；
 - `-NoGpu` / `APTT_GPU=0` 可强制 CPU。
 
+### 掩码（`-Mask`）也走 GPU
+
+掩码阶段不再由本程序展开后逐条灌给 hashcat，而是整条交给 `hashcat -a 3`：
+
+```text
+# 8 位纯数字，GPU 内部生成候选
+ArchivePasswordTestTool.exe -Mask "?d?d?d?d?d?d?d?d" -NoFallback -F secret-header.7z
+
+# 自定义字符集对应 ?1..?4
+ArchivePasswordTestTool.exe -Mask "?u?l?l?l?l?d?d?1" -Charset1 "!" -NoFallback -F secret-header.7z
+```
+
+- 只有 `-Mask` 与内建掩码阶段（`mask-llll`、`mask-dddddd`、`mask-word-dd`）会走这条路；
+  `-Range` / `-Incremental` / 字典派生阶段仍是 CPU 展开（它们不是固定掩码）。
+- 生效前提与字典一致：格式受支持（header 加密 7z、AES ZIP）+ hashcat 可用 + 键空间达到阈值；
+  `APTT_GPU_MIN=0` 可强制小键空间也走 GPU（调试用）。
+- 进度来自 hashcat 的 `--status-json`（仅 8.x）：账本 `attempts` 是**已生成候选数**，
+  不是「已用 7z.dll 确认的条数」——后者只有在写结果时逐条确认。6.x / 7.x 没有该开关，
+  进度条退化为不确定状态，正常跑完且未命中时 `attempts` 记为整个键空间。
+- `?b` 的语义有一处已知差异：本程序按 1–255 展开，hashcat 按 0–255 生成。多出的那条
+  （字节 0）会被 7z.dll 判否，不影响结果，只让 `attempts` 略有出入。
+
 ### 示例
 
 ```text

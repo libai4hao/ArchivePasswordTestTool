@@ -749,6 +749,39 @@ public sealed class EndToEndTests(TestDataFixture fx, ITestOutputHelper output)
     }
 
     /// <summary>
+    /// 掩码整条交给 hashcat <c>-a 3</c>：候选由 GPU 内部生成，不经过 stdin。
+    /// 掩码按字面拼出测试密码，只让数字位变化，键空间 1000 条，几秒内跑完。
+    /// </summary>
+    [Fact]
+    public void GpuGeneratesMaskCandidatesWhenToolsArePresent()
+    {
+        if (!GpuToolsPresent())
+        {
+            output.WriteLine("跳过：主程序目录未放置 hashcat / 7z2hashcat");
+            return;
+        }
+
+        var (ExitCode, Output) = RunTool(
+            $"-Mask \"Correct?d?d?d?1\" -Charset1 \"!\" -NoFallback -F \"{fx.Archive("SecretHeader.7z")}\"",
+            env: ("APTT_GPU_MIN", "0"));
+
+        Assert.Equal(0, ExitCode);
+        Assert.Contains(TestDataFixture.CorrectPassword, Output);
+        Assert.Contains("GPU ·", Output);
+    }
+
+    /// <summary>没有 GPU 时同一条掩码仍要能靠 CPU 展开命中（GPU 分支不是唯一路径）</summary>
+    [Fact]
+    public void MaskStillWorksOnCpuWithoutGpu()
+    {
+        var (ExitCode, Output) = RunTool(
+            $"-Mask \"Correct?d?d?d?1\" -Charset1 \"!\" -NoFallback -NoGpu -F \"{fx.Archive("SecretHeader.7z")}\"");
+
+        Assert.Equal(0, ExitCode);
+        Assert.Contains(TestDataFixture.CorrectPassword, Output);
+    }
+
+    /// <summary>
     /// 字典低于 GPU 阈值时必须说明原因，而不是静默显示 CPU（用户会误以为 GPU 功能坏了）。
     /// 文案从五套资源枚举，避免只在中文界面下命中。
     /// </summary>

@@ -50,13 +50,18 @@ namespace ArchivePasswordTestTool
     /// （见 Runner.FastFilter）。派生阶段（wordlist-rules、掩码、日期等）不标：
     /// 它们的候选同样任意，但上游快筛只覆盖原样字典，把变形候选也算进来会放大漏判面。
     /// </para>
+    /// <para>
+    /// <see cref="Mask"/> 非空表示这一级的候选全部来自掩码：可以整条交给 hashcat
+    /// （<c>-a 3</c>）在 GPU 上生成，不必经 CPU 展开后逐条经 stdin 灌入。
+    /// </para>
     /// </summary>
     internal sealed record LadderStage(
         string Name,
         Func<ICandidateCursor> Factory,
         StageLimits Limits,
         long? Total,
-        bool FastFilterEligible = false);
+        bool FastFilterEligible = false,
+        MaskSpec? Mask = null);
 
     /// <summary>
     /// 回退阶梯构建（archpass strategies.default_stages 对齐，v3 定稿）：
@@ -168,6 +173,7 @@ namespace ArchivePasswordTestTool
         private static StageLimits Sec(int seconds) => new(null, TimeSpan.FromSeconds(seconds));
 
         private static LadderStage FromSource(string name, ICandidateSource source, StageLimits limits) =>
-            new(name, () => new StreamingCursor(source), limits, source.Total);
+            new(name, () => new StreamingCursor(source), limits, source.Total,
+                Mask: source is MaskSource mask ? MaskSpec.From(mask) : null);
     }
 }

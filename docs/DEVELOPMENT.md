@@ -11,6 +11,7 @@ ArchivePasswordTestTool/
 ├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance / ExitCodes / ConfigFile）
 ├─ Candidates/     候选生成：ICandidateSource / ICandidateCursor 契约与各种源
 │                    （Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、
+│                    MaskSpec（掩码整条交给 hashcat -a 3 的规格）、
 │                    素材化游标 MaterializedCursor、流式游标 StreamingCursor、Skip 偏移、内嵌词表资产 Data/（common/common-zh/keyboard）
 ├─ FastFilter/      快速判错：IPasswordProbe 契约、FastFilter（按签名预筛字典）、
 │                    PasswordProbeFactory（按格式选探针）、ZipCryptoCipher / ZipCryptoProbe、
@@ -262,7 +263,9 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E20 | `-Exclude`/`-Ext` 只作用于目录扫描，`-F`/`-FileList` 点名的文件永远照跑（规则写错时必须还能得到真实结果）；`-Ext` 分卷按基础扩展名判断（`-Ext 7z` 放行 `a.7z.001`）；`-FileList` 条目缺失即报错，相对路径相对清单所在目录 | `ArchiveSelection` / `ArchiveFileList` / `ArchiveEnumerator` | `ArchiveSelectionTests` / `BatchInputEndToEndTests` |
 | E21 | `-Config` 只认显式路径、未知键报错、路径相对配置文件目录、CLI 永远压过配置；一次性候选参数刻意不进配置 | `ConfigFile` / `Options.Parse` | `ConfigFileTests` |
 | E22 | `-Log` 是跨运行追加的 TSV 流水（与账本的「快照重写」分工明确），制表符/换行在写入前替换成空格，写失败只提示一次；`-Scan` 走独立分支（不建字典、不进备用屏，输出即交付物），账本 `status=scanned` 单独成类，严格模式扫描错误返回 3 | `RunLogWriter` / `Scanner` / `BatchRunner` | `RunLogTests` / `ScanTests` / `LedgerTests.ScannedOutcomeHasOwnStatusAndCount` |
-| E23 | ZIP 截断判读对**瞬时占用**（`IOException` / `UnauthorizedAccessException`）重试 3 次、40/80 ms 退避；结构解析失败仍按「不适用」。理由：`Inspect` 的 catch-all 会把杀软/同步盘短暂持有句柄变成「本类不适用」，等于把可能残缺的包放行为正常包（CI 上偶发过一次） | `ZipTruncation.Inspect` | `ZipTruncationTests` |
+| E23 | 只读判读（`ZipTruncation` / `ArchiveTruncation` / `RarTruncation` / 格式探测）对**瞬时占用**（`IOException` / `UnauthorizedAccessException`）统一走 `TransientRetry`：3 次尝试、40/80 ms 退避；**内层 catch 必须加 `when (!TransientRetry.IsTransient(e))`**，否则会把瞬时异常吞成「不适用」，外层重试永远接不到（2.6.11 就是这样写着、实际没生效）。结构解析失败仍按「不适用」 | `TransientRetry` / `ZipTruncation.Inspect` / `ArchiveTruncation.Inspect` / `RarTruncation.Inspect` / `ArchiveFormatDetector` | `TransientRetryTests` / `ZipTruncationTests` / `ArchiveTruncationTests` / `RarTruncationTests` |
+| E24 | ZIP64 里 locator 声明的 EOCD64 偏移超过归档实际长度时**判残缺**（两种偏移写法下都不成立，只能是记录被截）；结构在窗口里对不上则「不属于残缺」但保留 `Applies=true`，不退回不适用。理由：ZIP64 分支返回 `default` 等于把整个 ZIP 完整性检查关掉，而 `Applies` 是「这套检查是否适用」的唯一标记 | `ZipTruncation.TryReadCentralDirectoryRange` | `ZipTruncationTests.Zip64EndRecordBeyondFileIsDetected` |
+| E25 | 掩码阶段（`-Mask` 与内建 `mask-*`）整条交给 `hashcat -a 3`，不经 stdin：键空间 10⁶–10¹¹ 逐条传输会把 GPU 优势吃光。进度取 `--status-json` 的 `progress[0]`（仅 8.x；6/7 无此开关，正常跑完未命中时 `attempts` 记键空间）。`?b` 与 hashcat 有一字节差异（1–255 vs 0–255），由 7z.dll 确认兜住 | `HashcatSession.RunMask` / `MaskSpec` / `LadderStage.Mask` / `Runner.RunGpuMask` | `GpuMaskTests` / `LadderTests.MaskStagesCarryMaskSpec` / `EndToEndTests.GpuGeneratesMaskCandidatesWhenToolsArePresent` |
 
 ### 最容易被误解的几条
 
