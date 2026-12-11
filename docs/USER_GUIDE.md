@@ -29,7 +29,7 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `-NoReport` | 关闭「找到密码后自动回传」 | 开启 |
 | `-NoGpu` | 禁用 GPU/hashcat 加速（等同 `APTT_GPU=0`） | 自动探测 |
 | `-Json <路径>` | 结构化账本（JSON），每完成一个包整体重写；与 `[results].txt` 并存 | 不写 |
-| `-Check` | 只检查运行环境（7z.dll / hashcat / CPU / 语言），不测试任何包、不写文件；输出以 `[check]` 开头 | 无 |
+| `-Check` | 只检查运行环境（7z.dll / hashcat / CPU / 语言），不测试任何包、不写结果文件与账本；输出以 `[check]` 开头 | 无 |
 
 解压、候选生成与回退阶梯的参数分别见 [§4 破解后自动解压](#4-破解后自动解压)、[§5 候选生成](#5-候选生成无需字典)、[§6 回退阶梯](#6-密码猜不中时会发生什么回退阶梯)。
 

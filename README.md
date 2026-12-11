@@ -126,7 +126,7 @@ ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 |------|------|------|
 | `-Json <路径>` | 结构化账本（JSON）：任务元数据 + 逐包 `status` / 探测（格式、加密、header、成员数、分卷、体积）/ 阶段明细 / 尝试数 / 耗时 / 解压结果。每完成一个包整体重写一次（中断最多丢当前包）；与 `<名称>[results].txt` 并存 | 不写 |
 | `-StrictExitCodes` | 退出码细分：`0` 全部命中 / `1` 部分命中 / `2` 全部未命中（含全部跳过）/ `3` 参数、运行或期望校验错误 | 关闭（`0` = 正常跑完，含未找到） |
-| `-Check` | 只检查运行环境：版本、7z.dll（已安装 / `-lib` / 内嵌）、hashcat 与 GPU、CPU 并行上限、界面语言；不测试任何包、不写任何文件。输出以 `[check]` 开头，便于 grep | 无 |
+| `-Check` | 只检查运行环境：版本、7z.dll（已安装 / `-lib` / 内嵌）、hashcat 与 GPU、CPU 并行上限、界面语言；不测试任何包、不写结果文件与账本。输出以 `[check]` 开头，便于 grep | 无 |
 
 账本 `targets[].status` 取值：`found` / `not-found` / `skipped`（未加密）/ `password-mismatch` / `error`；`counts` 按同一口径汇总。未加密的包计为 `skipped`，**不算**「未命中」。
 

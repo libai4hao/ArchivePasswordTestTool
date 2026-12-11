@@ -970,7 +970,7 @@ AOT 产物没有 apphost / bundle 概念，COM 与资源两条链路都需要专
 
 - **COM**：运行时 CCW（`[ComVisible]` + `ClassInterface`）依赖内置封送，AOT 下直接报 `COM Interop requires ComWrapper instance registered for marshalling`。接口改 `[GeneratedComInterface]`、回调类改 `[GeneratedComClass]`，用 `ComInterfaceMarshaller<T>.ConvertToManaged` 取代 `Marshal.GetObjectForIUnknown`。事件不会因为 AOT 而少——反而更严：指针参数必须是 `byte*` / `ulong*` 形式。
 - **资源**：AOT 无法把卫星程序集打进 exe（产物会变成「exe + 语言目录」，与单 exe 自更新替换冲突）。因此各语言 resx 去掉文件名里的 `.Culture` 段、用 `LogicalName` 直接编进主程序集，由 `EmbeddedResourceManager` 按 culture 链查找。默认的 `ResourceManager` 只在卫星程序集里找 culture 资源，这里会静默回退英文。
-- **JSON 源生成**：凡走 `JsonSerializer` 的类型必须登记进 `WorkerJsonContext`（`[JsonSerializable]`），否则 AOT 下运行期炸。2.6.0 新增的失败清单 `FailureRecord` 已登记；阶段明细以文本进结果文件、不做 JSON 序列化，无需登记。
+- **JSON 源生成**：凡走 `JsonSerializer` 的类型必须登记进对应的源生成上下文（`WorkerJsonContext` 用于多进程协议与失败清单，`LedgerJsonContext` 用于 `-Json` 账本），否则 AOT 下运行期炸。新增类型只加 `[JsonSerializable]`、不加到错误的上下文里同样会炸；`JsonSourceGenerationOptions` 的 `PropertyNamingPolicy` 决定字段名，改它等于改对外契约。阶段明细进账本时由 `LedgerStage` 承载，不进 `WorkerJsonContext`。
 - **符号**：`DebugType` / `DebugSymbols` 管不到 ILCompiler 的原生符号，由 `CopyOutputSymbolsToPublishDirectory` 控制（默认 true，会多出一个 35 MB 的 .pdb）。
 - **UPX**：在 csproj 的 `UpxCompressNativeBinary` target 里做，挂在 `AfterTargets="CopyNativeBinary"`。不能挂在 `Publish` 上——`CopyNativeBinary` 本身也是 `AfterTargets="Publish"`，两个 target 相对顺序不确定，UPX 跑在前时压缩的是中间产物，随后被「删除 + 复制」覆盖回未压缩文件（日志会显示 "Packed 1 file" 但输出目录仍是 9.4 MB，就这么来的）。`UpxPath` 为空则整个 target 跳过。
 
