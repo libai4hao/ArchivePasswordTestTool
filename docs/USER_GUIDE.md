@@ -98,7 +98,7 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 
 `-Rules` 不在此表：它变换的是 `-D` 词表，必须与 `-D` 同用——单独给出会在参数阶段报错（`-Rules 是词表规则变换，必须同时用 -D 指定词表。`）。它也不作用于 `-p`/`-Mask` 的字面候选。
 
-掩码占位符：`?l` 小写(26) `?u` 大写(26) `?d` 数字(10) `?s` 符号(33) `?a` 全可打印(95) `?b` 全字节(255)；`?1`–`?4` 引用 `-Charset1..4`。其余字符按字面量。
+掩码占位符：`?l` 小写(26) `?u` 大写(26) `?d` 数字(10) `?h` 十六进制小写(16) `?H` 十六进制大写(16) `?s` 符号(33) `?a` 全可打印(95) `?b` 全字节(255)；`?1`–`?4` 引用 `-Charset1..4`；`??` 表示字面问号。其余字符按字面量。
 
 规则（`-Rules <规则>`，可重复；对齐 archpass，单字符变换而非变体展开）：
 
@@ -243,7 +243,7 @@ OpenCL\  modules\  bridges\  hashcat.hcstat2
 ```
 
 程序只查程序目录及其一级子目录，不搜索 PATH/注册表。
-6.x / 7.x / 8.x 均可，程序会自动适配 8.0.0 的参数变化。
+6.x / 7.x / 8.x 均可（门禁是主版本 ≥ 6，实测覆盖 6.2.6 / 7.1.2 / 8.0.0），程序会自动适配 8.0.0 的参数变化。
 
 ### 支持范围
 
@@ -455,7 +455,7 @@ D:\test\Secret.zip.001     →  D:\test\Secret.zip.001[results].txt
 UTF-8、无 BOM、制表符分隔、**跨运行追加**（不覆盖历史）：
 
 ```text
-# ArchivePasswordTestTool	2.6.11	2026-12-11T10:00:00Z	archives=120	strictExitCodes=True	effort=standard	scan=False
+# ArchivePasswordTestTool	2.6.12	2026-12-11T10:00:00Z	archives=120	strictExitCodes=True	effort=standard	scan=False
 2026-12-11T10:00:03Z	found	Secret.7z	1	0.011	wordlist	Correct123!	
 2026-12-11T10:00:05Z	not-found	Other.zip	2500000	812.400	wordlist		
 # done	2026-12-11T10:13:20Z	found=1	notFound=1	skipped=0	mismatch=0	error=0	scanned=0

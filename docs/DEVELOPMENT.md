@@ -42,7 +42,7 @@ ArchivePasswordTestTool/
 │                    ArchiveSelection（-Exclude/-Ext）与 ArchiveFileList（-FileList）、
 │                    ResultsWriter、HttpTransport、Upgrade、OnlineService、
 │                    Ledger（-Json 账本：状态口径/原子写/逐包重写）、SelfCheck（-Check 环境自检）、
-│                    Scanner（-Scan 只读扫描）、RunLog（-Log 运行日志）
+│                    Scanner（-Scan 只读扫描）、RunLog（-Log 运行日志）、TransientRetry（只读判读的瞬时重试）
 ├─ Ui/               界面输出与交互引导（Spectre.Console：Ui / Banner / ConsoleTitle / InteractivePrompts）
 └─ Properties/       多语言资源（resx，en/zh-CN/ja/fr/ru）
 
@@ -1143,8 +1143,8 @@ git push origin 2.1.0-Release
 
 | 形态 | 体积 | 启动（热） | 是否发布 |
 |------|------|-----------|---------|
-| AOT + UPX | 4.17 MB | 108 ms | ✅ Release 资产 |
-| 单文件 + 裁剪 | 13.31 MB | 335 ms | 仅在 CI 构建验证 |
+| AOT + UPX | 约 4.9 MB（2.6.12 实测 4,873,216 B；早期 2.x 为 4.17 MB，随功能增长） | 108 ms | ✅ Release 资产 |
+| 单文件 + 裁剪 | 约 13 MB | 335 ms | 仅在 CI 构建验证 |
 
 - **只能挂一个 exe**：`Upgrade.MainAsset` 取「第一个 `.exe` 资产」，两个 exe 会让自更新在
   两种形态间不确定地切换（用户装的是 13 MB 版，更新后变成 4 MB 版，或反之）
