@@ -38,6 +38,12 @@ namespace ArchivePasswordTestTool
                     // 且 -Check 的典型用法是管道里 grep，绕开备用屏与清屏才拿得到结果
                     exitCode = SelfCheck.Run(args);
                 }
+                else if (IsScanRequested(args))
+                {
+                    // 扫描的输出就是交付物（格式/加密/成员清单），同样不能进备用屏：
+                    // 退出时缓冲区丢弃，用户等于什么都没看到
+                    exitCode = RunSession();
+                }
                 else
                 {
                     if (AnsiConsole.Profile.Out.IsTerminal)
@@ -123,7 +129,7 @@ namespace ArchivePasswordTestTool
                 var options = Options.Parse(args);
                 SevenZip.Initialize(options.SevenZipDllPath);
 
-                var enumeration = ArchiveEnumerator.Expand(options.ArchiveInputs);
+                var enumeration = ArchiveEnumerator.Expand(options.ArchiveInputs, options.Selection);
                 if (enumeration.Archives.Count == 0)
                 {
                     Ui.WriteError(Resources.BatchNoArchives);
@@ -131,6 +137,20 @@ namespace ArchivePasswordTestTool
                 }
 
                 Ui.WriteBatchSkipped(enumeration.Skipped);
+
+                // 账本/运行日志一次创建、跨轮累积：交互式「下一轮」换的是目标，
+                // 不是一次新的任务记录
+                LedgerWriter? ledger = options.JsonPath is { } jsonPath
+                    ? new LedgerWriter(jsonPath, options)
+                    : null;
+                var runLog = options.LogPath is { } logPath ? new RunLogWriter(logPath) : null;
+                runLog?.WriteHeader(options, enumeration.Archives.Count);
+
+                // -Scan 走独立分支：不建字典、不问「保存结果」、不测密
+                if (options.Scan)
+                {
+                    return Scanner.Run(enumeration.Archives, options, ledger, runLog);
+                }
 
                 bool interactive = IsInteractive();
                 bool saveResults = interactive
@@ -142,16 +162,18 @@ namespace ArchivePasswordTestTool
                     ? new PasswordDictionary(options.DictionaryPaths)
                     : null;
 
-                int exitCode = 0;
-
-                // 账本一次创建、跨轮累积：交互式「下一轮」换的是目标，不是一次新的任务记录
-                LedgerWriter? ledger = options.JsonPath is { } jsonPath
-                    ? new LedgerWriter(jsonPath, options)
+                // 命中率统计只在用户显式选择该顺序时维护：它会长期记录「这台机器上跑过哪些字典」
+                DictHistory? dictHistory = options.DictionaryOrder == DictionaryOrder.HitRate && dictionary is not null
+                    ? DictHistory.Load(options.DictHistoryPath)
                     : null;
+
+                int exitCode = 0;
 
                 while (true)
                 {
-                    var outcomes = RunBatch(enumeration.Archives, options, dictionary, saveResults, ledger);
+                    var outcomes = RunBatch(enumeration.Archives, options, dictionary, saveResults, ledger, runLog, dictHistory);
+
+                    dictHistory?.Save();
 
                     exitCode = ExitCodes.Compute(outcomes, options.StrictExitCodes);
 
@@ -214,7 +236,9 @@ namespace ArchivePasswordTestTool
             Options options,
             PasswordDictionary? dictionary,
             bool saveResults,
-            LedgerWriter? ledger)
+            LedgerWriter? ledger,
+            RunLogWriter? runLog,
+            DictHistory? dictHistory)
         {
             var outcomes = new List<TestOutcome>(archives.Count);
 
@@ -230,6 +254,8 @@ namespace ArchivePasswordTestTool
 
                 // 每包一次整体重写：中断/断电最多丢当前这一个包，而不是整场记录
                 ledger?.Add(outcome);
+                runLog?.Add(outcome);
+                RecordDictionaryStats(dictHistory, dictionary, outcome);
 
                 if (outcome.Error is not null)
                 {
@@ -251,7 +277,30 @@ namespace ArchivePasswordTestTool
                 }
             }
 
+            runLog?.WriteSummary(outcomes);
             return outcomes;
+        }
+
+        /// <summary>
+        /// 字典命中率记账：每个参与的字典记一次 run；密码命中 wordlist 阶段时，
+        /// 回溯它实际来自哪份字典，只给那份记 hit（找不到归属就只记 run）。
+        /// </summary>
+        private static void RecordDictionaryStats(
+            DictHistory? history, PasswordDictionary? dictionary, TestOutcome outcome)
+        {
+            if (history is null || dictionary is null)
+            {
+                return;
+            }
+
+            history.RecordRuns(dictionary.Paths);
+
+            if (outcome.Stage == "wordlist"
+                && !string.IsNullOrEmpty(outcome.Password)
+                && dictionary.TryLocateSource(outcome.Password!, out string? source))
+            {
+                history.RecordHit(source!);
+            }
         }
 
         /// <summary>循环与保存询问需要真实终端；管道/重定向下全部退化（与单包时代一致）</summary>
@@ -260,6 +309,12 @@ namespace ArchivePasswordTestTool
             return !Console.IsInputRedirected
                 && !Console.IsOutputRedirected
                 && AnsiConsole.Profile.Capabilities.Interactive;
+        }
+
+        /// <summary>-Scan 需要在进入备用屏之前分流（输出必须留在主屏）</summary>
+        private static bool IsScanRequested(string[] args)
+        {
+            return args.Any(arg => arg.Equals("-Scan", StringComparison.OrdinalIgnoreCase));
         }
     }
 }

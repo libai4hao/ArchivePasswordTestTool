@@ -8,7 +8,7 @@
 ArchivePasswordTestTool/
 ├─ Program.cs        程序入口：启动模式路由 + 版本号（从程序集元数据读取）
 ├─ Acceleration/     GPU 加速：hashcat 探测、哈希提取（7z2hashcat / ZIP AES）、会话编排
-├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance / ExitCodes）
+├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance / ExitCodes / ConfigFile）
 ├─ Candidates/     候选生成：ICandidateSource / ICandidateCursor 契约与各种源
 │                    （Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、
 │                    素材化游标 MaterializedCursor、流式游标 StreamingCursor、Skip 偏移、内嵌词表资产 Data/（common/common-zh/keyboard）
@@ -33,11 +33,15 @@ ArchivePasswordTestTool/
 │                    ArchiveEnumerator（文件/文件夹展开）、Planner（执行规划）、
 │                    MultiProcess（多进程引擎）、ParallelismLimit（APTT_PARALLELISM 唯一口径）、
 │                    VolumeSet（分卷命名唯一判据）、ArchiveTruncation / ZipTruncation / RarTruncation（7z / ZIP / RAR 截断检测）、
+│                    ArchiveChecks（开测前完整性检查 + 探测快照，测密与 -Scan 共用）、
 │                    ArchiveExtent（归档范围与 `[clean]` 拷贝）、ExpectAnswers（-ExpectFile 解析）、
 │                    SevenZip（环境定位）、Sync（在线共享交互）、
 │                    PasswordDictionary（多字典合并）、DictionaryEncoding（字典编码探测）、
+│                    DictionaryPlanner（-D 目录展开 / -DictOrder 排序）、DictHistory（命中率历史）、
+│                    ArchiveSelection（-Exclude/-Ext）与 ArchiveFileList（-FileList）、
 │                    ResultsWriter、HttpTransport、Upgrade、OnlineService、
-│                    Ledger（-Json 账本：状态口径/原子写/逐包重写）、SelfCheck（-Check 环境自检）
+│                    Ledger（-Json 账本：状态口径/原子写/逐包重写）、SelfCheck（-Check 环境自检）、
+│                    Scanner（-Scan 只读扫描）、RunLog（-Log 运行日志）
 ├─ Ui/               界面输出与交互引导（Spectre.Console：Ui / Banner / ConsoleTitle / InteractivePrompts）
 └─ Properties/       多语言资源（resx，en/zh-CN/ja/fr/ru）
 
@@ -254,6 +258,10 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E16 | 引导用户打开发布页时，只有「元数据来自认证通道」且 `html_url` 是 https 绝对地址才采信它；空 SNI 通道（tag/digest/html_url 同源、可被整段改写）一律打开硬编码 `ReleasesPageUrl`，`file:`/UNC/自定义协议即使来自认证通道也回落 | `Upgrade.ChooseReleasesUrl` | `UpgradeTests.ChooseReleasesUrlTrustsHtmlUrlOnlyOverAuthenticatedHttps` / `GuideToReleasesPageUsesChosenUrlNotRawHtmlUrl` |
 | E17 | 退出码默认语义不可静默改动（`0` 含「未找到」），细分只在 `-StrictExitCodes` 下生效（0 全命中 / 1 部分 / 2 全未命中含全部跳过 / **3 优先于一切命中统计**）；未加密包计 `skipped`、不进可测集合；所有机器可读状态（账本 `status`、`counts`、失败清单 kind）由同一份 `TestOutcome` 推导，不各算一遍 | `Cli/ExitCodes` / `Services/Ledger.StatusOf` | `ExitCodesTests` / `LedgerTests` / `EndToEndTests.StrictExitCodes*` / `JsonLedgerRecordsFoundOutcome` |
 | E18 | `-Json` 账本每完成一个包整体重写（原子改名、临时名带进程号），写失败只警告一次且**不中断整批**；`-Check` 只报告环境、不测包不写盘、缺 hashcat/7z.dll 仍返回 0；两者都必须在主屏输出（备用屏会整块丢弃） | `LedgerWriter` / `SelfCheck` / `BatchRunner.Run` | `LedgerTests.WriterRewritesAfterEachTarget` / `SelfCheckTests` / `EndToEndTests.CheckReportsEnvironmentWithoutInputs` |
+| E19 | `-D` 目录递归只收 `*.txt`（说明/备份被当字典读进去就是几百万条垃圾候选）；顺序默认「命令行先后 + 目录内文件名」，`-DictOrder name/size/hitrate` 全局重排；命中率历史**只在 `hitrate` 模式读写**（默认不落盘，避免记录用户行为），命中归属按密码回查字典文件（命中才读、找到即停） | `DictionaryPlanner` / `DictHistory` / `Options.Parse` | `DictionaryPlannerTests` / `DictHistoryTests` |
+| E20 | `-Exclude`/`-Ext` 只作用于目录扫描，`-F`/`-FileList` 点名的文件永远照跑（规则写错时必须还能得到真实结果）；`-Ext` 分卷按基础扩展名判断（`-Ext 7z` 放行 `a.7z.001`）；`-FileList` 条目缺失即报错，相对路径相对清单所在目录 | `ArchiveSelection` / `ArchiveFileList` / `ArchiveEnumerator` | `ArchiveSelectionTests` / `BatchInputEndToEndTests` |
+| E21 | `-Config` 只认显式路径、未知键报错、路径相对配置文件目录、CLI 永远压过配置；一次性候选参数刻意不进配置 | `ConfigFile` / `Options.Parse` | `ConfigFileTests` |
+| E22 | `-Log` 是跨运行追加的 TSV 流水（与账本的「快照重写」分工明确），制表符/换行在写入前替换成空格，写失败只提示一次；`-Scan` 走独立分支（不建字典、不进备用屏，输出即交付物），账本 `status=scanned` 单独成类，严格模式扫描错误返回 3 | `RunLogWriter` / `Scanner` / `BatchRunner` | `RunLogTests` / `ScanTests` / `LedgerTests.ScannedOutcomeHasOwnStatusAndCount` |
 
 ### 最容易被误解的几条
 
@@ -806,6 +814,11 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `DictionaryEncodingTests` | 字典编码探测（GBK/UTF-8/BOM/截断尾字符）与真实密码可读性 |
 | `ResultsWriterTests` | 结果文件密码行三态；保存询问按"已探测"而非"已加密"守卫 |
 | `LedgerTests` / `ExitCodesTests` / `SelfCheckTests` | P1 自动化层：账本状态口径与计数（found/not-found/skipped/password-mismatch/error）、camelCase 字段契约、原子写无残留、逐包重写、`-Json` 参数校验；默认退出码逐条锁定（0 含未找到）与 `-StrictExitCodes` 四码矩阵（错误优先、跳过不计未命中）；自检行序与 `[check]` 前缀、dll 不可用回落内嵌、原因压单行 |
+| `DictionaryPlannerTests` / `DictHistoryTests` | P2 字典治理：目录递归只收 `*.txt`、四档排序语义（given/name/size/hitrate）、去重、空目录报错；历史文件缺失/损坏不阻塞、runs/hits 速率、大小写不敏感、camelCase 无 BOM、无变更不落盘 |
+| `ArchiveSelectionTests` | P2 输入治理：通配与子串排除、大小写不敏感、`-Ext` 归一化与非法值、分卷按基础扩展名放行、目录扫描计入 `Excluded`、显式文件不受过滤、`-FileList` 注释/相对路径/缺失条目/空清单 |
+| `ConfigFileTests` | P2 配置：驼峰键与相对路径解析、未知键/坏 JSON/缺文件报错、CLI 覆盖配置、`dict`/`ext`/`exclude`/`fileList` 接线 |
+| `RunLogTests` | P2 日志：TSV 八字段、密码内制表符/换行不破坏行结构、汇总计数、跨写入器追加、UTF-8 无 BOM、父目录自动创建 |
+| `ScanTests` / `BatchInputEndToEndTests` | P5/P2 端到端：`-Scan` 不测密码且账本 `status=scanned`、严格模式扫描错误 exit 3、`-Log` 可写；`-D` 目录、`-Ext`/`-Exclude` 过滤、`-FileList` 多条目、运行日志记录命中 |
 | `EmbeddedSevenZipTests` | 内嵌 `7z.dll` / 许可证存在性、提取落地尺寸、缓存复用、并发提取不互相踩踏 |
 | `EndToEndTests.EmbeddedSevenZipWorksWhenNoInstalledSevenZip` | 强制走内嵌 dll 时真的能解包破密（语言无关判据：exit 0 + ASCII 密码命中） |
 | `MemberPathGuardTests` / `ExtractionTests` | S1 解压成员路径护栏（绝对路径/`..`/ADS/设备名/尾点空格）与真实解包 |
@@ -970,7 +983,7 @@ AOT 产物没有 apphost / bundle 概念，COM 与资源两条链路都需要专
 
 - **COM**：运行时 CCW（`[ComVisible]` + `ClassInterface`）依赖内置封送，AOT 下直接报 `COM Interop requires ComWrapper instance registered for marshalling`。接口改 `[GeneratedComInterface]`、回调类改 `[GeneratedComClass]`，用 `ComInterfaceMarshaller<T>.ConvertToManaged` 取代 `Marshal.GetObjectForIUnknown`。事件不会因为 AOT 而少——反而更严：指针参数必须是 `byte*` / `ulong*` 形式。
 - **资源**：AOT 无法把卫星程序集打进 exe（产物会变成「exe + 语言目录」，与单 exe 自更新替换冲突）。因此各语言 resx 去掉文件名里的 `.Culture` 段、用 `LogicalName` 直接编进主程序集，由 `EmbeddedResourceManager` 按 culture 链查找。默认的 `ResourceManager` 只在卫星程序集里找 culture 资源，这里会静默回退英文。
-- **JSON 源生成**：凡走 `JsonSerializer` 的类型必须登记进对应的源生成上下文（`WorkerJsonContext` 用于多进程协议与失败清单，`LedgerJsonContext` 用于 `-Json` 账本），否则 AOT 下运行期炸。新增类型只加 `[JsonSerializable]`、不加到错误的上下文里同样会炸；`JsonSourceGenerationOptions` 的 `PropertyNamingPolicy` 决定字段名，改它等于改对外契约。阶段明细进账本时由 `LedgerStage` 承载，不进 `WorkerJsonContext`。
+- **JSON 源生成**：凡走 `JsonSerializer` 的类型必须登记进对应的源生成上下文（`WorkerJsonContext` 用于多进程协议与失败清单，`LedgerJsonContext` 用于 `-Json` 账本，`ConfigJsonContext` 用于 `-Config`，`DictHistoryJsonContext` 用于命中率历史），否则 AOT 下运行期炸。新增类型只加 `[JsonSerializable]`、不加到错误的上下文里同样会炸；`JsonSourceGenerationOptions` 的 `PropertyNamingPolicy` 决定字段名，改它等于改对外契约。阶段明细进账本时由 `LedgerStage` 承载，不进 `WorkerJsonContext`。
 - **符号**：`DebugType` / `DebugSymbols` 管不到 ILCompiler 的原生符号，由 `CopyOutputSymbolsToPublishDirectory` 控制（默认 true，会多出一个 35 MB 的 .pdb）。
 - **UPX**：在 csproj 的 `UpxCompressNativeBinary` target 里做，挂在 `AfterTargets="CopyNativeBinary"`。不能挂在 `Publish` 上——`CopyNativeBinary` 本身也是 `AfterTargets="Publish"`，两个 target 相对顺序不确定，UPX 跑在前时压缩的是中间产物，随后被「删除 + 复制」覆盖回未压缩文件（日志会显示 "Packed 1 file" 但输出目录仍是 9.4 MB，就这么来的）。`UpxPath` 为空则整个 target 跳过。
 

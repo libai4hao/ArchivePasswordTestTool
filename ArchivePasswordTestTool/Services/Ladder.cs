@@ -12,10 +12,19 @@ namespace ArchivePasswordTestTool
         Skipped,
         Interrupted,
         PasswordMismatch,
+
+        /// <summary>只读扫描（-Scan）：探测过、没有测密，既非命中也不是未找到</summary>
+        Scanned,
     }
 
-    /// <summary>单阶段结果</summary>
-    internal sealed record StageOutcome(string Name, StageStatus Status, long Attempts, TimeSpan Elapsed, string? Password);
+    /// <summary>
+    /// 单阶段结果。<paramref name="Engine"/> 记录这一阶段实际用的执行器
+    /// （fastfilter / gpu / multiprocess / threads / online）——排查「为什么这包慢」
+    /// 时第一个要看的就是它，而进程内模式从外部看不出来。
+    /// </summary>
+    internal sealed record StageOutcome(
+        string Name, StageStatus Status, long Attempts, TimeSpan Elapsed, string? Password,
+        string Engine = "");
 
     /// <summary>整条阶梯结果</summary>
     internal sealed record LadderOutcome(

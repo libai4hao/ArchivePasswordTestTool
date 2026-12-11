@@ -21,8 +21,15 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 
 | 参数 | 说明 | 默认 |
 |------|------|------|
-| `-D` | 密码字典文件，可重复；按出现顺序合并并全局去重。给出 `-p`/`-Mask` 等候选生成参数时可省略（`-Rules` 除外，它必须配 `-D`） | 无 |
+| `-D` | 密码字典文件**或目录**，可重复；按出现顺序合并并全局去重。目录递归收集 `*.txt`（按文件名排序）。给出 `-p`/`-Mask` 等候选生成参数时可省略（`-Rules` 除外，它必须配 `-D`） | 无 |
 | `-F` | 压缩包或文件夹，可重复；文件夹递归扫描 `.7z/.zip/.rar/.exe/.001` | 无 |
+| `-FileList <路径>` | 压缩包清单：一行一个路径，`#` 开头为注释，相对路径相对清单所在目录；条目不存在直接报错 | 无 |
+| `-DictOrder <顺序>` | 字典顺序：`given`（默认）/ `name` / `size`（小字典先跑）/ `hitrate`（历史命中率降序） | `given` |
+| `-Exclude <模式>` | 文件名排除（`*`/`?`，无通配符时按「包含」），分号分隔；只作用于文件夹扫描 | 无 |
+| `-Ext <扩展名>` | 文件夹扫描白名单，如 `7z,zip`；分卷按基础扩展名判断 | 内置白名单 |
+| `-Scan` | 只读扫描：输出格式/加密/header/成员数/分卷/体积，不测密码、不建字典、不解压 | 关闭 |
+| `-Log <路径>` | 运行日志（TSV、逐包一行、跨运行追加） | 不写 |
+| `-Config <路径>` | JSON 配置文件（见 [§15](#15-配置文件与运行日志)）；命令行参数优先 | 无 |
 | `-lib` | 指定 `7z.dll` 路径 | 已安装 7-Zip → 程序目录/内嵌版 |
 | `-Api` | 覆盖在线密码共享服务地址（非 HTTPS 且非本机地址时会先提示明文传输风险） | 内置服务地址 |
 | `-NoQuery` | 关闭「测试前按哈希查询在线共享密码」 | 开启 |
@@ -31,9 +38,9 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `-Json <路径>` | 结构化账本（JSON），每完成一个包整体重写；与 `[results].txt` 并存 | 不写 |
 | `-Check` | 只检查运行环境（7z.dll / hashcat / CPU / 语言），不测试任何包、不写结果文件与账本；输出以 `[check]` 开头 | 无 |
 
-解压、候选生成与回退阶梯的参数分别见 [§4 破解后自动解压](#4-破解后自动解压)、[§5 候选生成](#5-候选生成无需字典)、[§6 回退阶梯](#6-密码猜不中时会发生什么回退阶梯)。
+解压、候选生成与回退阶梯的参数分别见 [§4 破解后自动解压](#4-破解后自动解压)、[§5 候选生成](#5-候选生成无需字典)、[§6 回退阶梯](#6-密码猜不中时会发生什么回退阶梯)、[§15 配置文件与运行日志](#15-配置文件与运行日志)。
 
-显式传入的文件不做扩展名白名单过滤；文件夹展开时只收白名单扩展名并做签名确认。
+显式传入的文件不做扩展名白名单过滤，也不受 `-Exclude`/`-Ext` 影响；文件夹展开时只收白名单扩展名并做签名确认。
 非首卷（`.002` 及以后）会被跳过。
 
 ## 3. 支持格式
@@ -372,3 +379,75 @@ D:\test\Secret.zip.001     →  D:\test\Secret.zip.001[results].txt
 也不会把 `.txt` 顶替掉原本的扩展名而看不出对应哪个包。
 
 结果文件只追加行、不改既有行序：找到密码时附解压行（`已解压 N 个文件到 …`）；走回退阶梯时附阶段轨迹（逐阶段名称/状态/尝试数/耗时）；`-Expect` 校验不一致时附校验行。批量汇总表新增「阶段」列。另见 §6 的失败清单 `aptt-failures.jsonl`（与结果文件分开，只记失败/异常包）。
+
+## 15. 配置文件与运行日志
+
+### 15.1 `-Config` 配置文件
+
+只认显式路径（不自动发现当前目录的 aptt.json）；路径类字段相对**配置文件所在目录**解析；
+含未知键直接报错——拼错一个键名若被静默忽略，用户会以为策略生效了，实际跑的还是默认值。
+允许 `//` 注释与尾逗号。
+
+```json
+{
+  "dict": ["dicts", "D:/wordlists/common.txt"],
+  "dictOrder": "hitrate",
+  "exclude": ["*Header*", "*.bak"],
+  "ext": "7z,zip",
+  "fileList": "batch/list.txt",
+  "log": "logs/run.tsv",
+  "json": "logs/ledger.json",
+  "failureLog": "logs/failures.jsonl",
+  "effort": "standard",
+  "strictExitCodes": true
+}
+```
+
+| 键 | 等价参数 | 说明 |
+|----|----------|------|
+| `dict` | `-D` | 字符串数组；文件或目录 |
+| `dictOrder` | `-DictOrder` | `given` / `name` / `size` / `hitrate` |
+| `exclude` | `-Exclude` | 字符串数组，多个模式逐条生效 |
+| `ext` | `-Ext` | 逗号或分号分隔 |
+| `fileList` | `-FileList` | 清单文件路径 |
+| `log` | `-Log` | 运行日志路径 |
+| `json` | `-Json` | 账本路径 |
+| `failureLog` | `-FailureLog` | 失败清单路径 |
+| `effort` | `-Effort` | `quick` / `standard` / `deep` |
+| `strictExitCodes` | `-StrictExitCodes` | 布尔 |
+| `dictHistory` | — | 命中率历史文件，默认 `%LOCALAPPDATA%\ArchivePasswordTestTool\dict-history.json` |
+
+命令行显式给出的值永远压过配置；一次性的候选参数（`-p`/`-Mask`/`-Range`/`-Incremental`/`-Builtin`）
+刻意不进配置——把一次性候选写进文件，很快就会出现「配置里躺着三个月前的密码」。
+
+### 15.2 `-DictOrder hitrate` 与命中率历史
+
+`hitrate` 按历史命中率降序排字典，未知命中率排最后（同率按文件名）。数据来自
+`dict-history.json`：每份参与过的字典记一次 `runs`，密码命中 `wordlist` 阶段时回溯该密码
+实际出现在哪份字典里，只给那份记 `hits`。所以命中率 = `hits / runs`，多跑几次会逐渐收敛。
+
+**只有选择 `hitrate` 时才读写这个文件**，其余顺序完全不碰；删掉它等于清空历史（排序退化为按文件名）。
+
+### 15.3 `-Log` 运行日志
+
+UTF-8、无 BOM、制表符分隔、**跨运行追加**（不覆盖历史）：
+
+```text
+# ArchivePasswordTestTool	2.6.11	2026-12-11T10:00:00Z	archives=120	strictExitCodes=True	effort=standard	scan=False
+2026-12-11T10:00:03Z	found	Secret.7z	1	0.011	wordlist	Correct123!	
+2026-12-11T10:00:05Z	not-found	Other.zip	2500000	812.400	wordlist		
+# done	2026-12-11T10:13:20Z	found=1	notFound=1	skipped=0	mismatch=0	error=0	scanned=0
+```
+
+字段：时间 / 状态（与账本同一口径）/ 文件名 / 尝试数 / 耗时（秒）/ 阶段 / 密码 / 原因。
+密码明文记录（与结果文件、失败清单一致），注意保管。写失败只在首次提示，不中断测密。
+
+### 15.4 `-Scan` 只读扫描
+
+`-Scan` 只打开归档头做探测，不建字典、不测密码、不解压、不写失败清单；输出以 `[scan]` 开头，
+留在主屏（不进备用屏），可直接管道 grep。配合 `-Json` 时账本 `status=scanned`、`counts.scanned` 计数；
+配合 `-Log` 时同样逐包记一行。`-StrictExitCodes` 下扫描错误返回 `3`，否则恒为 `0`。
+
+```text
+ArchivePasswordTestTool.exe -Scan -F D:\inbox -Ext 7z,zip -Json scan.json
+```

@@ -392,7 +392,7 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
     <value>Archive {0}/{1} : {2}</value>
   </data>
   <data name="BatchSkippedFiles" xml:space="preserve">
-    <value>{0} fichier(s) ignoré(s) : non reconnus {1}, volume non initial {2}, cachés/système {3}, inaccessibles {4}.</value>
+    <value>{0} fichier(s) ignoré(s) : non reconnu {1}, volume non initial {2}, masqué/système {3}, inaccessible {4}, exclu {5}.</value>
   </data>
   <data name="BatchNextRoundPrompt" xml:space="preserve">
     <value>Traiter une autre série ?</value>
@@ -561,5 +561,47 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   </data>
   <data name="LedgerWriteFailed" xml:space="preserve">
     <value>Échec de l'écriture du journal JSON (les échecs suivants ne sont plus signalés) : {0}</value>
+  </data>
+  <data name="DictDirectoryEmpty" xml:space="preserve">
+    <value>Aucun fichier dictionnaire (*.txt) trouvé sous : {0}</value>
+  </data>
+  <data name="DictOrderInvalid" xml:space="preserve">
+    <value>Valeur -DictOrder inconnue « {0} » (given, name, size, hitrate)</value>
+  </data>
+  <data name="ExtRequired" xml:space="preserve">
+    <value>-Ext nécessite au moins une extension, par ex. -Ext 7z,zip</value>
+  </data>
+  <data name="ExtInvalid" xml:space="preserve">
+    <value>Valeur -Ext invalide « {0} »</value>
+  </data>
+  <data name="FileListNotFound" xml:space="preserve">
+    <value>Fichier -FileList introuvable : {0}</value>
+  </data>
+  <data name="FileListEntryMissing" xml:space="preserve">
+    <value>Entrée -FileList introuvable : {0} (depuis {1})</value>
+  </data>
+  <data name="FileListEmpty" xml:space="preserve">
+    <value>-FileList ne contient aucune entrée exploitable : {0}</value>
+  </data>
+  <data name="ConfigNotFound" xml:space="preserve">
+    <value>Fichier -Config introuvable : {0}</value>
+  </data>
+  <data name="ConfigInvalid" xml:space="preserve">
+    <value>-Config n&apos;est pas un JSON valide : {0}</value>
+  </data>
+  <data name="ConfigUnknownKeys" xml:space="preserve">
+    <value>-Config contient des clés inconnues : {0}</value>
+  </data>
+  <data name="LogWriteFailed" xml:space="preserve">
+    <value>Échec de l&apos;écriture du journal d&apos;exécution (les échecs suivants ne sont plus signalés) : {0}</value>
+  </data>
+  <data name="ScanLine" xml:space="preserve">
+    <value>[scan] {0} | format={1} | chiffré={2} | en-tête={3} | membres={4} | volumes={5} | taille={6}</value>
+  </data>
+  <data name="ScanError" xml:space="preserve">
+    <value>[scan] {0} : {1}</value>
+  </data>
+  <data name="ScanSummary" xml:space="preserve">
+    <value>[scan] {0} archive(s), {1} erreur(s).</value>
   </data>
 </root>

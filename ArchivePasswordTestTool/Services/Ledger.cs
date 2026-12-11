@@ -41,6 +41,9 @@ namespace ArchivePasswordTestTool
         public int Skipped { get; set; }
         public int Mismatch { get; set; }
         public int Error { get; set; }
+
+        /// <summary>-Scan 的目标：探测过但没有测密</summary>
+        public int Scanned { get; set; }
     }
 
     /// <summary>单个目标的账本条目</summary>
@@ -77,6 +80,9 @@ namespace ArchivePasswordTestTool
         public string Status { get; set; } = string.Empty;
         public long Attempts { get; set; }
         public double ElapsedSeconds { get; set; }
+
+        /// <summary>实际执行器：fastfilter / gpu / multiprocess / threads / online</summary>
+        public string Engine { get; set; } = string.Empty;
     }
 
     /// <summary>解压结果（未开解压时为 null，而不是「空成功」）</summary>
@@ -102,6 +108,11 @@ namespace ArchivePasswordTestTool
             if (outcome.Error is not null)
             {
                 return "error";
+            }
+            if (outcome.Status == StageStatus.Scanned)
+            {
+                // 扫描没有测密：既不是 found 也不是 not-found，混进两者都会让下游误判
+                return "scanned";
             }
             if (!outcome.Encrypted)
             {
@@ -152,6 +163,7 @@ namespace ArchivePasswordTestTool
                             Status = stage.Status.ToString(),
                             Attempts = stage.Attempts,
                             ElapsedSeconds = Round(stage.Elapsed.TotalSeconds),
+                            Engine = stage.Engine,
                         })]
                         : [],
                     Extract = outcome.Extract is { } extract
@@ -181,6 +193,9 @@ namespace ArchivePasswordTestTool
                         break;
                     case "password-mismatch":
                         document.Counts.Mismatch++;
+                        break;
+                    case "scanned":
+                        document.Counts.Scanned++;
                         break;
                     default:
                         document.Counts.Error++;

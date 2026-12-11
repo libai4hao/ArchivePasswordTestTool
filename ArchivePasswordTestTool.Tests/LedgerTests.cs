@@ -129,6 +129,40 @@ public sealed class LedgerTests : IDisposable
         Assert.Equal(1, document.Counts.Error);
     }
 
+    /// <summary>-Scan 的目标既不是命中也不是未找到：状态与计数都必须单独成类</summary>
+    [Fact]
+    public void ScannedOutcomeHasOwnStatusAndCount()
+    {
+        var scanned = new TestOutcome(
+            "C:\\archives\\Scan.7z", true, true, null, 0, TimeSpan.Zero, "",
+            null, null, "", null, StageStatus.Scanned, new ArchiveProbe("7z", true, false, 2, 1, 100));
+
+        LedgerDocument document = Ledger.Build([scanned], new Options { Scan = true }, DateTimeOffset.Now, DateTimeOffset.Now);
+
+        Assert.Equal("scanned", document.Targets[0].Status);
+        Assert.Equal(1, document.Counts.Scanned);
+        Assert.Equal(0, document.Counts.Found);
+        Assert.Equal(0, document.Counts.NotFound);
+    }
+
+    /// <summary>阶段执行器（engine）是排查「为什么这包慢」的第一线索，必须进账本</summary>
+    [Fact]
+    public void StageEngineIsMappedIntoLedger()
+    {
+        var stages = new List<StageOutcome>
+        {
+            new("online", StageStatus.Exhausted, 1, TimeSpan.FromMilliseconds(5), null, "online"),
+            new("wordlist", StageStatus.Found, 100, TimeSpan.FromSeconds(2), "pw", "fastfilter"),
+            new("mask-6", StageStatus.Exhausted, 1000, TimeSpan.FromSeconds(3), null, "multiprocess"),
+        };
+
+        LedgerDocument document = Ledger.Build(
+            [Outcome(stages: stages)], new Options(), DateTimeOffset.Now, DateTimeOffset.Now);
+
+        Assert.Equal("fastfilter", document.Targets[0].Stages[1].Engine);
+        Assert.Equal("multiprocess", document.Targets[0].Stages[2].Engine);
+    }
+
     // ---- 落盘 ----
 
     [Fact]

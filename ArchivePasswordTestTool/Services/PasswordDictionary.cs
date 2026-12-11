@@ -191,6 +191,37 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
+        /// 找到某个密码来自哪份字典文件（只在命中后调用）。
+        /// 逐份按各自编码流式查找、命中即停；读不到/找不到返回 false。
+        /// 用途是字典命中率统计：合并后的队列丢失了「这条来自哪个文件」的信息，
+        /// 只有回溯文件才能把功劳记到正确的字典上。
+        /// </summary>
+        public bool TryLocateSource(string password, out string? sourcePath)
+        {
+            foreach (DictionarySource source in Sources)
+            {
+                try
+                {
+                    foreach (string line in File.ReadLines(source.Path, source.Encoding))
+                    {
+                        if (string.Equals(line, password, StringComparison.Ordinal))
+                        {
+                            sourcePath = source.Path;
+                            return true;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // 单份字典读不了不影响其余字典的归属判断
+                }
+            }
+
+            sourcePath = null;
+            return false;
+        }
+
+        /// <summary>
         /// 线程安全地取出下一个密码；字典耗尽时返回 null（防御性兜底，正常迭代数等于 Count）
         /// </summary>
         public string? Pop()

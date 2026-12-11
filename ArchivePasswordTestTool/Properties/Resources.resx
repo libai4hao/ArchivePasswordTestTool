@@ -392,7 +392,7 @@ You can also download it manually from the releases page.</value>
     <value>Archive {0}/{1}: {2}</value>
   </data>
   <data name="BatchSkippedFiles" xml:space="preserve">
-    <value>Skipped {0} file(s): unrecognized {1}, non-first volume {2}, hidden/system {3}, inaccessible {4}.</value>
+    <value>Skipped {0} file(s): unrecognized {1}, non-first volume {2}, hidden/system {3}, inaccessible {4}, excluded {5}.</value>
   </data>
   <data name="BatchNextRoundPrompt" xml:space="preserve">
     <value>Process another round?</value>
@@ -561,5 +561,47 @@ You can also download it manually from the releases page.</value>
   </data>
   <data name="LedgerWriteFailed" xml:space="preserve">
     <value>Failed to write the JSON ledger (further failures are not reported): {0}</value>
+  </data>
+  <data name="DictDirectoryEmpty" xml:space="preserve">
+    <value>No dictionary files (*.txt) found under: {0}</value>
+  </data>
+  <data name="DictOrderInvalid" xml:space="preserve">
+    <value>unknown -DictOrder &apos;{0}&apos; (choose from given, name, size, hitrate)</value>
+  </data>
+  <data name="ExtRequired" xml:space="preserve">
+    <value>-Ext needs at least one extension, e.g. -Ext 7z,zip</value>
+  </data>
+  <data name="ExtInvalid" xml:space="preserve">
+    <value>invalid -Ext value &apos;{0}&apos;</value>
+  </data>
+  <data name="FileListNotFound" xml:space="preserve">
+    <value>-FileList file not found: {0}</value>
+  </data>
+  <data name="FileListEntryMissing" xml:space="preserve">
+    <value>-FileList entry not found: {0} (from {1})</value>
+  </data>
+  <data name="FileListEmpty" xml:space="preserve">
+    <value>-FileList has no usable entries: {0}</value>
+  </data>
+  <data name="ConfigNotFound" xml:space="preserve">
+    <value>-Config file not found: {0}</value>
+  </data>
+  <data name="ConfigInvalid" xml:space="preserve">
+    <value>-Config is not valid JSON: {0}</value>
+  </data>
+  <data name="ConfigUnknownKeys" xml:space="preserve">
+    <value>-Config has unknown key(s): {0}</value>
+  </data>
+  <data name="LogWriteFailed" xml:space="preserve">
+    <value>Failed to write the run log (further failures are not reported): {0}</value>
+  </data>
+  <data name="ScanLine" xml:space="preserve">
+    <value>[scan] {0} | format={1} | encrypted={2} | header={3} | members={4} | volumes={5} | size={6}</value>
+  </data>
+  <data name="ScanError" xml:space="preserve">
+    <value>[scan] {0}: {1}</value>
+  </data>
+  <data name="ScanSummary" xml:space="preserve">
+    <value>[scan] {0} archive(s), {1} error(s).</value>
   </data>
 </root>

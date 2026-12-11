@@ -392,7 +392,7 @@
     <value>アーカイブ {0}/{1}：{2}</value>
   </data>
   <data name="BatchSkippedFiles" xml:space="preserve">
-    <value>{0} 個のファイルをスキップしました：認識不可 {1}、先頭以外の分割 {2}、隠し/システム {3}、アクセス不可 {4}。</value>
+    <value>{0} 件のファイルをスキップ：認識不可 {1}、先頭以外の巻 {2}、隠し/システム {3}、アクセス不可 {4}、除外 {5}。</value>
   </data>
   <data name="BatchNextRoundPrompt" xml:space="preserve">
     <value>次のラウンドを処理しますか？</value>
@@ -561,5 +561,47 @@
   </data>
   <data name="LedgerWriteFailed" xml:space="preserve">
     <value>JSON 台帳の書き込みに失敗しました（以降は通知しません）: {0}</value>
+  </data>
+  <data name="DictDirectoryEmpty" xml:space="preserve">
+    <value>ディレクトリ内に辞書ファイル（*.txt）が見つかりません：{0}</value>
+  </data>
+  <data name="DictOrderInvalid" xml:space="preserve">
+    <value>不明な -DictOrder 値「{0}」（given、name、size、hitrate から選択）</value>
+  </data>
+  <data name="ExtRequired" xml:space="preserve">
+    <value>-Ext には少なくとも 1 つの拡張子が必要です（例：-Ext 7z,zip）</value>
+  </data>
+  <data name="ExtInvalid" xml:space="preserve">
+    <value>無効な -Ext 値「{0}」</value>
+  </data>
+  <data name="FileListNotFound" xml:space="preserve">
+    <value>-FileList のファイルが見つかりません：{0}</value>
+  </data>
+  <data name="FileListEntryMissing" xml:space="preserve">
+    <value>-FileList の項目が見つかりません：{0}（{1} より）</value>
+  </data>
+  <data name="FileListEmpty" xml:space="preserve">
+    <value>-FileList に有効な項目がありません：{0}</value>
+  </data>
+  <data name="ConfigNotFound" xml:space="preserve">
+    <value>-Config ファイルが見つかりません：{0}</value>
+  </data>
+  <data name="ConfigInvalid" xml:space="preserve">
+    <value>-Config が正しい JSON ではありません：{0}</value>
+  </data>
+  <data name="ConfigUnknownKeys" xml:space="preserve">
+    <value>-Config に不明なキーがあります：{0}</value>
+  </data>
+  <data name="LogWriteFailed" xml:space="preserve">
+    <value>実行ログの書き込みに失敗しました（以降は通知しません）：{0}</value>
+  </data>
+  <data name="ScanLine" xml:space="preserve">
+    <value>[scan] {0} | format={1} | encrypted={2} | header={3} | members={4} | volumes={5} | size={6}</value>
+  </data>
+  <data name="ScanError" xml:space="preserve">
+    <value>[scan] {0}：{1}</value>
+  </data>
+  <data name="ScanSummary" xml:space="preserve">
+    <value>[scan] {0} 件のアーカイブ、{1} 件のエラー。</value>
   </data>
 </root>

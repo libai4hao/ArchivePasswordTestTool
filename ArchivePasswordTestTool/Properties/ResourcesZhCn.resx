@@ -392,7 +392,7 @@
     <value>压缩包 {0}/{1}：{2}</value>
   </data>
   <data name="BatchSkippedFiles" xml:space="preserve">
-    <value>已跳过 {0} 个文件：无法识别 {1} 个、非首卷 {2} 个、隐藏/系统 {3} 个、无法访问 {4} 个。</value>
+    <value>已跳过 {0} 个文件：格式不识别 {1}、非首卷 {2}、隐藏/系统 {3}、无法访问 {4}、被排除 {5}。</value>
   </data>
   <data name="BatchNextRoundPrompt" xml:space="preserve">
     <value>继续处理下一轮？</value>
@@ -561,5 +561,47 @@
   </data>
   <data name="LedgerWriteFailed" xml:space="preserve">
     <value>JSON 账本写入失败（后续不再提示）：{0}</value>
+  </data>
+  <data name="DictDirectoryEmpty" xml:space="preserve">
+    <value>目录下没有找到字典文件（*.txt）：{0}</value>
+  </data>
+  <data name="DictOrderInvalid" xml:space="preserve">
+    <value>未知的 -DictOrder 值“{0}”（可选 given、name、size、hitrate）</value>
+  </data>
+  <data name="ExtRequired" xml:space="preserve">
+    <value>-Ext 至少需要一个扩展名，例如 -Ext 7z,zip</value>
+  </data>
+  <data name="ExtInvalid" xml:space="preserve">
+    <value>无效的 -Ext 值“{0}”</value>
+  </data>
+  <data name="FileListNotFound" xml:space="preserve">
+    <value>-FileList 清单文件不存在：{0}</value>
+  </data>
+  <data name="FileListEntryMissing" xml:space="preserve">
+    <value>-FileList 条目不存在：{0}（来自 {1}）</value>
+  </data>
+  <data name="FileListEmpty" xml:space="preserve">
+    <value>-FileList 里没有可用条目：{0}</value>
+  </data>
+  <data name="ConfigNotFound" xml:space="preserve">
+    <value>-Config 配置文件不存在：{0}</value>
+  </data>
+  <data name="ConfigInvalid" xml:space="preserve">
+    <value>-Config 不是合法的 JSON：{0}</value>
+  </data>
+  <data name="ConfigUnknownKeys" xml:space="preserve">
+    <value>-Config 含未知键：{0}</value>
+  </data>
+  <data name="LogWriteFailed" xml:space="preserve">
+    <value>运行日志写入失败（后续不再提示）：{0}</value>
+  </data>
+  <data name="ScanLine" xml:space="preserve">
+    <value>[scan] {0} | 格式={1} | 加密={2} | header 加密={3} | 成员={4} | 分卷={5} | 字节={6}</value>
+  </data>
+  <data name="ScanError" xml:space="preserve">
+    <value>[scan] {0}：{1}</value>
+  </data>
+  <data name="ScanSummary" xml:space="preserve">
+    <value>[scan] 共 {0} 个归档，{1} 个错误。</value>
   </data>
 </root>

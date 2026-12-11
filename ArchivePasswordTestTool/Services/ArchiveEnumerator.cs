@@ -16,6 +16,9 @@ namespace ArchivePasswordTestTool
 
         /// <summary>目录/文件无法访问</summary>
         Inaccessible,
+
+        /// <summary>命中 -Exclude 规则（只在文件夹扫描时生效）</summary>
+        Excluded,
     }
 
     internal sealed record SkippedEntry(string Path, ArchiveSkipReason Reason);
@@ -37,11 +40,14 @@ namespace ArchivePasswordTestTool
     /// </summary>
     internal static class ArchiveEnumerator
     {
-        private static readonly HashSet<string> CandidateExtensions =
-            new(StringComparer.OrdinalIgnoreCase) { ".7z", ".zip", ".rar", ".exe", ".001" };
-
         /// <summary>展开输入；缺失的输入按启动参数错误抛出（正常情况下 Options 已提前校验）</summary>
-        public static ArchiveEnumeration Expand(IEnumerable<string> inputs)
+        public static ArchiveEnumeration Expand(IEnumerable<string> inputs) => Expand(inputs, ArchiveSelection.Default);
+
+        /// <summary>
+        /// 展开输入并按 <paramref name="selection"/> 过滤目录扫描结果
+        /// （-Exclude 只看文件名、-Ext 换白名单；显式点名的文件不参与过滤）。
+        /// </summary>
+        public static ArchiveEnumeration Expand(IEnumerable<string> inputs, ArchiveSelection selection)
         {
             var archives = new List<string>();
             var skipped = new List<SkippedEntry>();
@@ -51,7 +57,7 @@ namespace ArchivePasswordTestTool
             {
                 if (Directory.Exists(input))
                 {
-                    CollectDirectory(input, archives, skipped, seen);
+                    CollectDirectory(input, archives, skipped, seen, selection);
                     continue;
                 }
 
@@ -82,7 +88,8 @@ namespace ArchivePasswordTestTool
             string directory,
             List<string> archives,
             List<SkippedEntry> skipped,
-            HashSet<string> seen)
+            HashSet<string> seen,
+            ArchiveSelection selection)
         {
             List<string> entries;
             try
@@ -125,7 +132,14 @@ namespace ArchivePasswordTestTool
 
                 if (attributes.HasFlag(FileAttributes.Directory))
                 {
-                    CollectDirectory(entry, archives, skipped, seen);
+                    CollectDirectory(entry, archives, skipped, seen, selection);
+                    continue;
+                }
+
+                // -Exclude 先于扩展名判断：被排除的文件不该再进「格式不识别」的统计
+                if (selection.IsExcluded(Path.GetFileName(entry)))
+                {
+                    skipped.Add(new SkippedEntry(entry, ArchiveSkipReason.Excluded));
                     continue;
                 }
 
@@ -133,7 +147,7 @@ namespace ArchivePasswordTestTool
                 // 否则它们会被当作「无关文件」静默忽略，用户看不到跳过原因
                 bool isVolume = IsVolumeFile(entry, out int volumeNumber);
 
-                if (!isVolume && !CandidateExtensions.Contains(Path.GetExtension(entry)))
+                if (!selection.AllowsExtension(entry))
                 {
                     // 白名单之外的文件不读取、不计入跳过统计，避免大目录里成千上万的无关文件刷屏
                     continue;

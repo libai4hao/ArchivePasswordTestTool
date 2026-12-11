@@ -392,7 +392,7 @@
     <value>Архив {0}/{1}: {2}</value>
   </data>
   <data name="BatchSkippedFiles" xml:space="preserve">
-    <value>Пропущено файлов: {0} (нераспознанных {1}, не первый том {2}, скрытых/системных {3}, недоступных {4}).</value>
+    <value>Пропущено файлов: {0}: не распознано {1}, не первый том {2}, скрытые/системные {3}, недоступно {4}, исключено {5}.</value>
   </data>
   <data name="BatchNextRoundPrompt" xml:space="preserve">
     <value>Обработать следующий раунд?</value>
@@ -561,5 +561,47 @@
   </data>
   <data name="LedgerWriteFailed" xml:space="preserve">
     <value>Не удалось записать JSON-журнал (дальнейшие ошибки не сообщаются): {0}</value>
+  </data>
+  <data name="DictDirectoryEmpty" xml:space="preserve">
+    <value>В каталоге не найдено файлов словаря (*.txt): {0}</value>
+  </data>
+  <data name="DictOrderInvalid" xml:space="preserve">
+    <value>Неизвестное значение -DictOrder «{0}» (given, name, size, hitrate)</value>
+  </data>
+  <data name="ExtRequired" xml:space="preserve">
+    <value>Для -Ext нужно хотя бы одно расширение, например -Ext 7z,zip</value>
+  </data>
+  <data name="ExtInvalid" xml:space="preserve">
+    <value>Недопустимое значение -Ext «{0}»</value>
+  </data>
+  <data name="FileListNotFound" xml:space="preserve">
+    <value>Файл -FileList не найден: {0}</value>
+  </data>
+  <data name="FileListEntryMissing" xml:space="preserve">
+    <value>Элемент -FileList не найден: {0} (из {1})</value>
+  </data>
+  <data name="FileListEmpty" xml:space="preserve">
+    <value>В -FileList нет пригодных записей: {0}</value>
+  </data>
+  <data name="ConfigNotFound" xml:space="preserve">
+    <value>Файл -Config не найден: {0}</value>
+  </data>
+  <data name="ConfigInvalid" xml:space="preserve">
+    <value>-Config не является корректным JSON: {0}</value>
+  </data>
+  <data name="ConfigUnknownKeys" xml:space="preserve">
+    <value>В -Config есть неизвестные ключи: {0}</value>
+  </data>
+  <data name="LogWriteFailed" xml:space="preserve">
+    <value>Не удалось записать журнал выполнения (дальнейшие ошибки не сообщаются): {0}</value>
+  </data>
+  <data name="ScanLine" xml:space="preserve">
+    <value>[scan] {0} | format={1} | encrypted={2} | header={3} | members={4} | volumes={5} | size={6}</value>
+  </data>
+  <data name="ScanError" xml:space="preserve">
+    <value>[scan] {0}: {1}</value>
+  </data>
+  <data name="ScanSummary" xml:space="preserve">
+    <value>[scan] архивов: {0}, ошибок: {1}.</value>
   </data>
 </root>

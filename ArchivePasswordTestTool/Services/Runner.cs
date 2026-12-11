@@ -109,52 +109,15 @@ namespace ArchivePasswordTestTool
         {
             bool onlineEnabled = Sync.IsConfigured(options.OnlineServiceUrl);
 
-            // 分卷断档必须在开测前拦下：缺中间卷时 7-Zip 对每个候选都报数据错误，
+            // 分卷断档 / 截断必须在开测前拦下：缺中间卷时 7-Zip 对每个候选都报数据错误，
             // 最终输出「未找到正确的解压密码」（退出码 0），把「包不完整」误报成「字典里没这个词」。
-            IReadOnlyList<string> missingVolumes = VolumeSet.FindMissing(archivePath);
-            if (missingVolumes.Count > 0)
-            {
-                throw new InvalidOperationException(
-                    string.Format(Resources.ArchiveVolumesMissing, string.Join(", ", missingVolumes)));
-            }
-
-            // 文件被截断 / 尾卷缺失：7z 仍能 Open 但条目数为 0，会被当成 header 加密，
-            // 于是每个密码都被判错。7z 的明文起始头能精确算出应有的总长度，直接比对。
-            ArchiveTruncation.Result truncation = ArchiveTruncation.Inspect(archivePath);
-            if (truncation.IsTruncated)
-            {
-                throw new InvalidOperationException(string.Format(
-                    Resources.ArchiveTruncated, truncation.ExpectedBytes, truncation.ActualBytes));
-            }
-
-            // ZIP 同理：EOCD 声明的结尾落后于实际字节数，或结束记录整个消失（尾部被切掉），
-            // 也会被当成 header 加密——每个密码都判错。
-            ZipTruncation.Result zipTruncation = ZipTruncation.Inspect(archivePath);
-            if (zipTruncation.IsTruncated)
-            {
-                throw new InvalidOperationException(zipTruncation.EndRecordMissing
-                    ? Resources.ArchiveEndRecordMissing
-                    : string.Format(Resources.ArchiveTruncated, zipTruncation.ExpectedBytes, zipTruncation.ActualBytes));
-            }
-
-            // RAR 没有「应有总长」字段，只能顺块链走：块跨过末尾即残缺。
-            RarTruncation.Result rarTruncation = RarTruncation.Inspect(archivePath);
-            if (rarTruncation.IsTruncated)
-            {
-                throw new InvalidOperationException(string.Format(Resources.ArchiveRarTruncated, rarTruncation.Offset));
-            }
+            ArchiveChecks.EnsureComplete(archivePath);
 
             using var archiveContext = new ArchiveContext(options.SevenZipDllPath, archivePath, password: null);
             var archiveInfo = archiveContext.Info;
 
             // 账本用的探测快照：在这里定格，之后 ArchiveInfo 的加密标志会被测试过程改写
-            probe = new ArchiveProbe(
-                archiveInfo.Format,
-                archiveInfo.IsEncrypted,
-                archiveInfo.IsHeaderEncryption,
-                archiveInfo.FileCount,
-                VolumeSet.EnumeratePresent(archivePath).Count,
-                SafeLength(archivePath));
+            probe = ArchiveChecks.Probe(archiveInfo, archivePath);
 
             // 显式要求时把归档部分单独拷出来。放在加密判断之前：
             // 「这个文件里哪部分才是归档」与加不加密无关，未加密的包同样值得导出一份
@@ -421,7 +384,7 @@ namespace ArchivePasswordTestTool
                 ok = false;
             }
             watch.Stop();
-            return new StageOutcome(OnlineStageName, ok ? StageStatus.Found : StageStatus.Exhausted, 1, watch.Elapsed, ok ? password : null);
+            return new StageOutcome(OnlineStageName, ok ? StageStatus.Found : StageStatus.Exhausted, 1, watch.Elapsed, ok ? password : null, "online");
         }
 
         /// <summary>解析期望答案：-Expect 优先，其次 -ExpectFile 中匹配本包文件名的一行</summary>
@@ -476,14 +439,14 @@ namespace ArchivePasswordTestTool
                 if (fastFound is not null)
                 {
                     watch.Stop();
-                    return new StageOutcome(stage.Name, StageStatus.Found, fastTested, watch.Elapsed, fastFound);
+                    return new StageOutcome(stage.Name, StageStatus.Found, fastTested, watch.Elapsed, fastFound, "fastfilter");
                 }
 
                 if (!options.FallbackFullDecode)
                 {
                     watch.Stop();
                     Ui.WriteWarning(Resources.FastFilterExhausted);
-                    return new StageOutcome(stage.Name, StageStatus.Exhausted, fastTested, watch.Elapsed, null);
+                    return new StageOutcome(stage.Name, StageStatus.Exhausted, fastTested, watch.Elapsed, null, "fastfilter");
                 }
 
                 Ui.WriteNote(Resources.FastFilterFallback);
@@ -527,6 +490,7 @@ namespace ArchivePasswordTestTool
             long tested = 0;
             bool timedOut = false;
             bool failed = false;
+            string engine = "threads";
 
             if (mode == ExecutionMode.Gpu)
             {
@@ -536,6 +500,7 @@ namespace ArchivePasswordTestTool
                 tested = result.Submitted;
                 timedOut = result.TimedOut;
                 failed = result.Failed;
+                engine = "gpu";
 
                 if (failed)
                 {
@@ -545,10 +510,12 @@ namespace ArchivePasswordTestTool
                     if (cpuPlan.Mode == ExecutionMode.MultiProcess)
                     {
                         (found, tested, timedOut) = RunMultiProcess(cpuCursor, total, cpuPlan.WorkerCount, cts.Token);
+                        engine = "multiprocess";
                     }
                     else
                     {
                         (found, tested, timedOut) = RunThreaded(info, cpuCursor, total, cpuPlan.ThreadParallelism, cts.Token);
+                        engine = "threads";
                     }
                     failed = false;
                 }
@@ -556,10 +523,12 @@ namespace ArchivePasswordTestTool
             else if (mode == ExecutionMode.MultiProcess)
             {
                 (found, tested, timedOut) = RunMultiProcess(cursor, total, workerCount, cts.Token);
+                engine = "multiprocess";
             }
             else
             {
                 (found, tested, timedOut) = RunThreaded(info, cursor, total, threadParallelism, cts.Token);
+                engine = "threads";
             }
 
             watch.Stop();
@@ -567,7 +536,7 @@ namespace ArchivePasswordTestTool
                 : failed ? StageStatus.Error
                 : timedOut ? StageStatus.Timeout
                 : StageStatus.Exhausted;
-            return new StageOutcome(stage.Name, status, tested + testedOffset, watch.Elapsed, found);
+            return new StageOutcome(stage.Name, status, tested + testedOffset, watch.Elapsed, found, engine);
         }
 
         /// <summary>
@@ -723,19 +692,6 @@ namespace ArchivePasswordTestTool
                 Stages: stageOutcomes,
                 Status: ladderStatus,
                 Probe: probe);
-        }
-
-        /// <summary>归档体积只用于账本展示：读不到时返回 0，不影响测密</summary>
-        private static long SafeLength(string path)
-        {
-            try
-            {
-                return new FileInfo(path).Length;
-            }
-            catch (Exception)
-            {
-                return 0;
-            }
         }
 
         private bool TryAcquireUiRefresh()

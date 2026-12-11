@@ -1610,5 +1610,131 @@ namespace ArchivePasswordTestTool.Properties
                 return EmbeddedResourceManager.GetString("LedgerWriteFailed", resourceCulture);
             }
         }
+
+        /// <summary>查找对应 resx 键 DictDirectoryEmpty 的本地化字符串。</summary>
+        public static string DictDirectoryEmpty
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("DictDirectoryEmpty", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 DictOrderInvalid 的本地化字符串。</summary>
+        public static string DictOrderInvalid
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("DictOrderInvalid", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ExtRequired 的本地化字符串。</summary>
+        public static string ExtRequired
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtRequired", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ExtInvalid 的本地化字符串。</summary>
+        public static string ExtInvalid
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtInvalid", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 FileListNotFound 的本地化字符串。</summary>
+        public static string FileListNotFound
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("FileListNotFound", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 FileListEntryMissing 的本地化字符串。</summary>
+        public static string FileListEntryMissing
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("FileListEntryMissing", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 FileListEmpty 的本地化字符串。</summary>
+        public static string FileListEmpty
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("FileListEmpty", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ConfigNotFound 的本地化字符串。</summary>
+        public static string ConfigNotFound
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ConfigNotFound", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ConfigInvalid 的本地化字符串。</summary>
+        public static string ConfigInvalid
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ConfigInvalid", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ConfigUnknownKeys 的本地化字符串。</summary>
+        public static string ConfigUnknownKeys
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ConfigUnknownKeys", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 LogWriteFailed 的本地化字符串。</summary>
+        public static string LogWriteFailed
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("LogWriteFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ScanLine 的本地化字符串。</summary>
+        public static string ScanLine
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ScanLine", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ScanError 的本地化字符串。</summary>
+        public static string ScanError
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ScanError", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ScanSummary 的本地化字符串。</summary>
+        public static string ScanSummary
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ScanSummary", resourceCulture);
+            }
+        }
     }
 }

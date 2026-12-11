@@ -183,13 +183,17 @@ namespace ArchivePasswordTestTool
             int hiddenOrSystem = skipped.Count(entry => entry.Reason == ArchiveSkipReason.HiddenOrSystem);
             int inaccessible = skipped.Count(entry => entry.Reason == ArchiveSkipReason.Inaccessible);
 
+            // -Exclude 单独计数：用户改了排除规则后，需要能看出它到底吃掉了多少文件
+            int excluded = skipped.Count(entry => entry.Reason == ArchiveSkipReason.Excluded);
+
             Ui.WriteWarning(string.Format(
                 Resources.BatchSkippedFiles,
                 skipped.Count,
                 unrecognized,
                 nonFirstVolume,
                 hiddenOrSystem,
-                inaccessible));
+                inaccessible,
+                excluded));
         }
 
         /// <summary>

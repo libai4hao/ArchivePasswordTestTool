@@ -141,6 +141,30 @@ namespace ArchivePasswordTestTool
         /// <summary>-Range 解析结果</summary>
         public sealed record RangeSpec(long Start, long End, int? Width, int Step);
 
+        /// <summary>-Scan：只读扫描（探测格式/加密/成员/分卷），不测任何密码</summary>
+        public bool Scan { get; init; }
+
+        /// <summary>-DictOrder：字典顺序（given 默认 / name / size / hitrate）</summary>
+        public DictionaryOrder DictionaryOrder { get; init; }
+
+        /// <summary>命中率历史文件路径（-Config 的 dictHistory，默认 LocalAppData）</summary>
+        public string DictHistoryPath { get; init; } = DictionaryPlanner.DefaultHistoryPath;
+
+        /// <summary>-Exclude：文件名排除模式（通配符，只在目录扫描时生效）</summary>
+        public IReadOnlyList<string> ExcludePatterns { get; init; } = [];
+
+        /// <summary>-Ext：目录扫描的扩展名白名单；null = 默认白名单</summary>
+        public IReadOnlyList<string>? Extensions { get; init; }
+
+        /// <summary>-Log：运行日志路径（TSV、只追加）</summary>
+        public string? LogPath { get; init; }
+
+        /// <summary>-Config：实际加载的配置文件路径（诊断用）</summary>
+        public string? ConfigPath { get; init; }
+
+        /// <summary>目录扫描的筛选规则（-Exclude / -Ext 合并结果）</summary>
+        public ArchiveSelection Selection => new(ExcludePatterns, Extensions ?? ArchiveSelection.DefaultExtensions);
+
         /// <summary>大小写不敏感的开关检测</summary>
         private static bool HasFlag(string[] args, string name)
         {
@@ -159,12 +183,22 @@ namespace ArchivePasswordTestTool
             // ① 解析 7z.dll：已安装 → CWD\7z.dll → -lib；全部缺失即时报错等待确认退出
             string dllPath = ResolveSevenZipDll(args);
 
+            // -Config 必须先加载：它是其余开关的默认值来源；CLI 显式给出时永远压过配置
+            string? configPath = ResolveConfigPath(args);
+            LoadedConfig? config = configPath is null ? null : ConfigFile.Load(configPath);
+            ConfigFileDocument? configDoc = config?.Document;
+
             // -Json 必须带可写文件路径：目录或空值在参数阶段报错，避免跑完一轮才发现
             // 账本根本没落盘（那正是无人值守最需要它的场景）
-            string? jsonPath = ParseJsonPath(args);
+            string? jsonPath = ParseJsonPath(args, config?.Resolve(configDoc!.Json));
 
             // -ExpectFile 在校验路径前先取出：两条分支（交互/带参）共用，带参分支会校验存在性
             string? expectFile = Arguments.GetParameter<string>(args, "ExpectFile");
+
+            bool scan = HasFlag(args, "Scan");
+            DictionaryOrder dictionaryOrder = DictionaryPlanner.ParseOrder(
+                Arguments.GetParameter<string>(args, "DictOrder") ?? configDoc?.DictOrder);
+            string dictHistoryPath = config?.Resolve(configDoc!.DictHistory) ?? DictionaryPlanner.DefaultHistoryPath;
 
             // ② 取得密码字典与压缩包路径：无参数启动走交互引导（可一次拖入多个）
             IReadOnlyList<string> dictionaryPaths;
@@ -183,21 +217,39 @@ namespace ArchivePasswordTestTool
                     .Where(path => path.Length > 0)
                     .ToList();
 
+                // 命令行没给 -D 时用配置里的字典集合（相对路径按配置文件目录解析）
+                if (dictRaw.Count == 0 && config is not null)
+                {
+                    dictRaw = config.ResolveList(configDoc!.Dict);
+                }
+
                 // -Rules 是词表规则变换，只能作用于 -D 的词表：单独给出既没有可变换的词，
                 // 也不产生任何候选，因此在参数阶段就报错，而不是留到 Ladder.Build 抛「无候选源」。
+                // -Scan 不测密，这条校验对它无意义。
                 var rules = Arguments.GetParameters(args, "Rules");
-                if (rules.Count > 0 && dictRaw.Count == 0)
+                if (!scan && rules.Count > 0 && dictRaw.Count == 0)
                 {
                     throw new ArgumentException(Resources.RulesRequireDictionary);
                 }
 
-                if ((dictRaw.Count == 0 && !hasGenerated) || dictRaw.Any(path => !File.Exists(path)))
+                // -D 既可以是文件也可以是目录：路径存在性在这里校验，目录内的展开延后到
+                // DictionaryPlanner（只有真正要建字典时才扫描目录，-Scan 完全不碰字典）
+                if (dictRaw.Any(path => !File.Exists(path) && !Directory.Exists(path))
+                    || (!scan && dictRaw.Count == 0 && !hasGenerated))
                 {
                     throw new FileNotFoundException(Resources.DictionaryFileNotFound);
                 }
 
-                dictionaryPaths = dictRaw;
-                archiveInputs = ParsePathList(args, "F", allowDirectory: true, Resources.ArchiveFileNotFound);
+                // 只有 hitrate 排序才读历史文件：其余模式不碰这份行为数据
+                DictHistory? history = dictionaryOrder == DictionaryOrder.HitRate
+                    ? DictHistory.Load(dictHistoryPath)
+                    : null;
+
+                dictionaryPaths = scan || dictRaw.Count == 0
+                    ? []
+                    : DictionaryPlanner.Resolve(dictRaw, dictionaryOrder, history);
+
+                archiveInputs = ParseArchiveInputs(args, config);
 
                 // -ExpectFile 指向不存在的文件时若静默跳过校验，「校验通过」就变成假象
                 // （与 -D/-F 同样在参数阶段报错；运行期 Runner 仍保留一次存在性判断，
@@ -223,6 +275,20 @@ namespace ArchivePasswordTestTool
                     }
                 }
             }
+
+            // -Exclude / -Ext：CLI 优先，其次配置文件；两者都只作用于目录扫描
+            var excludeRaw = Arguments.GetParameters(args, "Exclude");
+            if (excludeRaw.Count == 0 && configDoc?.Exclude is { Count: > 0 } configExclude)
+            {
+                excludeRaw = configExclude;
+            }
+
+            var extRaw = Arguments.GetParameters(args, "Ext");
+            IReadOnlyList<string>? extensions = extRaw.Count > 0
+                ? ArchiveSelection.ParseExtensions(extRaw)
+                : configDoc?.Ext is { Length: > 0 } configExt
+                    ? ArchiveSelection.ParseExtensions([configExt])
+                    : null;
 
             return new Options
             {
@@ -256,32 +322,96 @@ namespace ArchivePasswordTestTool
                 IncrementalMinLen = Arguments.GetParameter(args, "MinLen", 1),
                 Rules = Arguments.GetParameters(args, "Rules"),
                 Builtins = Arguments.GetParameters(args, "Builtin"),
-                Effort = ParseEffortOption(args),
+                Effort = ParseEffortOption(args, configDoc?.Effort),
                 NoFallback = HasFlag(args, "NoFallback"),
                 BudgetSeconds = ParseOptionalDouble(args, "Budget"),
                 Expect = Arguments.GetParameter<string>(args, "Expect"),
                 ExpectFile = expectFile,
-                FailureLogPath = Arguments.GetParameter<string>(args, "FailureLog"),
+                FailureLogPath = Arguments.GetParameter<string>(args, "FailureLog")
+                    ?? config?.Resolve(configDoc!.FailureLog),
                 NoFailureLog = HasFlag(args, "NoFailureLog"),
                 JsonPath = jsonPath,
-                StrictExitCodes = HasFlag(args, "StrictExitCodes"),
+                StrictExitCodes = HasFlag(args, "StrictExitCodes") || configDoc?.StrictExitCodes == true,
+                Scan = scan,
+                DictionaryOrder = dictionaryOrder,
+                DictHistoryPath = dictHistoryPath,
+                ExcludePatterns = ArchiveSelection.ParseExcludes(excludeRaw),
+                Extensions = extensions,
+                LogPath = Arguments.GetParameter<string>(args, "Log") ?? config?.Resolve(configDoc!.Log),
+                ConfigPath = configPath,
             };
+        }
+
+        /// <summary>
+        /// -Config 路径：给了旗标就必须有值（缺值按「文件不存在」报错，
+        /// 而不是静默忽略整份配置——那会让用户以为配置生效了）。
+        /// </summary>
+        private static string? ResolveConfigPath(string[] args)
+        {
+            if (!HasFlag(args, "Config"))
+            {
+                return null;
+            }
+
+            string path = Arguments.NormalizePath(Arguments.GetParameter(args, "Config", string.Empty));
+            if (path.Length == 0)
+            {
+                throw new ArgumentException(string.Format(Resources.ConfigNotFound, path));
+            }
+
+            return Path.GetFullPath(path);
+        }
+
+        /// <summary>
+        /// 压缩包输入：-F 的显式路径 + -FileList 清单条目（清单可省 -F）。
+        /// 输入不存在即在参数阶段报错——批量任务里静默少跑一批包是最难发现的故障。
+        /// </summary>
+        private static List<string> ParseArchiveInputs(string[] args, LoadedConfig? config)
+        {
+            var inputs = Arguments.GetParameters(args, "F")
+                .Select(Arguments.NormalizePath)
+                .Where(path => path.Length > 0)
+                .ToList();
+
+            if (inputs.Any(path => !File.Exists(path) && !Directory.Exists(path)))
+            {
+                throw new FileNotFoundException(Resources.ArchiveFileNotFound);
+            }
+
+            string? fileList = Arguments.GetParameter<string>(args, "FileList")
+                ?? config?.Resolve(config.Document.FileList);
+
+            if (fileList is not null)
+            {
+                inputs.AddRange(ArchiveFileList.Read(fileList));
+            }
+
+            if (inputs.Count == 0)
+            {
+                throw new FileNotFoundException(Resources.ArchiveFileNotFound);
+            }
+
+            return inputs;
         }
 
         /// <summary>
         /// -Json 路径校验：给了旗标就必须有可用的文件路径。
         /// 空值、指向已存在目录都在参数阶段报错——账本是无人值守场景的产物，
         /// 「跑完才发现没写出去」比启动即失败代价高得多。
+        /// <paramref name="configPath"/> 是 -Config 里 json 键的值（CLI 未给 -Json 时生效）。
         /// </summary>
-        internal static string? ParseJsonPath(string[] args)
+        internal static string? ParseJsonPath(string[] args, string? configPath = null)
         {
-            if (!HasFlag(args, "Json"))
+            if (!HasFlag(args, "Json") && configPath is null)
             {
                 return null;
             }
 
             // 旗标缺值时 GetParameter 返回空串：这里统一按「需要路径」报错，而不是静默忽略
-            string path = Arguments.NormalizePath(Arguments.GetParameter(args, "Json", string.Empty));
+            string raw = HasFlag(args, "Json")
+                ? Arguments.GetParameter(args, "Json", string.Empty)
+                : configPath!;
+            string path = Arguments.NormalizePath(raw);
             if (path.Length == 0)
             {
                 throw new ArgumentException(Resources.JsonPathRequired);
@@ -295,11 +425,12 @@ namespace ArchivePasswordTestTool
             return path;
         }
 
-        /// <summary>-Effort 优先，其次 APTT_EFFORT；都缺省返回 null（按格式取默认档）</summary>
-        private static Effort? ParseEffortOption(string[] args)
+        /// <summary>-Effort 优先，其次 APTT_EFFORT，再次配置文件；都缺省返回 null（按格式取默认档）</summary>
+        private static Effort? ParseEffortOption(string[] args, string? configEffort)
         {
             string? raw = Arguments.GetParameter<string>(args, "Effort")
-                ?? Environment.GetEnvironmentVariable("APTT_EFFORT");
+                ?? Environment.GetEnvironmentVariable("APTT_EFFORT")
+                ?? configEffort;
             return string.IsNullOrWhiteSpace(raw) ? null : Ladder.ParseEffort(raw);
         }
 
@@ -432,31 +563,6 @@ namespace ArchivePasswordTestTool
             }
 
             return sources;
-        }
-
-        /// <summary>
-        /// 读取可重复出现的路径参数（-D / -F）。任一值缺失或类型不符即按"参数错误"抛出，
-        /// 与单值时代的 E2E 语义保持一致：exit 1，且错误信息不依赖具体路径。
-        /// </summary>
-        private static List<string> ParsePathList(string[] args, string flag, bool allowDirectory, string notFoundMessage)
-        {
-            var paths = Arguments.GetParameters(args, flag)
-                .Select(Arguments.NormalizePath)
-                .Where(path => path.Length > 0)
-                .ToList();
-
-            if (paths.Count == 0 || paths.Any(path => !PathExists(path, allowDirectory)))
-            {
-                throw new FileNotFoundException(notFoundMessage);
-            }
-
-            return paths;
-        }
-
-        /// <summary>字典必须是文件；压缩包既可以是文件，也可以是待展开的文件夹</summary>
-        private static bool PathExists(string path, bool allowDirectory)
-        {
-            return File.Exists(path) || (allowDirectory && Directory.Exists(path));
         }
 
         /// <summary>
