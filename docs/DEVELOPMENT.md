@@ -824,6 +824,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `ArchiveSelectionTests` | P2 输入治理：通配与子串排除、大小写不敏感、`-Ext` 归一化与非法值、分卷按基础扩展名放行、目录扫描计入 `Excluded`、显式文件不受过滤、`-FileList` 注释/相对路径/缺失条目/空清单 |
 | `ConfigFileTests` | P2 配置：驼峰键与相对路径解析、未知键/坏 JSON/缺文件报错、CLI 覆盖配置、`dict`/`ext`/`exclude`/`fileList` 接线 |
 | `RunLogTests` | P2 日志：TSV 八字段、密码内制表符/换行不破坏行结构、汇总计数、跨写入器追加、UTF-8 无 BOM、父目录自动创建 |
+| `ResumeTests` / `ResumeEndToEndTests` | P3 断点：只跳 `found`（密码是事实）、只跳 `not-found` 的 `Exhausted` 阶段（`Timeout`/`Error` 重跑）、字典指纹失配即禁用阶段跳过、账本缺失/损坏降级、`-Resume` 缺 `-Json` 报错；端到端跑两次进程，断言账本 `resumed` 与累计 `attempts`、阶段轨迹不丢 |
 | `ScanTests` / `BatchInputEndToEndTests` | P5/P2 端到端：`-Scan` 不测密码且账本 `status=scanned`、严格模式扫描错误 exit 3、`-Log` 可写；`-D` 目录、`-Ext`/`-Exclude` 过滤、`-FileList` 多条目、运行日志记录命中 |
 | `EmbeddedSevenZipTests` | 内嵌 `7z.dll` / 许可证存在性、提取落地尺寸、缓存复用、并发提取不互相踩踏 |
 | `EndToEndTests.EmbeddedSevenZipWorksWhenNoInstalledSevenZip` | 强制走内嵌 dll 时真的能解包破密（语言无关判据：exit 0 + ASCII 密码命中） |
