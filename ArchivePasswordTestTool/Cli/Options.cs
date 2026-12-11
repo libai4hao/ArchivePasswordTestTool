@@ -138,6 +138,13 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public bool StrictExitCodes { get; init; }
 
+        /// <summary>
+        /// -Resume：按 <see cref="JsonPath"/> 指定的账本续跑。已 found 的目标整包跳过；
+        /// 「未找到」且字典指纹一致时，已 Exhausted 的阶段也跳过（见 <see cref="ResumePlan"/>）。
+        /// 必须配 -Json：续跑的依据就是账本，没有账本就没有「断点」这回事。
+        /// </summary>
+        public bool Resume { get; init; }
+
         /// <summary>-Range 解析结果</summary>
         public sealed record RangeSpec(long Start, long End, int? Width, int Step);
 
@@ -191,6 +198,12 @@ namespace ArchivePasswordTestTool
             // -Json 必须带可写文件路径：目录或空值在参数阶段报错，避免跑完一轮才发现
             // 账本根本没落盘（那正是无人值守最需要它的场景）
             string? jsonPath = ParseJsonPath(args, config?.Resolve(configDoc!.Json));
+
+            // -Resume 的依据就是账本：缺 -Json 时启动即报错，而不是跑到一半才发现无处可续
+            if (HasFlag(args, "Resume") && jsonPath is null)
+            {
+                throw new ArgumentException(Resources.ResumeRequiresJson);
+            }
 
             // -ExpectFile 在校验路径前先取出：两条分支（交互/带参）共用，带参分支会校验存在性
             string? expectFile = Arguments.GetParameter<string>(args, "ExpectFile");
@@ -332,6 +345,7 @@ namespace ArchivePasswordTestTool
                 NoFailureLog = HasFlag(args, "NoFailureLog"),
                 JsonPath = jsonPath,
                 StrictExitCodes = HasFlag(args, "StrictExitCodes") || configDoc?.StrictExitCodes == true,
+                Resume = HasFlag(args, "Resume"),
                 Scan = scan,
                 DictionaryOrder = dictionaryOrder,
                 DictHistoryPath = dictHistoryPath,

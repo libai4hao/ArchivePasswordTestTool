@@ -41,7 +41,8 @@ namespace ArchivePasswordTestTool
         string Stage = "",
         IReadOnlyList<StageOutcome>? Stages = null,
         StageStatus Status = StageStatus.Exhausted,
-        ArchiveProbe? Probe = null)
+        ArchiveProbe? Probe = null,
+        bool Resumed = false)
     {
         public static TestOutcome Failed(string archivePath, string error) =>
             new(archivePath, false, true, null, 0, TimeSpan.Zero, string.Empty, error);
@@ -89,11 +90,11 @@ namespace ArchivePasswordTestTool
         private const long UiRefreshIntervalMilliseconds = 50;
         private long lastUiRefreshTicks;
 
-        public TestOutcome Run(bool saveResults)
+        public TestOutcome Run(bool saveResults, IReadOnlyCollection<string>? skipStages = null)
         {
             try
             {
-                return RunCore(saveResults);
+                return RunCore(saveResults, skipStages);
             }
             catch (Exception ex)
             {
@@ -105,7 +106,7 @@ namespace ArchivePasswordTestTool
             }
         }
 
-        private TestOutcome RunCore(bool saveResults)
+        private TestOutcome RunCore(bool saveResults, IReadOnlyCollection<string>? skipStages = null)
         {
             bool onlineEnabled = Sync.IsConfigured(options.OnlineServiceUrl);
 
@@ -186,7 +187,28 @@ namespace ArchivePasswordTestTool
             }
 
             var stages = Ladder.Build(options, archiveInfo, dictionary, archivePath);
-            if (stages.Count == 0)
+
+            // -Resume：上一个批次里已经跑完（Exhausted）的阶段不再重跑。
+            // 过滤后为空说明「这一包能做的上一轮都做完了」，据此返回未找到，
+            // 而不是抛「无候选源」——那会把一次正常的续跑报成错误。
+            if (skipStages is { Count: > 0 })
+            {
+                var kept = stages.Where(stage => !skipStages.Contains(stage.Name)).ToList();
+                if (kept.Count != stages.Count)
+                {
+                    var skippedNames = stages
+                        .Where(stage => skipStages.Contains(stage.Name))
+                        .Select(stage => stage.Name)
+                        .ToList();
+                    Ui.WriteNote(string.Format(
+                        Resources.ResumeStageSkipped, skippedNames.Count, string.Join(", ", skippedNames)));
+                    stages = kept;
+                }
+            }
+
+            // 过滤后为空是合法的续跑终点（该包能做的上一轮都做完了），交给后面的
+            // 空循环按 Exhausted 收尾；这里只拦「一开始就没有任何候选源」的真配置错误
+            if (stages.Count == 0 && skipStages is not { Count: > 0 })
             {
                 throw new InvalidOperationException(Resources.NoCandidateSource);
             }

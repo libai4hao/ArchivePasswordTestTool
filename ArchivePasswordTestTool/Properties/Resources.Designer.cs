@@ -1736,5 +1736,77 @@ namespace ArchivePasswordTestTool.Properties
                 return EmbeddedResourceManager.GetString("ScanSummary", resourceCulture);
             }
         }
+
+        /// <summary>查找对应 resx 键 ResumeSummary 的本地化字符串。</summary>
+        public static string ResumeSummary
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeSummary", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ResumeTargetSkipped 的本地化字符串。</summary>
+        public static string ResumeTargetSkipped
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeTargetSkipped", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ResumeStageSkipped 的本地化字符串。</summary>
+        public static string ResumeStageSkipped
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeStageSkipped", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ResumeIgnored 的本地化字符串。</summary>
+        public static string ResumeIgnored
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeIgnored", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ResumeNoLedger 的本地化字符串。</summary>
+        public static string ResumeNoLedger
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeNoLedger", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ResumeLedgerInvalid 的本地化字符串。</summary>
+        public static string ResumeLedgerInvalid
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeLedgerInvalid", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ResumeDictionaryChanged 的本地化字符串。</summary>
+        public static string ResumeDictionaryChanged
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeDictionaryChanged", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ResumeRequiresJson 的本地化字符串。</summary>
+        public static string ResumeRequiresJson
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeRequiresJson", resourceCulture);
+            }
+        }
     }
 }

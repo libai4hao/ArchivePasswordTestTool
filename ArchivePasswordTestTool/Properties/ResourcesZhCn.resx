@@ -603,5 +603,29 @@
   </data>
   <data name="ScanSummary" xml:space="preserve">
     <value>[scan] 共 {0} 个归档，{1} 个错误。</value>
+  </data>  <data name="ResumeSummary" xml:space="preserve">
+    <value>续跑：账本中已找到 {0} 个目标，本轮跳过。</value>
   </data>
+  <data name="ResumeTargetSkipped" xml:space="preserve">
+    <value>续跑：上次已找到（{0}），跳过该压缩包。</value>
+  </data>
+  <data name="ResumeStageSkipped" xml:space="preserve">
+    <value>续跑：跳过 {0} 个已完成阶段：{1}</value>
+  </data>
+  <data name="ResumeIgnored" xml:space="preserve">
+    <value>续跑已禁用：{0}</value>
+  </data>
+  <data name="ResumeNoLedger" xml:space="preserve">
+    <value>账本文件不存在</value>
+  </data>
+  <data name="ResumeLedgerInvalid" xml:space="preserve">
+    <value>账本无法解析</value>
+  </data>
+  <data name="ResumeDictionaryChanged" xml:space="preserve">
+    <value>字典与账本不一致（内容已变），只跳过已找到的目标，所有阶段重跑。</value>
+  </data>
+  <data name="ResumeRequiresJson" xml:space="preserve">
+    <value>-Resume 需要配合 -Json &lt;路径&gt; 使用。</value>
+  </data>
+
 </root>

@@ -139,17 +139,17 @@ namespace ArchivePasswordTestTool
                 Ui.WriteBatchSkipped(enumeration.Skipped);
 
                 // 账本/运行日志一次创建、跨轮累积：交互式「下一轮」换的是目标，
-                // 不是一次新的任务记录
-                LedgerWriter? ledger = options.JsonPath is { } jsonPath
-                    ? new LedgerWriter(jsonPath, options)
-                    : null;
+                // 不是一次新的任务记录（账本等字典指纹算完再建，见下）
                 var runLog = options.LogPath is { } logPath ? new RunLogWriter(logPath) : null;
                 runLog?.WriteHeader(options, enumeration.Archives.Count);
 
                 // -Scan 走独立分支：不建字典、不问「保存结果」、不测密
                 if (options.Scan)
                 {
-                    return Scanner.Run(enumeration.Archives, options, ledger, runLog);
+                    LedgerWriter? scanLedger = options.JsonPath is { } scanJsonPath
+                        ? new LedgerWriter(scanJsonPath, options)
+                        : null;
+                    return Scanner.Run(enumeration.Archives, options, scanLedger, runLog);
                 }
 
                 bool interactive = IsInteractive();
@@ -162,6 +162,32 @@ namespace ArchivePasswordTestTool
                     ? new PasswordDictionary(options.DictionaryPaths)
                     : null;
 
+                // 字典指纹：写进账本，也用来判断本次 -Resume 能否信任「已耗尽」的阶段
+                string? fingerprint = dictionary is null ? null : ResumePlan.Fingerprint(dictionary.Paths);
+
+                LedgerWriter? ledger = options.JsonPath is { } jsonPath
+                    ? new LedgerWriter(jsonPath, options, fingerprint)
+                    : null;
+
+                ResumePlan? resume = null;
+                if (options.Resume)
+                {
+                    if (ResumePlan.TryLoad(options.JsonPath, fingerprint, out ResumePlan loaded, out string problem))
+                    {
+                        resume = loaded;
+                        Ui.WriteNote(string.Format(Resources.ResumeSummary, loaded.FoundCount));
+                        if (!loaded.StagesUsable)
+                        {
+                            Ui.WriteWarning(Resources.ResumeDictionaryChanged);
+                        }
+                    }
+                    else
+                    {
+                        // 账本缺失/损坏不该让整批任务失败：降级为正常跑完，并明确告知
+                        Ui.WriteWarning(string.Format(Resources.ResumeIgnored, problem));
+                    }
+                }
+
                 // 命中率统计只在用户显式选择该顺序时维护：它会长期记录「这台机器上跑过哪些字典」
                 DictHistory? dictHistory = options.DictionaryOrder == DictionaryOrder.HitRate && dictionary is not null
                     ? DictHistory.Load(options.DictHistoryPath)
@@ -171,7 +197,8 @@ namespace ArchivePasswordTestTool
 
                 while (true)
                 {
-                    var outcomes = RunBatch(enumeration.Archives, options, dictionary, saveResults, ledger, runLog, dictHistory);
+                    var outcomes = RunBatch(
+                        enumeration.Archives, options, dictionary, saveResults, ledger, runLog, dictHistory, resume);
 
                     dictHistory?.Save();
 
@@ -238,7 +265,8 @@ namespace ArchivePasswordTestTool
             bool saveResults,
             LedgerWriter? ledger,
             RunLogWriter? runLog,
-            DictHistory? dictHistory)
+            DictHistory? dictHistory,
+            ResumePlan? resume = null)
         {
             var outcomes = new List<TestOutcome>(archives.Count);
 
@@ -247,7 +275,28 @@ namespace ArchivePasswordTestTool
                 string archivePath = archives[i];
                 Ui.WriteBatchPosition(i + 1, archives.Count, archivePath);
 
-                var outcome = new Runner(new TestJob(archivePath, dictionary, options)).Run(saveResults);
+                // 上次已找到：整包跳过。结果文件与命中率统计也一并跳过——那两件事上一轮
+                // 已经做过一次，重复 append / 重复计数都会把统计口径弄脏
+                if (resume is not null && resume.TryGetFound(archivePath, out LedgerTarget found))
+                {
+                    var resumed = ResumePlan.ToFoundOutcome(archivePath, found);
+                    outcomes.Add(resumed);
+                    Ui.WriteNote(string.Format(Resources.ResumeTargetSkipped, resumed.Password ?? string.Empty));
+                    ledger?.Add(resumed);
+                    runLog?.Add(resumed);
+                    continue;
+                }
+
+                // 上次「未找到」且字典未变：已跑完的阶段不再重跑
+                IReadOnlyCollection<string> skip = resume?.CompletedStages(archivePath) ?? [];
+                var outcome = new Runner(new TestJob(archivePath, dictionary, options)).Run(saveResults, skip);
+
+                if (skip.Count > 0 && resume is not null && resume.TryGetTarget(archivePath, out LedgerTarget previous))
+                {
+                    // 被跳过的阶段补回轨迹，账本才记得「这些已经跑过」，下一次续跑仍然有效
+                    outcome = ResumePlan.MergePrevious(archivePath, outcome, skip, previous);
+                }
+
                 outcomes.Add(outcome);
 
                 FailureLog.Append(outcome, options);

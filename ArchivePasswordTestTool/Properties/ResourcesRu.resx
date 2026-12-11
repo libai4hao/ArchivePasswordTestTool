@@ -603,5 +603,29 @@
   </data>
   <data name="ScanSummary" xml:space="preserve">
     <value>[scan] архивов: {0}, ошибок: {1}.</value>
+  </data>  <data name="ResumeSummary" xml:space="preserve">
+    <value>Продолжение: целей, уже найденных в журнале, будет пропущено: {0}.</value>
   </data>
+  <data name="ResumeTargetSkipped" xml:space="preserve">
+    <value>Продолжение: пароль уже найден ({0}), архив пропускается.</value>
+  </data>
+  <data name="ResumeStageSkipped" xml:space="preserve">
+    <value>Продолжение: пропускается завершённых этапов: {0} ({1})</value>
+  </data>
+  <data name="ResumeIgnored" xml:space="preserve">
+    <value>Продолжение отключено: {0}</value>
+  </data>
+  <data name="ResumeNoLedger" xml:space="preserve">
+    <value>файл журнала не существует</value>
+  </data>
+  <data name="ResumeLedgerInvalid" xml:space="preserve">
+    <value>журнал не удаётся разобрать</value>
+  </data>
+  <data name="ResumeDictionaryChanged" xml:space="preserve">
+    <value>Словари изменились после записи журнала: пропускаются только уже найденные цели, все этапы выполняются заново.</value>
+  </data>
+  <data name="ResumeRequiresJson" xml:space="preserve">
+    <value>-Resume требует -Json &lt;путь&gt;.</value>
+  </data>
+
 </root>

@@ -603,5 +603,29 @@
   </data>
   <data name="ScanSummary" xml:space="preserve">
     <value>[scan] {0} 件のアーカイブ、{1} 件のエラー。</value>
+  </data>  <data name="ResumeSummary" xml:space="preserve">
+    <value>レジューム：台帳に記録済みの {0} 件をスキップします。</value>
   </data>
+  <data name="ResumeTargetSkipped" xml:space="preserve">
+    <value>レジューム：前回パスワードが見つかっているため（{0}）、この書庫をスキップします。</value>
+  </data>
+  <data name="ResumeStageSkipped" xml:space="preserve">
+    <value>レジューム：完了済みの {0} ステージをスキップします：{1}</value>
+  </data>
+  <data name="ResumeIgnored" xml:space="preserve">
+    <value>レジュームは無効です：{0}</value>
+  </data>
+  <data name="ResumeNoLedger" xml:space="preserve">
+    <value>台帳ファイルが存在しません</value>
+  </data>
+  <data name="ResumeLedgerInvalid" xml:space="preserve">
+    <value>台帳を解析できません</value>
+  </data>
+  <data name="ResumeDictionaryChanged" xml:space="preserve">
+    <value>辞書が台帳と一致しません（内容が変更されています）。パスワードが見つかった項目のみスキップし、全ステージを再実行します。</value>
+  </data>
+  <data name="ResumeRequiresJson" xml:space="preserve">
+    <value>-Resume は -Json &lt;パス&gt; と併用してください。</value>
+  </data>
+
 </root>

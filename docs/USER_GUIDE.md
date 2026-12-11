@@ -36,6 +36,7 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `-NoReport` | 关闭「找到密码后自动回传」 | 开启 |
 | `-NoGpu` | 禁用 GPU/hashcat 加速（等同 `APTT_GPU=0`） | 自动探测 |
 | `-Json <路径>` | 结构化账本（JSON），每完成一个包整体重写；与 `[results].txt` 并存 | 不写 |
+| `-Resume` | 按账本续跑：已找到的目标整包跳过，已跑完的阶段不重跑（需配 `-Json`，见 [§15.5](#155--resume-断点续跑)） | 关闭 |
 | `-Check` | 只检查运行环境（7z.dll / hashcat / CPU / 语言），不测试任何包、不写结果文件与账本；输出以 `[check]` 开头 | 无 |
 
 解压、候选生成与回退阶梯的参数分别见 [§4 破解后自动解压](#4-破解后自动解压)、[§5 候选生成](#5-候选生成无需字典)、[§6 回退阶梯](#6-密码猜不中时会发生什么回退阶梯)、[§15 配置文件与运行日志](#15-配置文件与运行日志)。
@@ -177,7 +178,7 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
   在交互确认处按 Ctrl+C 中断 → 130。
 - **`-Expect`/`-ExpectFile` 例外**：找到的密码与期望不一致时记 `PasswordMismatch` 并置退出码 **1**（仍会报出实际找到的密码）。
 - **`-StrictExitCodes`（可选）**：`0` 全部命中 / `1` 部分命中 / `2` 全部未命中（含全部跳过）/ `3` 参数、运行或期望校验错误。未加密的包计为 `skipped`，不参与命中统计。默认模式的语义**不变**——计划任务用它判断「任务是否执行完毕」，不能静默改。
-- **`-Json <路径>`**：账本每完成一个包整体重写一次（中断最多丢当前包）；`targets[].status` 取 `found / not-found / skipped / password-mismatch / error`，`counts` 按同一口径汇总，另含 `probe`（格式/加密/header/成员数/分卷/体积）与 `stages` 阶段明细。
+- **`-Json <路径>`**：账本每完成一个包整体重写一次（中断最多丢当前包）；`targets[].status` 取 `found / not-found / skipped / password-mismatch / error`，`counts` 按同一口径汇总，另含 `probe`（格式/加密/header/成员数/分卷/体积）与 `stages` 阶段明细。`-Resume` 用的两个字段见 [§15.5](#155--resume-断点续跑)。
 
 ### 失败清单
 
@@ -455,7 +456,7 @@ D:\test\Secret.zip.001     →  D:\test\Secret.zip.001[results].txt
 UTF-8、无 BOM、制表符分隔、**跨运行追加**（不覆盖历史）：
 
 ```text
-# ArchivePasswordTestTool	2.6.12	2026-12-11T10:00:00Z	archives=120	strictExitCodes=True	effort=standard	scan=False
+# ArchivePasswordTestTool	2.7.0	2026-12-11T10:00:00Z	archives=120	strictExitCodes=True	effort=standard	scan=False
 2026-12-11T10:00:03Z	found	Secret.7z	1	0.011	wordlist	Correct123!	
 2026-12-11T10:00:05Z	not-found	Other.zip	2500000	812.400	wordlist		
 # done	2026-12-11T10:13:20Z	found=1	notFound=1	skipped=0	mismatch=0	error=0	scanned=0
@@ -473,3 +474,35 @@ UTF-8、无 BOM、制表符分隔、**跨运行追加**（不覆盖历史）：
 ```text
 ArchivePasswordTestTool.exe -Scan -F D:\inbox -Ext 7z,zip -Json scan.json
 ```
+
+### 15.5 `-Resume` 断点续跑
+
+长批次被打断（Ctrl+C、断电、机器重启）后，重跑整批等于把已经跑完的几十亿次尝试再做一遍。
+`-Resume` 让工具按上一次的账本接着跑：
+
+```text
+ArchivePasswordTestTool.exe -D D:\dicts -F D:\inbox -Json run.json
+# 中断后……
+ArchivePasswordTestTool.exe -D D:\dicts -F D:\inbox -Json run.json -Resume
+```
+
+跳过规则（三条都由账本决定，不看命令行是否「看起来一样」）：
+
+| 账本里上一轮的状态 | `-Resume` 的行为 |
+|------|------|
+| `found` | 整包跳过：不测密、不写 `<名称>[results].txt`、不计入命中率；账本里该目标标 `resumed: true`，密码与阶段轨迹原样带回 |
+| `not-found`，且字典指纹一致 | 已 `Exhausted` 的阶段跳过，只跑没跑完的；被跳过的阶段会补回账本，**尝试数累加**（所以「已测试」是含上一轮的总量） |
+| `not-found`，但字典变了 | 阶段全部重跑（阶段跳过失效），仍会跳过已 `found` 的目标 |
+| `timeout` / `error` | 阶段全部重跑：超时是被预算截断，错误可能崩在某个阶段中间 |
+| 账本不存在 / 无法解析 | 降级为新批次正常跑完，并在开头提示原因 |
+
+`-Resume` 必须配 `-Json`（续跑的依据就是账本），缺了在参数阶段直接报错。
+字典指纹 `dictionaryFingerprint` 是对每份字典的「路径 + 长度 + 最后写入时刻」排序后取的 sha256 短前缀：
+同一路径换了内容（补了几万行、重下一份）就会失配——「已耗尽」的结论必须跟着失效，否则等于凭空漏测。
+
+粒度只到**目标 × 阶段**，不做逐密码偏移：候选生成不完全可复现（增量源依赖运行时参数、日期源依赖当前年份），
+逐候选续跑要额外维护一套游标状态，而阶段级的代价只是「该阶段重跑一次」。
+
+两个组合要注意：`-Resume` 与 `-Scan` 一起给时续跑不生效（扫描不测密，也没有阶段可跳过）；
+整包跳过的目标**不会重新解压**——上一次没开 `-Extract` 而这次想解压，需要去掉 `-Resume` 重跑该包；
+`-Expect`/`-ExpectFile` 也不会对整包跳过的目标重新校验（它的密码上一轮就已经定性为命中）。

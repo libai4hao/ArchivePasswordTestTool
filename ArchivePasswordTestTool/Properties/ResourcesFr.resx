@@ -603,5 +603,29 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   </data>
   <data name="ScanSummary" xml:space="preserve">
     <value>[scan] {0} archive(s), {1} erreur(s).</value>
+  </data>  <data name="ResumeSummary" xml:space="preserve">
+    <value>Reprise : {0} cible(s) déjà trouvée(s) dans le journal seront ignorées.</value>
   </data>
+  <data name="ResumeTargetSkipped" xml:space="preserve">
+    <value>Reprise : déjà trouvé ({0}), archive ignorée.</value>
+  </data>
+  <data name="ResumeStageSkipped" xml:space="preserve">
+    <value>Reprise : {0} étape(s) déjà terminée(s) ignorée(s) : {1}</value>
+  </data>
+  <data name="ResumeIgnored" xml:space="preserve">
+    <value>Reprise désactivée : {0}</value>
+  </data>
+  <data name="ResumeNoLedger" xml:space="preserve">
+    <value>le journal n&apos;existe pas</value>
+  </data>
+  <data name="ResumeLedgerInvalid" xml:space="preserve">
+    <value>le journal est illisible</value>
+  </data>
+  <data name="ResumeDictionaryChanged" xml:space="preserve">
+    <value>Les dictionnaires ont changé depuis le journal ; seules les cibles déjà trouvées sont ignorées et toutes les étapes sont rejouées.</value>
+  </data>
+  <data name="ResumeRequiresJson" xml:space="preserve">
+    <value>-Resume nécessite -Json &lt;chemin&gt;.</value>
+  </data>
+
 </root>

@@ -29,6 +29,14 @@ namespace ArchivePasswordTestTool
         public double? BudgetSeconds { get; set; }
         public bool StrictExitCodes { get; set; }
         public List<string> Dictionaries { get; set; } = [];
+
+        /// <summary>
+        /// 字典指纹（短 sha256 前缀）：<c>-Resume</c> 用它判断「同一路径的字典是否换了内容」。
+        /// 没有字典文件（纯生成式候选）时为 null，不写进账本。
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DictionaryFingerprint { get; set; }
+
         public LedgerCounts Counts { get; set; } = new();
         public List<LedgerTarget> Targets { get; set; } = [];
     }
@@ -60,6 +68,13 @@ namespace ArchivePasswordTestTool
         public List<LedgerStage> Stages { get; set; } = [];
         public LedgerExtract? Extract { get; set; }
         public string? Reason { get; set; }
+
+        /// <summary>
+        /// 本轮是「按账本续跑」而非真跑：该目标整包跳过（上次已找到）。
+        /// 只在 true 时写出——默认 false 的字段写出来只会让账本变长。
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Resumed { get; set; }
     }
 
     /// <summary>探测快照（开测前定格，不受测试过程改写）</summary>
@@ -126,8 +141,13 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>由本轮全部结果构建文档（纯函数，便于单测；不做 IO）</summary>
+        /// <param name="dictionaryFingerprint">
+        /// 字典指纹（见 <see cref="ResumePlan.Fingerprint"/>）：<c>-Resume</c> 据此判断「已耗尽」
+        /// 的阶段还算不算数。null = 本轮没有字典文件（纯生成式候选），阶段跳过不依赖它。
+        /// </param>
         public static LedgerDocument Build(
-            IReadOnlyList<TestOutcome> outcomes, Options options, DateTimeOffset started, DateTimeOffset updated)
+            IReadOnlyList<TestOutcome> outcomes, Options options, DateTimeOffset started, DateTimeOffset updated,
+            string? dictionaryFingerprint = null)
         {
             var document = new LedgerDocument
             {
@@ -141,6 +161,7 @@ namespace ArchivePasswordTestTool
                 BudgetSeconds = options.BudgetSeconds,
                 StrictExitCodes = options.StrictExitCodes,
                 Dictionaries = [.. options.DictionaryPaths],
+                DictionaryFingerprint = dictionaryFingerprint,
             };
 
             foreach (TestOutcome outcome in outcomes)
@@ -178,6 +199,7 @@ namespace ArchivePasswordTestTool
                         }
                         : null,
                     Reason = outcome.Error ?? outcome.Extract?.Error,
+                    Resumed = outcome.Resumed,
                 });
 
                 switch (status)
@@ -266,7 +288,7 @@ namespace ArchivePasswordTestTool
     /// 的场景，攒到最后等于一次都不落盘。文件是几十 KB 量级，重写成本可以忽略。
     /// </para>
     /// </summary>
-    internal sealed class LedgerWriter(string path, Options options)
+    internal sealed class LedgerWriter(string path, Options options, string? dictionaryFingerprint = null)
     {
         private readonly List<TestOutcome> outcomes = [];
         private readonly DateTimeOffset started = DateTimeOffset.Now;
@@ -282,7 +304,7 @@ namespace ArchivePasswordTestTool
 
             try
             {
-                Ledger.Write(path, Ledger.Build(outcomes, options, started, DateTimeOffset.Now));
+                Ledger.Write(path, Ledger.Build(outcomes, options, started, DateTimeOffset.Now, dictionaryFingerprint));
             }
             catch (Exception ex)
             {

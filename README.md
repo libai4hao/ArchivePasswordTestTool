@@ -14,7 +14,7 @@
 - **多个密码字典按顺序合并测试**：`-D` 可重复，前一个字典的密码优先测试，跨文件自动去重
 - **批量处理**：`-F` 可重复，既可传多个压缩包，也可传文件夹（递归扫描，只收 7z/zip/rar/SFX/分卷首卷）
 - **交互式下一轮**：无参数启动时，处理完成后可继续选择新的压缩包，沿用上一轮字典
-- **自动化友好**：`-Json <路径>` 输出结构化账本（逐包状态、探测快照、阶段明细、耗时，与 `[results].txt` 并存）；`-StrictExitCodes` 把退出码细分为 0 全命中 / 1 部分 / 2 全未命中 / 3 错误；`-Check` 只检查运行环境、不测试任何包
+- **自动化友好**：`-Json <路径>` 输出结构化账本（逐包状态、探测快照、阶段明细、耗时，与 `[results].txt` 并存）；`-Resume` 按账本续跑（已找到的目标整包跳过、跑完的阶段不重跑）；`-StrictExitCodes` 把退出码细分为 0 全命中 / 1 部分 / 2 全未命中 / 3 错误；`-Check` 只检查运行环境、不测试任何包
 - **无需字典也能猜**：`-p` 直给密码、`-Mask` 掩码、`-Range` 数字区间、`-Incremental` 增量爆破、`-Builtin` 内置常用库（common / common-zh / keyboard / all）
 - **字典规则变换**：`-D dict.txt -Rules leet` 对词表逐词做 `lower/upper/capitalize/swapcase/leet/reverse` 变换；必须与 `-D` 同用（它变换的是词典，单独给出会直接报参数错误）
 - **密码猜不中时自动升级（回退阶梯）**：字典跑完未命中时按 `quick / standard / deep` 档位依次尝试规则变体、内置库、日期、PIN、掩码与增量；未指定 `-Effort` 时按格式取默认档（ZipCrypto → standard；ZIP AES 字典 < 50 万行 → standard、≥ 50 万行 → quick；7z / RAR → quick），`-NoFallback` 可退回「只跑字典」
@@ -25,7 +25,7 @@
 - **自带 7-Zip 引擎**：下载单个 exe 即可使用，无需预装 7-Zip（也可用系统已安装的版本或 `-lib` 指定）
 - 自动查找系统中已安装的 7-Zip，也可手动指定 7z.dll 路径；三者全无时给出官方下载引导（可选一键打开浏览器）
 - 界面语言按系统自动切换：English / 简体中文 / 日本語 / Français / Русский
-- **窗口标题反映真实进度**：`ArchivePasswordTestTool v2.6.12 · 测试密码 42%`（版本号取自程序集），切到别的窗口也能从任务栏看出跑到哪了；结束时停在「已找到密码 / 未找到密码」。从终端启动时，退出后会把标题还给 shell，不留痕迹
+- **窗口标题反映真实进度**：`ArchivePasswordTestTool v2.7.0 · 测试密码 42%`（版本号取自程序集），切到别的窗口也能从任务栏看出跑到哪了；结束时停在「已找到密码 / 未找到密码」。从终端启动时，退出后会把标题还给 shell，不留痕迹
 - **控制台显示适配**：启动时把代码页切到 UTF-8，并按实测字宽自动切换等宽字体（Consolas 等），避免中文 Windows 默认字体下 `± · ×` 被画成两格导致的面板折行与进度条错位；程序退出时把字体与代码页还原成启动前的样子
 - 程序图标由 `build/AppIcon.svg` 在构建期用 [resvg](https://github.com/linebender/resvg) 栅格化成多分辨率透明 ICO（16/20/24/32/40/48/64/256），不随源码存放二进制图标；图标源是标准 SVG，可随意使用渐变、贝塞尔曲线、transform 等特性
 
@@ -133,8 +133,13 @@ ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 | `-StrictExitCodes` | 退出码细分：`0` 全部命中 / `1` 部分命中 / `2` 全部未命中（含全部跳过）/ `3` 参数、运行或期望校验错误 | 关闭（`0` = 正常跑完，含未找到） |
 | `-Check` | 只检查运行环境：版本、7z.dll（已安装 / `-lib` / 内嵌）、hashcat 与 GPU、CPU 并行上限、界面语言；不测试任何包、不写结果文件与账本。输出以 `[check]` 开头，便于 grep | 无 |
 | `-Scan` | 只读扫描：逐包输出格式/加密/header/成员数/分卷/体积，不测任何密码、不建字典、不解压。可配合 `-Json`（`status=scanned`）与 `-Log`；`-StrictExitCodes` 下扫描错误为 3 | 关闭 |
+| `-Resume` | 按 `-Json` 账本续跑：账本里已 `found` 的目标整包跳过（不写结果文件、不计命中率）；`not-found` 且**字典指纹一致**时，已 `Exhausted` 的阶段不再重跑（`Timeout`/`Error` 一律重跑）。必须配 `-Json`；账本缺失/损坏则降级为新批次并提示 | 关闭 |
 
 账本 `targets[].status` 取值：`found` / `not-found` / `skipped`（未加密）/ `password-mismatch` / `error` / `scanned`（`-Scan`）；`counts` 按同一口径汇总。未加密的包计为 `skipped`，**不算**「未命中」。
+
+账本另有两个续跑用字段：`dictionaryFingerprint`（本轮字典的短指纹，路径+长度+写入时刻的 sha256 前缀；无字典时不写）与 `targets[].resumed`（该目标本轮是按账本跳过的，仅在为 `true` 时写出）。
+
+**断点只到「目标 × 阶段」**：不做逐密码偏移。候选生成不完全可复现（增量源依赖运行时参数、日期源依赖当前年份），逐候选续跑要额外落一套游标状态，收益不抵复杂度；阶段级的漏做面只是「该阶段重跑一次」。
 
 **退出码为什么不默认改**：`0` = 正常跑完（含未找到）是既有语义，计划任务与脚本用它判断「任务是否执行完毕」；静默改成非 0 会让别人的分支悄悄变化。要「一个数」的调用方加 `-StrictExitCodes`，要精确原因就读账本或失败清单。
 
@@ -170,7 +175,8 @@ ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 ```
 
 可用的键：`dict`、`dictOrder`、`exclude`、`ext`、`fileList`、`log`、`json`、`effort`、`strictExitCodes`、
-`failureLog`、`dictHistory`（历史文件路径，默认如上）。一次性的候选参数（`-p`/`-Mask`/`-Range`）刻意不进配置。
+`failureLog`、`dictHistory`（历史文件路径，默认如上）。一次性的候选参数（`-p`/`-Mask`/`-Range`）与一次性运行决策
+（`-Scan`/`-Resume`/`-Check`）刻意不进配置——写进配置只会让「这次只想扫一遍」变成忘了删的默认行为。
 
 ## GPU 加速（可选）
 
