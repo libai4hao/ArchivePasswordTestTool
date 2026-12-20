@@ -18,7 +18,7 @@ namespace ArchivePasswordTestTool
             // 工作进程模式：无 UI，stdin/stdout 行式 JSON 协议，供多进程测密使用
             if (args.Contains(MultiProcess.WorkerFlag))
             {
-                return MultiProcess.RunWorker(args);
+                return MultiProcessWorker.RunWorker(args);
             }
 
             // 程序所在目录存在 GUI 启动器时转发给它（保持旧行为）。

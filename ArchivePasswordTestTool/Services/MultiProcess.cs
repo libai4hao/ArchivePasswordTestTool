@@ -36,9 +36,6 @@ namespace ArchivePasswordTestTool
         /// <summary>每个工作进程期望摊到的批数，决定批大小的均衡粒度</summary>
         private const int TargetBatchesPerWorker = 4;
 
-        private const string ReadyMarker = "READY";
-        private const string StopMarker = "STOP";
-        private const string QuitMarker = "QUIT";
         /// <summary>工作进程数环境变量；<c>internal</c> 供测试引用，避免测试里硬编码字符串</summary>
         internal const string WorkersEnvVar = "APTT_WORKERS";
 
@@ -178,154 +175,6 @@ namespace ArchivePasswordTestTool
                 throw new InvalidOperationException(string.Format(Resources.WorkerBatchAbandoned, retry.Count));
             }
         }
-
-        /// <summary>
-        /// 工作进程入口：无 UI，stdout 只输出协议行。
-        /// 启动成功输出 READY；每批回复一行 JSON（Tested/Found/Error）；
-        /// 退出码：0=找到密码或收到 STOP，1=字典耗尽，2=启动/运行错误。
-        /// </summary>
-        public static int RunWorker(string[] args)
-        {
-            // 非 header 加密时整个进程复用同一个探测上下文测密。
-            // 进程退出会让 OS 收走句柄，但那是兜底而不是所有权：
-            // 由本方法统一在出口释放（成功、失败、异常三条路径都要走到）
-            ArchiveContext? sharedContext = null;
-
-            try
-            {
-                string archivePath = Arguments.GetParameter(args, "F", "").Replace("\"", "");
-                if (string.IsNullOrEmpty(archivePath))
-                {
-                    return FailStartup("Archive file not found.");
-                }
-
-                string? dllPath = SevenZip.LocateInstalledLibrary();
-                string lib = Arguments.GetParameter(args, "lib", "").Replace("\"", "");
-                if (!string.IsNullOrEmpty(lib))
-                {
-                    dllPath = lib;
-                }
-
-                if (string.IsNullOrEmpty(dllPath) || !File.Exists(dllPath))
-                {
-                    return FailStartup($"7z.dll not found: {lib}");
-                }
-
-                try
-                {
-                    SevenZipLibrary.GetShared(dllPath);
-                }
-                catch (Exception ex)
-                {
-                    return FailStartup($"Failed to initialize 7z.dll: {ex}");
-                }
-
-                // 打开归档探测信息。header 加密时无密码打开得到空文件列表的 info，
-                // 但 IsHeaderEncryption 判定可靠，每个密码用带密码的临时上下文处理
-                ArchiveInfo info;
-                try
-                {
-                    var probe = new ArchiveContext(dllPath, archivePath, null);
-                    info = probe.Info;
-                    if (info.IsHeaderEncryption)
-                    {
-                        probe.Dispose();
-                        sharedContext = null;
-                    }
-                    else
-                    {
-                        sharedContext = probe; // 非 header 加密：单上下文复用测密
-                    }
-                }
-                catch (Exception ex)
-                {
-                    return FailStartup(ex.ToString());
-                }
-
-                var output = Console.Out;
-                output.WriteLine(ReadyMarker);
-                output.Flush();
-
-                string? line;
-                while ((line = Console.ReadLine()) is not null)
-                {
-                    if (line == StopMarker)
-                    {
-                        return 0;
-                    }
-
-                    if (line == QuitMarker)
-                    {
-                        return 1;
-                    }
-
-                    List<string>? batch;
-                    try
-                    {
-                        batch = JsonSerializer.Deserialize(line, WorkerJsonContext.Default.ListString);
-                    }
-                    catch (JsonException)
-                    {
-                        continue;
-                    }
-
-                    if (batch is null || batch.Count == 0)
-                    {
-                        continue;
-                    }
-
-                    int tested = 0;
-                    string? found = null;
-
-                    foreach (var password in batch)
-                    {
-                        bool ok;
-                        try
-                        {
-                            if (sharedContext != null)
-                            {
-                                ok = sharedContext.TestPassword(password);
-                            }
-                            else
-                            {
-                                using var context = new ArchiveContext(dllPath, archivePath, password, info);
-                                ok = context.TestPassword(password);
-                            }
-                        }
-                        catch (ArchivePasswordException)
-                        {
-                            // 与进程内路径一致：密码错误（header/全加密包在 Open 阶段校验）
-                            ok = false;
-                        }
-
-                        tested++;
-                        if (ok)
-                        {
-                            found = password;
-                            break;
-                        }
-                    }
-
-                    WriteReply(new WorkerBatchReply { Tested = tested, Found = found });
-                    if (found is not null)
-                    {
-                        return 0;
-                    }
-                }
-
-                return 1;
-            }
-            catch (Exception ex)
-            {
-                return FailStartup(ex.ToString());
-            }
-            finally
-            {
-                // header 加密分支在探测后已自行释放（sharedContext = null），这里不会重复
-                sharedContext?.Dispose();
-            }
-        }
-
         private static void WorkerLoop(
             string exePath,
             string? dllPath,
@@ -392,9 +241,9 @@ namespace ArchivePasswordTestTool
                     return;
                 }
 
-                if (ready != ReadyMarker)
+                if (ready != MultiProcessProtocol.ReadyMarker)
                 {
-                    errors.Enqueue(ParseWorkerError(ready, stderrTail));
+                    errors.Enqueue(MultiProcessProtocol.ParseWorkerError(ready, stderrTail.Describe()));
                     cancellation.Cancel();
                     return;
                 }
@@ -416,7 +265,7 @@ namespace ArchivePasswordTestTool
 
                     if (batch.Count == 0)
                     {
-                        stdin.WriteLine(QuitMarker);
+                        stdin.WriteLine(MultiProcessProtocol.QuitMarker);
                         stdin.Flush();
                         break;
                     }
@@ -503,7 +352,7 @@ namespace ArchivePasswordTestTool
             {
                 try
                 {
-                    stdin.WriteLine(StopMarker);
+                    stdin.WriteLine(MultiProcessProtocol.StopMarker);
                     stdin.Flush();
                     stdin.Close();
                 }
@@ -618,64 +467,5 @@ namespace ArchivePasswordTestTool
                 }
             }
         }
-
-        private static string ParseWorkerError(string? line, WorkerStderrTail stderrTail)
-        {
-            if (line is null)
-            {
-                string diagnostics = stderrTail.Describe();
-                return diagnostics.Length > 0 ? diagnostics : "工作进程已退出";
-            }
-
-            try
-            {
-                var reply = JsonSerializer.Deserialize(line, WorkerJsonContext.Default.WorkerBatchReply);
-                if (reply?.Error is not null)
-                {
-                    return reply.Error;
-                }
-            }
-            catch (JsonException)
-            {
-            }
-
-            return line;
-        }
-
-        private static int FailStartup(string message)
-        {
-            WriteReply(new WorkerBatchReply { Error = message });
-            return 2;
-        }
-
-        private static void WriteReply(WorkerBatchReply reply)
-        {
-            var output = Console.Out;
-            output.WriteLine(JsonSerializer.Serialize(reply, WorkerJsonContext.Default.WorkerBatchReply));
-            output.Flush();
-        }
-    }
-
-    /// <summary>工作进程对一批密码的回复（JSON，行式）</summary>
-    internal sealed class WorkerBatchReply
-    {
-        public int Tested { get; set; }
-
-        public string? Found { get; set; }
-
-        public string? Error { get; set; }
-    }
-
-    /// <summary>
-    /// Json 源生成：管道协议序列化不依赖反射，IL 裁剪后可用
-    /// （反射式 JsonSerializer 在裁剪后默认被禁用，已实测报
-    /// JsonSerializerIsReflectionDisabled）
-    /// </summary>
-    [JsonSourceGenerationOptions(WriteIndented = false)]
-    [JsonSerializable(typeof(List<string>))]
-    [JsonSerializable(typeof(WorkerBatchReply))]
-    [JsonSerializable(typeof(FailureRecord))]
-    internal partial class WorkerJsonContext : JsonSerializerContext
-    {
     }
 }
