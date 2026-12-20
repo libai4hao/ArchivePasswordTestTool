@@ -1,74 +1,10 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using ArchivePasswordTestTool.Properties;
 
 namespace ArchivePasswordTestTool.Hashcat
 {
-    /// <summary>一次 hashcat 运行的结果分类</summary>
-    internal enum HashcatRunStatus
-    {
-        /// <summary>已破解（hashcat 退出码 0，且 outfile 里有密码）</summary>
-        Cracked,
-
-        /// <summary>字典跑完但没有命中（hashcat 退出码 1）</summary>
-        Exhausted,
-
-        /// <summary>被中止（Ctrl+C / 取消 / restore checkpoint）——不能当成「没找到」</summary>
-        Aborted,
-
-        /// <summary>hashcat 报错或进程启动失败</summary>
-        Failed,
-    }
-
-    /// <summary>运行中的进度快照（来自 hashcat 的 <c>--status-json</c> 输出）</summary>
-    internal sealed class HashcatProgress
-    {
-        /// <summary>已尝试的候选数</summary>
-        public required long Done { get; init; }
-
-        /// <summary>候选总数</summary>
-        public required long Total { get; init; }
-
-        /// <summary>完成比例（0–1）；总数未知时为 0</summary>
-        public double Fraction => Total > 0 ? Math.Clamp((double)Done / Total, 0, 1) : 0;
-
-        /// <summary>各设备报告的合计速度（候选/秒）；取不到时为 0</summary>
-        public long SpeedPerSecond { get; init; }
-
-        /// <summary>按当前速度估算的剩余时间；速度未知时为 null</summary>
-        public TimeSpan? EstimatedRemaining =>
-            SpeedPerSecond > 0 && Total > Done
-                ? TimeSpan.FromSeconds((double)(Total - Done) / SpeedPerSecond)
-                : null;
-    }
-
-    /// <summary>一次 hashcat 运行的完整结果</summary>
-    internal sealed class HashcatRunResult
-    {
-        public required HashcatRunStatus Status { get; init; }
-
-        /// <summary>命中时的密码（仅 <see cref="HashcatRunStatus.Cracked"/> 时非空）</summary>
-        public string? Password { get; init; }
-
-        /// <summary>hashcat 的退出码（进程未能启动时为 <see langword="null"/>）</summary>
-        public int? ExitCode { get; init; }
-
-        /// <summary>失败原因（直接展示给用户）</summary>
-        public string? Error { get; init; }
-
-        /// <summary>最后几条状态行与 stderr，用于失败时定位（不含敏感信息）</summary>
-        public IReadOnlyList<string> Diagnostics { get; init; } = [];
-
-        /// <summary>运行耗时</summary>
-        public TimeSpan Duration { get; init; }
-
-        /// <summary>是否「跑完了」（命中或穷尽）——中止与错误都不算</summary>
-        public bool Completed => Status is HashcatRunStatus.Cracked or HashcatRunStatus.Exhausted;
-    }
-
     /// <summary>
     /// 调用 hashcat 跑一次字典攻击，并把它的输出翻译成结果。
     /// <para>
@@ -94,10 +30,6 @@ namespace ArchivePasswordTestTool.Hashcat
     {
         /// <summary>状态轮询间隔（秒）。太密会让 hashcat 自己的进度输出成为瓶颈。</summary>
         private const int StatusTimerSeconds = 2;
-
-        /// <summary>失败时保留的最后诊断行数（只留尾部，避免大字典跑满内存）</summary>
-        private const int MaxDiagnostics = 20;
-
         /// <summary>单行缓冲上限（字符）。状态块通常一两 KB；超长只可能是异常输入。</summary>
         private const int MaxLineLength = 64 * 1024;
 
@@ -143,7 +75,7 @@ namespace ArchivePasswordTestTool.Hashcat
             string potfilePath = Path.Combine(workDirectory, "hashcat.potfile");
 
             var diagnostics = new Queue<string>();
-            var status = new StatusAccumulator(diagnostics, onProgress);
+            var status = new HashcatStatusAccumulator(diagnostics, onProgress);
 
             var startInfo = new ProcessStartInfo
             {
@@ -511,157 +443,11 @@ namespace ArchivePasswordTestTool.Hashcat
                 // 临时目录清理失败不影响结果
             }
         }
-
         /// <summary>
-        /// 把 hashcat 的 stdout 翻译成结果。
-        /// <para>
-        /// <b>只认 <c>--status-json</c> 输出</b>：日常日志与 JSON 混在同一条流里，
-        /// 因此只对以 <c>{</c> 开头的行尝试反序列化，其余行原样丢进诊断队列。
-        /// 不解析人类可读的状态屏——那是给人看的，字段名、顺序与列宽都随版本变化。
-        /// </para>
+        /// 尝试把一行 stdout 解析成状态快照（兼容入口；实现见 <see cref="HashcatStatusParser"/>）。
         /// </summary>
-        private sealed class StatusAccumulator(Queue<string> diagnostics, Action<HashcatProgress>? onProgress)
-        {
-            /// <summary>调试用：把每个状态 JSON 原样追写到该文件（未设则不写）。</summary>
-            private static readonly string? TracePath = Environment.GetEnvironmentVariable("APTT_HASHCAT_STATUS_LOG");
-
-            private string lastError = Resources.HashcatNoOutput;
-
-            public void Feed(string line)
-            {
-                if (TryParseStatusJson(line, out HashcatStatusSnapshot snapshot))
-                {
-                    Trace(line);
-
-                    // progress 是 [已尝试, 总数]；总数无效时宁可不上报进度，也不上报一个错的比例
-                    if (snapshot.Progress is [long done, long total] && total > 0)
-                    {
-                        onProgress?.Invoke(new HashcatProgress
-                        {
-                            Done = done,
-                            Total = total,
-                            SpeedPerSecond = snapshot.Devices?.Sum(device => device.Speed) ?? 0,
-                        });
-                    }
-
-                    return;
-                }
-
-                Enqueue(line);
-            }
-
-            public void FeedError(string line)
-            {
-                if (!string.IsNullOrWhiteSpace(line))
-                {
-                    lastError = line.Trim();
-                }
-
-                Enqueue("stderr: " + line);
-            }
-
-            public string LastError() => lastError;
-
-            private static void Trace(string line)
-            {
-                if (TracePath is null)
-                {
-                    return;
-                }
-
-                try
-                {
-                    File.AppendAllText(TracePath, line + Environment.NewLine);
-                }
-                catch (Exception)
-                {
-                    // 诊断输出失败不影响运行
-                }
-            }
-
-            private void Enqueue(string line)
-            {
-                diagnostics.Enqueue(line);
-                while (diagnostics.Count > MaxDiagnostics)
-                {
-                    _ = diagnostics.Dequeue();
-                }
-            }
-        }
-
-        /// <summary>
-        /// 尝试把一行 stdout 解析成状态快照。非 JSON 行（初始化日志、设备警告）返回 <see langword="false"/>。
-        /// <para>
-        /// 解析失败不能影响运行：hashcat 在 JSON 之外还会打印多行诊断信息，
-        /// 一次反序列化失败只意味着「这一行不是状态块」。
-        /// </para>
-        /// </summary>
-        internal static bool TryParseStatusJson(string line, out HashcatStatusSnapshot snapshot)
-        {
-            snapshot = null!;
-
-            string trimmed = line.TrimStart();
-            if (trimmed.Length == 0 || trimmed[0] != '{')
-            {
-                return false;
-            }
-
-            try
-            {
-                if (JsonSerializer.Deserialize(trimmed, HashcatStatusJsonContext.Default.HashcatStatusSnapshot) is not { } parsed)
-                {
-                    return false;
-                }
-
-                snapshot = parsed;
-                return true;
-            }
-            catch (JsonException)
-            {
-                return false;
-            }
-        }
-    }
-
-    /// <summary>
-    /// hashcat <c>--status-json</c> 的形状（只保留用到的字段）。
-    /// <para>
-    /// 实测字段：<c>status</c>（5 = 已穷尽、6 = 已破解）、<c>progress</c>（<c>[已尝试, 总数]</c>）、
-    /// <c>devices[].speed</c>（每设备候选/秒）。其余字段（guess、时间戳、温度）对我们无用，不声明。
-    /// </para>
-    /// </summary>
-    internal sealed class HashcatStatusSnapshot
-    {
-        /// <summary>会话状态码：5 = 已穷尽，6 = 已破解</summary>
-        [JsonPropertyName("status")]
-        public int Status { get; set; }
-
-        /// <summary><c>[已尝试, 总数]</c></summary>
-        [JsonPropertyName("progress")]
-        public long[]? Progress { get; set; }
-
-        /// <summary>参与运算的设备</summary>
-        [JsonPropertyName("devices")]
-        public List<HashcatStatusDevice>? Devices { get; set; }
-    }
-
-    /// <summary>单台设备的状态</summary>
-    internal sealed class HashcatStatusDevice
-    {
-        /// <summary>该设备的候选速度（候选/秒）</summary>
-        [JsonPropertyName("speed")]
-        public long Speed { get; set; }
-    }
-
-    /// <summary>
-    /// 状态 JSON 的源生成上下文。
-    /// <para>
-    /// 必须源生成：本程序以 Native AOT 发布，裁剪后基于反射的 <c>JsonSerializer</c> 不可用。
-    /// </para>
-    /// </summary>
-    [JsonSourceGenerationOptions(WriteIndented = false)]
-    [JsonSerializable(typeof(HashcatStatusSnapshot))]
-    internal partial class HashcatStatusJsonContext : JsonSerializerContext
-    {
+        internal static bool TryParseStatusJson(string line, out HashcatStatusSnapshot snapshot) =>
+            HashcatStatusParser.TryParseStatusJson(line, out snapshot);
     }
 }
+
