@@ -1800,6 +1800,33 @@ namespace ArchivePasswordTestTool.Properties
             }
         }
 
+        /// <summary>查找对应 resx 键 ResumeLedgerLegacy 的本地化字符串。</summary>
+        public static string ResumeLedgerLegacy
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeLedgerLegacy", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ResumeLedgerChanged 的本地化字符串。</summary>
+        public static string ResumeLedgerChanged
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeLedgerChanged", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ResumeIdentityMismatch 的本地化字符串。</summary>
+        public static string ResumeIdentityMismatch
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeIdentityMismatch", resourceCulture);
+            }
+        }
+
         /// <summary>查找对应 resx 键 ResumeRequiresJson 的本地化字符串。</summary>
         public static string ResumeRequiresJson
         {

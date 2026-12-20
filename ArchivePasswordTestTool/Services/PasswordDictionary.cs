@@ -55,6 +55,26 @@ namespace ArchivePasswordTestTool
         /// <summary>构造期去重后的文件密码数（不含在线密码），供快照适配器计量</summary>
         public int WordCount => Passwords.Count;
 
+        private string? contentFingerprint;
+        private bool contentFingerprintComputed;
+
+        /// <summary>
+        /// 字典集合内容指纹（流式内容 SHA-256，见 <see cref="ResumePlan.ContentFingerprint"/>）。
+        /// 惰性计算并缓存：只有写账本/续跑校验时才需要，普通运行不额外读一遍字典。
+        /// </summary>
+        public string? ContentFingerprint
+        {
+            get
+            {
+                if (!contentFingerprintComputed)
+                {
+                    contentFingerprint = ResumePlan.ContentFingerprint(Paths);
+                    contentFingerprintComputed = true;
+                }
+                return contentFingerprint;
+            }
+        }
+
         /// <summary>
         /// 只读枚举文件密码（构造后内容不变，Reset 只换 Pending 不动 Passwords）。
         /// 供规则变换（wordlist-rules）复用同一份内存词表，避免二次加载大字典（v3 M1）。

@@ -24,7 +24,9 @@ namespace ArchivePasswordTestTool
     /// </summary>
     internal sealed record StageOutcome(
         string Name, StageStatus Status, long Attempts, TimeSpan Elapsed, string? Password,
-        string Engine = "");
+        string Engine = "",
+        string StageId = "",
+        string InputFingerprint = "");
 
     /// <summary>整条阶梯结果</summary>
     internal sealed record LadderOutcome(
@@ -61,7 +63,9 @@ namespace ArchivePasswordTestTool
         StageLimits Limits,
         long? Total,
         bool FastFilterEligible = false,
-        MaskSpec? Mask = null);
+        MaskSpec? Mask = null,
+        string StageId = "",
+        string InputFingerprint = "");
 
     /// <summary>
     /// 回退阶梯构建（archpass strategies.default_stages 对齐，v3 定稿）：
@@ -113,10 +117,14 @@ namespace ArchivePasswordTestTool
             var stages = new List<LadderStage>();
             long dictCount = dictionary?.WordCount ?? 0;
 
+            // 阶段输入指纹的外部上下文：字典内容摘要（空字典/无字典为空串）。
+            // 算不出来（文件消失等）时内容指纹为 null → 续跑侧 fail-closed（不会误跳过）。
+            string dictContext = dictionary?.ContentFingerprint ?? string.Empty;
+
             // ① 显式候选最先（-p/-Mask/-Range/-Incremental/-Builtin）
             foreach (ICandidateSource source in options.BuildExplicitSources())
             {
-                stages.Add(FromSource(source.Name, source, new StageLimits(null, null)));
+                stages.Add(FromSource(source.Name, source, new StageLimits(null, null), source.Name, context: string.Empty));
             }
 
             // ② -D 词表作为 wordlist 阶段（无论是否 NoFallback）
@@ -127,7 +135,9 @@ namespace ArchivePasswordTestTool
                     () => { dictionary.Reset(null); return new MaterializedCursor(dictionary); },
                     new StageLimits(null, TimeSpan.FromSeconds(600)),
                     dictCount,
-                    FastFilterEligible: true));
+                    FastFilterEligible: true,
+                    StageId: "wordlist",
+                    InputFingerprint: ResumeManifest.DictionaryStageInputFingerprint("wordlist", dictContext)));
             }
 
             if (options.NoFallback)
@@ -142,29 +152,30 @@ namespace ArchivePasswordTestTool
             {
                 string[] ruleSet = options.Rules.Count > 0 ? [.. options.Rules] : WordlistRules;
                 var rules = new RulesSource(new DictionarySnapshotSource(dictionary), ruleSet, includeOriginal: false);
-                stages.Add(FromSource("wordlist-rules", rules, new StageLimits(null, TimeSpan.FromSeconds(600))));
+                stages.Add(FromSource("wordlist-rules", rules, new StageLimits(null, TimeSpan.FromSeconds(600)),
+                    "wordlist-rules", context: dictContext));
             }
 
             // ④ 内置库（quick 起）
-            stages.Add(FromSource("common", BuiltinLibraries.AsSource("common"), Sec(60)));
-            stages.Add(FromSource("common-zh", BuiltinLibraries.AsSource("common-zh"), Sec(60)));
-            stages.Add(FromSource("keyboard", BuiltinLibraries.AsSource("keyboard"), Sec(60)));
+            stages.Add(FromSource("common", BuiltinLibraries.AsSource("common"), Sec(60), "common"));
+            stages.Add(FromSource("common-zh", BuiltinLibraries.AsSource("common-zh"), Sec(60), "common-zh"));
+            stages.Add(FromSource("keyboard", BuiltinLibraries.AsSource("keyboard"), Sec(60), "keyboard"));
 
             // ⑤ standard 起
             if (effort is Effort.Standard or Effort.Deep)
             {
-                stages.Add(FromSource("dates", new DateSource(1970, 2035), Sec(120)));
-                stages.Add(FromSource("pin-4", new NumericRangeSource(0, 9999, width: 4), Sec(30)));
-                stages.Add(FromSource("mask-llll", new MaskSource("?l?l?l?l"), Sec(60)));
-                stages.Add(FromSource("pin-6", new NumericRangeSource(0, 999999, width: 6), Sec(180)));
+                stages.Add(FromSource("dates", new DateSource(1970, 2035), Sec(120), "dates"));
+                stages.Add(FromSource("pin-4", new NumericRangeSource(0, 9999, width: 4), Sec(30), "pin-4"));
+                stages.Add(FromSource("mask-llll", new MaskSource("?l?l?l?l"), Sec(60), "mask-llll"));
+                stages.Add(FromSource("pin-6", new NumericRangeSource(0, 999999, width: 6), Sec(180), "pin-6"));
             }
 
             // ⑥ deep
             if (effort is Effort.Deep)
             {
-                stages.Add(FromSource("mask-dddddd", new MaskSource("?d?d?d?d?d?d"), Sec(300)));
-                stages.Add(FromSource("mask-word-dd", new MaskSource("?u?l?l?l?l?d?d"), Sec(900)));
-                stages.Add(FromSource("incremental-4", new IncrementalSource(Options.DefaultIncrementalCharset, 1, 4), Sec(900)));
+                stages.Add(FromSource("mask-dddddd", new MaskSource("?d?d?d?d?d?d"), Sec(300), "mask-dddddd"));
+                stages.Add(FromSource("mask-word-dd", new MaskSource("?u?l?l?l?l?d?d"), Sec(900), "mask-word-dd"));
+                stages.Add(FromSource("incremental-4", new IncrementalSource(Options.DefaultIncrementalCharset, 1, 4), Sec(900), "incremental-4"));
             }
 
             return stages;
@@ -172,8 +183,14 @@ namespace ArchivePasswordTestTool
 
         private static StageLimits Sec(int seconds) => new(null, TimeSpan.FromSeconds(seconds));
 
-        private static LadderStage FromSource(string name, ICandidateSource source, StageLimits limits) =>
-            new(name, () => new StreamingCursor(source), limits, source.Total,
-                Mask: source is MaskSource mask ? MaskSpec.From(mask) : null);
+        private static LadderStage FromSource(
+            string name, ICandidateSource source, StageLimits limits, string stageId, string context = "")
+        {
+            string fingerprint = ResumeManifest.StageInputFingerprint(stageId, source, context);
+            return new LadderStage(name, () => new StreamingCursor(source), limits, source.Total,
+                Mask: source is MaskSource mask ? MaskSpec.From(mask) : null,
+                StageId: stageId,
+                InputFingerprint: fingerprint);
+        }
     }
 }

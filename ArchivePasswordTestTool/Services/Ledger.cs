@@ -22,6 +22,10 @@ namespace ArchivePasswordTestTool
     {
         public string Tool { get; set; } = "ArchivePasswordTestTool";
         public string Version { get; set; } = string.Empty;
+
+        /// <summary>账本 schema 版本；v2 起带 <see cref="Manifest"/> 与内容级指纹（旧账本缺省为 0，读取时按历史记录处理）</summary>
+        public int SchemaVersion { get; set; } = ResumeManifest.SchemaVersion;
+
         public string StartedAt { get; set; } = string.Empty;
         public string UpdatedAt { get; set; } = string.Empty;
         public double ElapsedSeconds { get; set; }
@@ -31,7 +35,15 @@ namespace ArchivePasswordTestTool
         public List<string> Dictionaries { get; set; } = [];
 
         /// <summary>
-        /// 字典指纹（短 sha256 前缀）：<c>-Resume</c> 用它判断「同一路径的字典是否换了内容」。
+        /// 任务级续跑清单（v2）：阶段目录版本、候选计划指纹、字典内容摘要。
+        /// <c>-Resume</c> 按它判断旧账本的阶段跳过是否还成立；缺失则 fail-closed。
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public LedgerManifest? Manifest { get; set; }
+
+        /// <summary>
+        /// 旧版字典短指纹（路径 + 长度 + 写入时刻）：仅作展示/兼容字段保留，
+        /// 不参与 v2 续跑判定（改用 <see cref="LedgerManifest.DictionarySetFingerprint"/>）。
         /// 没有字典文件（纯生成式候选）时为 null，不写进账本。
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -39,6 +51,26 @@ namespace ArchivePasswordTestTool
 
         public LedgerCounts Counts { get; set; } = new();
         public List<LedgerTarget> Targets { get; set; } = [];
+    }
+
+    /// <summary>任务级续跑清单（v2）</summary>
+    internal sealed class LedgerManifest
+    {
+        public string StageCatalogVersion { get; set; } = string.Empty;
+        public string CandidatePlanFingerprint { get; set; } = string.Empty;
+
+        /// <summary>字典集合内容摘要；无字典时为 null（omit）</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DictionarySetFingerprint { get; set; }
+
+        public string TargetIdentityScheme { get; set; } = ResumeManifest.TargetIdentityScheme;
+    }
+
+    /// <summary>分卷集合的一份卷（名字 + 长度；内容由 TargetIdentity 覆盖）</summary>
+    internal sealed class LedgerVolume
+    {
+        public string Name { get; set; } = string.Empty;
+        public long Length { get; set; }
     }
 
     /// <summary>任务级计数（状态口径与 <see cref="Ledger.StatusOf"/> 一致）</summary>
@@ -75,6 +107,17 @@ namespace ArchivePasswordTestTool
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool Resumed { get; set; }
+
+        /// <summary>
+        /// 归档身份（v2）：单文件为整文件 SHA-256 摘要，分卷为整个卷集合（名+长度+内容+顺序）摘要。
+        /// <c>-Resume</c> 的整包跳过与阶段跳过都要求它与当前归档一致；缺失即不跳过。
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? TargetIdentity { get; set; }
+
+        /// <summary>分卷集合清单（v2；单文件或身份算不出时为 null）</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<LedgerVolume>? Volumes { get; set; }
     }
 
     /// <summary>探测快照（开测前定格，不受测试过程改写）</summary>
@@ -98,6 +141,14 @@ namespace ArchivePasswordTestTool
 
         /// <summary>实际执行器：fastfilter / gpu / multiprocess / threads / online</summary>
         public string Engine { get; set; } = string.Empty;
+
+        /// <summary>稳定阶段 ID（v2 续跑用；展示名 <see cref="Name"/> 不充当身份）</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public string StageId { get; set; } = string.Empty;
+
+        /// <summary>阶段输入指纹（v2 续跑用：候选参数/字典内容摘要/阶段目录版本）</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public string InputFingerprint { get; set; } = string.Empty;
     }
 
     /// <summary>解压结果（未开解压时为 null，而不是「空成功」）</summary>
@@ -147,11 +198,13 @@ namespace ArchivePasswordTestTool
         /// </param>
         public static LedgerDocument Build(
             IReadOnlyList<TestOutcome> outcomes, Options options, DateTimeOffset started, DateTimeOffset updated,
-            string? dictionaryFingerprint = null)
+            string? dictionaryFingerprint = null, LedgerManifest? manifest = null)
         {
             var document = new LedgerDocument
             {
                 Version = Program.VersionText,
+                SchemaVersion = ResumeManifest.SchemaVersion,
+                Manifest = manifest,
                 // 与失败清单同一时间口径（UTC + Z）：本地时间会带 +08:00，被 JSON 编码器转义成
                 // \u002B，虽然合法但对人和 jq 之外的工具都不好读；需要本地时间看 ElapsedSeconds 即可
                 StartedAt = started.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
@@ -185,6 +238,8 @@ namespace ArchivePasswordTestTool
                             Attempts = stage.Attempts,
                             ElapsedSeconds = Round(stage.Elapsed.TotalSeconds),
                             Engine = stage.Engine,
+                            StageId = stage.StageId,
+                            InputFingerprint = stage.InputFingerprint,
                         })]
                         : [],
                     Extract = outcome.Extract is { } extract
@@ -200,6 +255,10 @@ namespace ArchivePasswordTestTool
                         : null,
                     Reason = outcome.Error ?? outcome.Extract?.Error,
                     Resumed = outcome.Resumed,
+                    TargetIdentity = string.IsNullOrEmpty(outcome.TargetIdentity) ? null : outcome.TargetIdentity,
+                    Volumes = outcome.Volumes is { Count: > 0 } volumes
+                        ? [.. volumes.Select(volume => new LedgerVolume { Name = volume.Name, Length = volume.Length })]
+                        : null,
                 });
 
                 switch (status)
@@ -288,7 +347,8 @@ namespace ArchivePasswordTestTool
     /// 的场景，攒到最后等于一次都不落盘。文件是几十 KB 量级，重写成本可以忽略。
     /// </para>
     /// </summary>
-    internal sealed class LedgerWriter(string path, Options options, string? dictionaryFingerprint = null)
+    internal sealed class LedgerWriter(
+        string path, Options options, string? dictionaryFingerprint = null, LedgerManifest? manifest = null)
     {
         private readonly List<TestOutcome> outcomes = [];
         private readonly DateTimeOffset started = DateTimeOffset.Now;
@@ -304,7 +364,7 @@ namespace ArchivePasswordTestTool
 
             try
             {
-                Ledger.Write(path, Ledger.Build(outcomes, options, started, DateTimeOffset.Now, dictionaryFingerprint));
+                Ledger.Write(path, Ledger.Build(outcomes, options, started, DateTimeOffset.Now, dictionaryFingerprint, manifest));
             }
             catch (Exception ex)
             {

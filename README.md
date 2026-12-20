@@ -134,11 +134,11 @@ ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 | `-StrictExitCodes` | 退出码细分：`0` 全部命中 / `1` 部分命中 / `2` 全部未命中（含全部跳过）/ `3` 参数、运行或期望校验错误 | 关闭（`0` = 正常跑完，含未找到） |
 | `-Check` | 只检查运行环境：版本、7z.dll（已安装 / `-lib` / 内嵌）、hashcat（路径、版本、cache/manual 或不可用原因）、CPU 并行上限、界面语言；不测试任何包、不写结果文件与账本。输出以 `[check]` 开头，便于 grep | 无 |
 | `-Scan` | 只读扫描：逐包输出格式/加密/header/成员数/分卷/体积，不测任何密码、不建字典、不解压。可配合 `-Json`（`status=scanned`）与 `-Log`；`-StrictExitCodes` 下扫描错误为 3 | 关闭 |
-| `-Resume` | 按 `-Json` 账本续跑：账本里已 `found` 的目标整包跳过（不写结果文件、不计命中率）；`not-found` 且**字典指纹一致**时，已 `Exhausted` 的阶段不再重跑（`Timeout`/`Error` 一律重跑）。必须配 `-Json`；账本缺失/损坏则降级为新批次并提示 | 关闭 |
+| `-Resume` | 按 `-Json` 账本（Manifest v2）续跑：已 `found` 且**归档身份一致**（整文件或整个分卷集合的内容 SHA-256）的目标整包跳过（不写结果文件、不计命中率）；`not-found` 且任务清单（阶段目录版本、候选计划指纹、字典内容摘要）、归档身份、阶段输入指纹全部一致时，已 `Exhausted` 的阶段不再重跑（`Timeout`/`Error` 一律重跑）。旧版账本（无 schemaVersion 2）只作历史记录，不跳过任何目标或阶段；账本缺失/损坏则降级为新批次并提示。必须配 `-Json` | 关闭 |
 
 账本 `targets[].status` 取值：`found` / `not-found` / `skipped`（未加密）/ `password-mismatch` / `error` / `scanned`（`-Scan`）；`counts` 按同一口径汇总。未加密的包计为 `skipped`，**不算**「未命中」。
 
-账本另有两个续跑用字段：`dictionaryFingerprint`（本轮字典的短指纹，路径+长度+写入时刻的 sha256 前缀；无字典时不写）与 `targets[].resumed`（该目标本轮是按账本跳过的，仅在为 `true` 时写出）。
+续跑相关字段（Manifest v2）：顶层 `schemaVersion: 2` 与 `manifest`（`stageCatalogVersion`、`candidatePlanFingerprint`、`dictionarySetFingerprint`）；`targets[].targetIdentity`（整文件/分卷集合内容摘要）与 `volumes`（分卷清单：名 + 长度）；`stages[].stageId`（稳定阶段 ID）与 `inputFingerprint`（阶段输入指纹）；`targets[].resumed`（该目标本轮是按账本跳过的，仅在为 `true` 时写出）。旧的 `dictionaryFingerprint`（路径+长度+写入时刻短指纹）保留为兼容/展示字段，不再参与续跑判定。
 
 **断点只到「目标 × 阶段」**：不做逐密码偏移。候选生成不完全可复现（增量源依赖运行时参数、日期源依赖当前年份），逐候选续跑要额外落一套游标状态，收益不抵复杂度；阶段级的漏做面只是「该阶段重跑一次」。
 

@@ -133,4 +133,121 @@ public sealed class ResumeEndToEndTests(TestDataFixture fx, ITestOutputHelper ou
         // 阶段全跑意味着没有合并回来的轨迹，账本不该标 resumed
         Assert.False(target.TryGetProperty("resumed", out _));
     }
+
+    /// <summary>
+    /// 反例：字典同路径、同长度、同修改时间，只改内容——旧版元信息指纹看不出，v2 内容摘要必须识别并重跑
+    /// </summary>
+    [Fact]
+    public void SameLengthDictionaryChangeWithPreservedTimestampReRunsStages()
+    {
+        string archive = fx.Archive("Secret.7z");
+        string dict = Path.Combine(Workspace, "d.txt");
+        File.WriteAllText(dict, "wrong1\nwrong2\n");
+        DateTime stamp = File.GetLastWriteTimeUtc(dict);
+        string args = $"-D \"{dict}\" -F \"{archive}\" -Json \"{LedgerPath}\" -NoQuery -NoExtract";
+
+        var (exitCode, _) = RunTool(args);
+        Assert.Equal(0, exitCode);
+        JsonElement first = ReadTarget(archive);
+        long firstAttempts = Attempts(first);
+
+        File.WriteAllText(dict, "wrong3\nwrong4\n");
+        File.SetLastWriteTimeUtc(dict, stamp);
+
+        var (secondExit, _) = RunTool(args + " -Resume");
+        Assert.Equal(0, secondExit);
+        JsonElement second = ReadTarget(archive);
+        Assert.Equal("not-found", second.GetProperty("status").GetString());
+        Assert.False(second.TryGetProperty("resumed", out _));
+        // 阶段确实重跑了：尝试数与首轮一致（不是合并回来的延续值）
+        Assert.Equal(firstAttempts, Attempts(second));
+    }
+
+    /// <summary>反例：同路径归档被替换（内容不同）——旧密码不得复用</summary>
+    [Fact]
+    public void ReplacedArchiveAtSamePathDoesNotReuseFoundPassword()
+    {
+        string archive = Path.Combine(Workspace, "package.7z");
+        File.Copy(fx.Archive("Secret.7z"), archive);
+        string args = $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{archive}\" -Json \"{LedgerPath}\" -NoQuery -NoExtract";
+
+        var (exitCode, _) = RunTool(args);
+        Assert.Equal(0, exitCode);
+        JsonElement first = ReadTarget(archive);
+        Assert.Equal("found", first.GetProperty("status").GetString());
+        string firstIdentity = first.GetProperty("targetIdentity").GetString()!;
+        Assert.False(string.IsNullOrEmpty(firstIdentity));
+
+        var (resumeExit, _) = RunTool(args + " -Resume");
+        Assert.Equal(0, resumeExit);
+        JsonElement skipped = ReadTarget(archive);
+        Assert.True(skipped.TryGetProperty("resumed", out JsonElement flag) && flag.GetBoolean());
+
+        // 同路径换成另一份归档（内容/大小都不同）
+        File.Copy(fx.Archive("SecretZip.zip"), archive, overwrite: true);
+        var (secondExit, _) = RunTool(args + " -Resume");
+        Assert.Equal(0, secondExit);
+        JsonElement second = ReadTarget(archive);
+        Assert.False(second.TryGetProperty("resumed", out _));
+        Assert.NotEqual(firstIdentity, second.GetProperty("targetIdentity").GetString());
+    }
+
+    /// <summary>反例：分卷集合里替换一卷——整包身份必须变化，旧 found 不得复用</summary>
+    [Fact]
+    public void ReplacedVolumeInSplitArchiveDoesNotReuseFoundPassword()
+    {
+        string[] sourceParts = Directory.GetFiles(fx.TestDataDir, "SecretSplit.7z.*")
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToArray();
+        Assert.True(sourceParts.Length >= 2, "夹具缺少多卷样本");
+
+        string firstVolume = Path.Combine(Workspace, Path.GetFileName(sourceParts[0]));
+        foreach (string part in sourceParts)
+        {
+            File.Copy(part, Path.Combine(Workspace, Path.GetFileName(part)));
+        }
+        string args = $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{firstVolume}\" -Json \"{LedgerPath}\" -NoQuery -NoExtract";
+
+        var (exitCode, _) = RunTool(args);
+        Assert.Equal(0, exitCode);
+        JsonElement first = ReadTarget(firstVolume);
+        Assert.Equal("found", first.GetProperty("status").GetString());
+        Assert.Equal(sourceParts.Length, first.GetProperty("volumes").GetArrayLength());
+
+        // 替换第二卷内容（保持文件名与长度，看内容身份是否生效）
+        string secondVolume = Path.Combine(Workspace, Path.GetFileName(sourceParts[1]));
+        byte[] original = File.ReadAllBytes(secondVolume);
+        byte[] tampered = [.. original];
+        tampered[^1] ^= 0xFF;
+        File.WriteAllBytes(secondVolume, tampered);
+
+        var (secondExit, _) = RunTool(args + " -Resume");
+        Assert.Equal(0, secondExit);
+        JsonElement second = ReadTarget(firstVolume);
+        Assert.False(second.TryGetProperty("resumed", out _));
+        Assert.NotEqual(
+            first.GetProperty("targetIdentity").GetString(),
+            second.GetProperty("targetIdentity").GetString());
+    }
+
+    /// <summary>反例：显式数字范围参数变了（0-3 → 0-9）——阶段输入指纹变化，必须重跑</summary>
+    [Fact]
+    public void ChangedRangeParameterRerunsStage()
+    {
+        string archive = fx.Archive("Secret.7z");
+        string firstArgs = $"-F \"{archive}\" -Range 0 3 -NoFallback -Json \"{LedgerPath}\" -NoQuery -NoExtract -Effort Quick";
+
+        var (exitCode, _) = RunTool(firstArgs);
+        Assert.Equal(0, exitCode);
+
+        string secondArgs = $"-F \"{archive}\" -Range 0 9 -NoFallback -Json \"{LedgerPath}\" -NoQuery -NoExtract -Effort Quick";
+        var (secondExit, _) = RunTool(secondArgs + " -Resume");
+        Assert.Equal(0, secondExit);
+
+        JsonElement target = ReadTarget(archive);
+        Assert.False(target.TryGetProperty("resumed", out _));
+        JsonElement stage = target.GetProperty("stages").EnumerateArray()
+            .Single(element => element.GetProperty("name").GetString() == "range:0-9");
+        Assert.Equal(10, stage.GetProperty("attempts").GetInt64());
+    }
 }

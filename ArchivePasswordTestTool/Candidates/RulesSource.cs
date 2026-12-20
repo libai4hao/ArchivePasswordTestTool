@@ -24,6 +24,15 @@ namespace ArchivePasswordTestTool.Candidates
         private readonly string[] _rules;
         private readonly bool _includeOriginal;
 
+        /// <summary>基础源（续跑阶段指纹用）</summary>
+        public ICandidateSource Base => _base;
+
+        /// <summary>实际生效的规则序列（续跑阶段指纹用）</summary>
+        public IReadOnlyList<string> Rules => _rules;
+
+        /// <summary>是否产出原词（续跑阶段指纹用）</summary>
+        public bool IncludeOriginal => _includeOriginal;
+
         public RulesSource(ICandidateSource baseSource, string[]? rules = null, bool includeOriginal = true)
         {
             _base = baseSource;

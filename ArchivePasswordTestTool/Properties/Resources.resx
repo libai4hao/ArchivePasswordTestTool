@@ -624,6 +624,15 @@ You can also download it manually from the releases page.</value>
   <data name="ResumeDictionaryChanged" xml:space="preserve">
     <value>Dictionary files changed since the ledger was written; only already-found targets are skipped and every stage runs again.</value>
   </data>
+  <data name="ResumeLedgerLegacy" xml:space="preserve">
+    <value>Ledger was written by an older version without content fingerprints; it is treated as read-only history and nothing is skipped.</value>
+  </data>
+  <data name="ResumeLedgerChanged" xml:space="preserve">
+    <value>Candidate plan, dictionary contents or stage catalog differ from the ledger; only already-found targets with a matching archive identity are skipped and every stage runs again.</value>
+  </data>
+  <data name="ResumeIdentityMismatch" xml:space="preserve">
+    <value>Archive content differs from the ledger (file replaced or volume set changed); the previous result is not reused.</value>
+  </data>
   <data name="ResumeRequiresJson" xml:space="preserve">
     <value>-Resume requires -Json &lt;path&gt;.</value>
   </data>

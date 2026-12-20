@@ -50,7 +50,7 @@ ArchivePasswordTestTool/
 │                    ResultsWriter、HttpTransport、GitHubRelease / GitHubAuth / AssetDownloader / RedirectPolicy、Upgrade、OnlineService、CostEstimate（慢速解码预警）、
 │                    Ledger（-Json 账本：状态口径/原子写/逐包重写）、SelfCheck（-Check 环境自检）、
 │                    Scanner（-Scan 只读扫描）、RunLog（-Log 运行日志）、TransientRetry（只读判读的瞬时重试）、
-│                    Resume（-Resume 断点续跑：账本读取 / 阶段过滤 / 轨迹合并 / 字典指纹）
+│                    Resume（-Resume 断点续跑 Manifest v2：账本读取 / 三层指纹（任务清单·归档身份·阶段输入）/ 阶段过滤 / 轨迹合并）
 ├─ Ui/               界面输出与交互引导（Spectre.Console：Ui / Banner / ConsoleTitle / InteractivePrompts）
 └─ Properties/       多语言资源（resx，en/zh-CN/ja/fr/ru）
 
@@ -275,7 +275,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E23 | 只读判读（`ZipTruncation` / `ArchiveTruncation` / `RarTruncation` / 格式探测）对**瞬时占用**（`IOException` / `UnauthorizedAccessException`）统一走 `TransientRetry`：3 次尝试、40/80 ms 退避；**内层 catch 必须加 `when (!TransientRetry.IsTransient(e))`**，否则会把瞬时异常吞成「不适用」，外层重试永远接不到（2.6.11 就是这样写着、实际没生效）。结构解析失败仍按「不适用」 | `TransientRetry` / `ZipTruncation.Inspect` / `ArchiveTruncation.Inspect` / `RarTruncation.Inspect` / `ArchiveFormatDetector` | `TransientRetryTests` / `ZipTruncationTests` / `ArchiveTruncationTests` / `RarTruncationTests` |
 | E24 | ZIP64 里 locator 声明的 EOCD64 偏移超过归档实际长度时**判残缺**（两种偏移写法下都不成立，只能是记录被截）；结构在窗口里对不上则「不属于残缺」但保留 `Applies=true`，不退回不适用。理由：ZIP64 分支返回 `default` 等于把整个 ZIP 完整性检查关掉，而 `Applies` 是「这套检查是否适用」的唯一标记 | `ZipTruncation.TryReadCentralDirectoryRange` | `ZipTruncationTests.Zip64EndRecordBeyondFileIsDetected` |
 | E25 | 掩码阶段（`-Mask` 与内建 `mask-*`）整条交给 `hashcat -a 3`，不经 stdin：键空间 10⁶–10¹¹ 逐条传输会把 GPU 优势吃光。进度取 `--status-json` 的 `progress[0]`（要求 hashcat ≥ 8.1.0）。自定义字符集经 `-Charset1..4` 透传为 `-1..-4`，`?b` 与 hashcat 有一字节差异（1–255 vs 0–255），由 7z.dll 确认兜住 | `HashcatBackend.RunMask` / `HashcatPreparation.TryPrepareMask` / `HashcatRunner.BuildArguments` / `Runner.RunGpuMask` | `HashcatBackendTests` / `HashcatInvariantTests` / `GpuMaskTests` |
-| E26 | 断点续跑只到「目标 × 阶段」，不做逐候选偏移：候选生成不完全可复现（增量源吃运行时参数、日期源吃当前年份），逐候选续跑必须额外维护游标状态，而阶段级的最大漏做面只是重跑一个阶段。跳过前必须过三道门：① 只跳 `found`（密码是事实，与字典无关）；② 只跳 `not-found` 的阶段（`timeout` 是预算截断、`error` 可能崩在阶段中间）；③ 字典指纹（路径+长度+写入时刻的 sha256 前缀）必须一致——同路径换内容时「已耗尽」失效。被跳过的阶段要**并回账本**并累加尝试数，否则下一次续跑链条断掉。账本缺失/损坏降级为新批次而非中止。**已知边界**：目标按绝对路径认，归档被同名文件覆盖不会被识别（归档指纹未做），需换 `-Json` 路径或删条目 | `ResumePlan` / `BatchRunner.RunBatch` / `Runner.RunCore` / `Ledger.Build` | `ResumeTests` / `ResumeEndToEndTests` |
+| E26 | 断点续跑只到「目标 × 阶段」，不做逐候选偏移：候选生成不完全可复现（增量源吃运行时参数、日期源吃当前年份），逐候选续跑必须额外维护游标状态，而阶段级的最大漏做面只是重跑一个阶段。**Manifest v2（三层指纹，缺一即 fail-closed）**：① 目标级——`found` 整包跳过要求 `targetIdentity`（整文件或整个分卷集合「名+长度+内容+顺序」的 SHA-256）一致；② 任务级——`manifest` 记录阶段目录版本、候选计划指纹（掩码/字符集/范围/增量/规则/内置库/effort/阶梯开关）、字典内容摘要（流式内容 SHA-256，同长度同时间戳改内容也能识别），任一不一致阶段跳过整体失效；③ 阶段级——只认 `StageId` + `InputFingerprint` 与 `not-found` 目标上 `Exhausted` 的阶段（`timeout`/`error` 重跑）。旧版账本（schema<2/无 manifest）只读历史、不跳过任何目标或阶段；账本缺字段/身份计算失败一律不跳过。被跳过的阶段要**并回账本**并累加尝试数，否则下一次续跑链条断掉。账本缺失/损坏降级为新批次而非中止 | `ResumeManifest` / `ArchiveIdentity` / `ResumePlan` / `BatchRunner.RunBatch` / `Runner.RunCore` / `Ladder.Build` / `Ledger.Build` | `ResumeTests` / `ResumeIdentityTests` / `ResumeEndToEndTests` |
 
 ### 最容易被误解的几条
 
@@ -722,7 +722,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `ArchiveSelectionTests` | P2 输入治理：通配与子串排除、大小写不敏感、`-Ext` 归一化与非法值、分卷按基础扩展名放行、目录扫描计入 `Excluded`、显式文件不受过滤、`-FileList` 注释/相对路径/缺失条目/空清单 |
 | `ConfigFileTests` | P2 配置：驼峰键与相对路径解析、未知键/坏 JSON/缺文件报错、CLI 覆盖配置、`dict`/`ext`/`exclude`/`fileList` 接线 |
 | `RunLogTests` | P2 日志：TSV 八字段、密码内制表符/换行不破坏行结构、汇总计数、跨写入器追加、UTF-8 无 BOM、父目录自动创建 |
-| `ResumeTests` / `ResumeEndToEndTests` | P3 断点：只跳 `found`（密码是事实）、只跳 `not-found` 的 `Exhausted` 阶段（`Timeout`/`Error` 重跑）、字典指纹失配即禁用阶段跳过、账本缺失/损坏降级、`-Resume` 缺 `-Json` 报错；端到端跑两次进程，断言账本 `resumed` 与累计 `attempts`、阶段轨迹不丢 |
+| `ResumeTests` / `ResumeIdentityTests` / `ResumeEndToEndTests` | P3 断点（Manifest v2）：只跳身份一致的 `found`、只跳 `not-found` 且指纹全匹配的 `Exhausted` 阶段（`Timeout`/`Error` 重跑）；反例集覆盖同长度同时间戳改字典内容、替换归档/替换分卷/缺卷、掩码/字符集/范围/增量/规则/内置库/effort 变化、阶段目录版本变化、旧账本与缺字段 fail-closed、任务清单/阶段输入失配；账本缺失/损坏降级、`-Resume` 缺 `-Json` 报错；端到端真跑两次进程，断言 `resumed`、`targetIdentity`、累计 `attempts`、阶段轨迹不丢 |
 | `ScanTests` / `BatchInputEndToEndTests` | P5/P2 端到端：`-Scan` 不测密码且账本 `status=scanned`、严格模式扫描错误 exit 3、`-Log` 可写；`-D` 目录、`-Ext`/`-Exclude` 过滤、`-FileList` 多条目、运行日志记录命中 |
 | `EmbeddedSevenZipTests` | 内嵌 `7z.dll` / 许可证存在性、提取落地尺寸、缓存复用、并发提取不互相踩踏 |
 | `EndToEndTests.EmbeddedSevenZipWorksWhenNoInstalledSevenZip` | 强制走内嵌 dll 时真的能解包破密（语言无关判据：exit 0 + ASCII 密码命中） |

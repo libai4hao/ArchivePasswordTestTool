@@ -3,10 +3,10 @@ using System.Text.Json;
 namespace ArchivePasswordTestTool.Tests;
 
 /// <summary>
-/// -Resume 阶段级断点：账本读取、整包跳过、已完成阶段过滤、字典指纹与轨迹合并。
+/// -Resume（Manifest v2）计划层：账本读取、整包跳过、已完成阶段过滤、轨迹合并与账本字段。
 /// <para>
-/// 这里锁定的是「哪些情况敢跳过」——跳错一次就等于漏测一个密码，
-/// 所以每条边界（Timeout/Error 不跳、字典换了不跳、账本坏了降级）都要有断言。
+/// 这里锁定的是「哪些情况敢跳过」——跳错一次就等于漏测一个密码。
+/// v2 起所有跳过都必须有内容级指纹支撑，缺失/不一致一律 fail-closed。
 /// </para>
 /// </summary>
 public sealed class ResumeTests : IDisposable
@@ -22,8 +22,25 @@ public sealed class ResumeTests : IDisposable
 
     private string LedgerPath => Path.Combine(_dir, "ledger.json");
 
+    private static readonly ResumeContext Context = new("plan-abc", "dict-fp-abc", HasDictionary: true);
+
+    private static readonly ArchiveIdentity IdentityA = new("identity-A", [new LedgerVolume { Name = "Secret.7z", Length = 100 }]);
+
+    private static LedgerManifest Manifest(ResumeContext? context = null)
+    {
+        ResumeContext ctx = context ?? Context;
+        return new LedgerManifest
+        {
+            StageCatalogVersion = ResumeManifest.StageCatalogVersion,
+            CandidatePlanFingerprint = ctx.CandidatePlanFingerprint,
+            DictionarySetFingerprint = ctx.DictionarySetFingerprint,
+        };
+    }
+
     private static LedgerDocument Document(params LedgerTarget[] targets) => new()
     {
+        SchemaVersion = ResumeManifest.SchemaVersion,
+        Manifest = Manifest(),
         Targets = [.. targets],
         DictionaryFingerprint = "abc123",
     };
@@ -33,6 +50,7 @@ public sealed class ResumeTests : IDisposable
     private static LedgerTarget Target(
         string path, string status, string? password = null,
         string stage = "wordlist", long attempts = 42,
+        string targetIdentity = "identity-A",
         params LedgerStage[] stages) => new()
     {
         Path = path,
@@ -42,15 +60,29 @@ public sealed class ResumeTests : IDisposable
         Stage = stage,
         Attempts = attempts,
         ElapsedSeconds = 1.5,
+        TargetIdentity = targetIdentity,
         Stages = [.. stages],
     };
+
+    private static LedgerStage Stage(
+        string id, string status = "Exhausted", long attempts = 100, string fingerprint = "fp-" + "id") => new()
+    {
+        Name = id,
+        StageId = id,
+        Status = status,
+        Attempts = attempts,
+        InputFingerprint = fingerprint,
+    };
+
+    private bool Load(out ResumePlan plan, ResumeContext? context = null) =>
+        ResumePlan.TryLoad(LedgerPath, context ?? Context, out plan, out _);
 
     // ---- 读取与降级 ----
 
     [Fact]
     public void MissingLedgerDegradesWithReason()
     {
-        Assert.False(ResumePlan.TryLoad(Path.Combine(_dir, "nope.json"), "abc123", out _, out string problem));
+        Assert.False(ResumePlan.TryLoad(Path.Combine(_dir, "nope.json"), Context, out _, out string problem));
         Assert.Equal(Properties.Resources.ResumeNoLedger, problem);
     }
 
@@ -58,7 +90,7 @@ public sealed class ResumeTests : IDisposable
     public void BrokenLedgerDegradesWithReason()
     {
         File.WriteAllText(LedgerPath, "{ not json");
-        Assert.False(ResumePlan.TryLoad(LedgerPath, "abc123", out _, out string problem));
+        Assert.False(ResumePlan.TryLoad(LedgerPath, Context, out _, out string problem));
         Assert.Equal(Properties.Resources.ResumeLedgerInvalid, problem);
     }
 
@@ -70,12 +102,13 @@ public sealed class ResumeTests : IDisposable
             Target(@"C:\b.7z", "not-found"),
             Target(@"C:\c.zip", "found", "pw2")));
 
-        Assert.True(ResumePlan.TryLoad(LedgerPath, "abc123", out ResumePlan plan, out _));
+        Assert.True(Load(out ResumePlan plan));
         Assert.Equal(2, plan.FoundCount);
         Assert.True(plan.StagesUsable);
+        Assert.False(plan.Legacy);
     }
 
-    // ---- 整包跳过 ----
+    // ---- 整包跳过（必须归档身份一致） ----
 
     [Fact]
     public void FoundTargetIsSkippedAsWhole()
@@ -83,11 +116,14 @@ public sealed class ResumeTests : IDisposable
         var path = @"C:\archives\Secret.7z";
         WriteLedger(Document(Target(
             path, "found", "pw", "mask-6", 90,
-            new LedgerStage { Name = "wordlist", Status = "Exhausted", Attempts = 42, ElapsedSeconds = 0.5, Engine = "gpu" },
-            new LedgerStage { Name = "mask-6", Status = "Found", Attempts = 48, ElapsedSeconds = 1 })));
+            stages:
+            [
+                Stage("wordlist", "Exhausted", 42, "fp-wordlist"),
+                Stage("mask-6", "Found", 48, "fp-mask"),
+            ])));
 
-        Assert.True(ResumePlan.TryLoad(LedgerPath, "abc123", out ResumePlan plan, out _));
-        Assert.True(plan.TryGetFound(path, out LedgerTarget previous));
+        Assert.True(Load(out ResumePlan plan));
+        Assert.True(plan.TryGetFound(path, IdentityA, out LedgerTarget previous));
 
         TestOutcome outcome = ResumePlan.ToFoundOutcome(path, previous);
         Assert.Equal("pw", outcome.Password);
@@ -96,6 +132,9 @@ public sealed class ResumeTests : IDisposable
         Assert.Equal(StageStatus.Found, outcome.Status);
         Assert.True(outcome.Resumed);
         Assert.Equal(2, outcome.Stages!.Count);
+        Assert.Equal("identity-A", outcome.TargetIdentity);
+        // 阶段身份随轨迹保留：下一次续跑仍认得出阶段输入
+        Assert.Equal("fp-wordlist", outcome.Stages![0].InputFingerprint);
     }
 
     /// <summary>not-found 的目标不能被当成「已找到」跳过</summary>
@@ -105,42 +144,141 @@ public sealed class ResumeTests : IDisposable
         var path = @"C:\archives\Secret.7z";
         WriteLedger(Document(Target(path, "not-found")));
 
-        Assert.True(ResumePlan.TryLoad(LedgerPath, "abc123", out ResumePlan plan, out _));
-        Assert.False(plan.TryGetFound(path, out _));
+        Assert.True(Load(out ResumePlan plan));
+        Assert.False(plan.TryGetFound(path, IdentityA, out _));
+    }
+
+    /// <summary>同路径但归档身份变了：不得复用旧密码（报告 3.1 反例 1）</summary>
+    [Fact]
+    public void ChangedArchiveIdentityDoesNotReuseFoundPassword()
+    {
+        var path = @"C:\archives\Secret.7z";
+        WriteLedger(Document(Target(path, "found", "pw")));
+
+        Assert.True(Load(out ResumePlan plan));
+        Assert.False(plan.TryGetFound(path, new ArchiveIdentity("identity-B", [new LedgerVolume { Name = "Secret.7z", Length = 100 }]), out _));
+    }
+
+    /// <summary>目标缺 TargetIdentity（例如身份计算失败时写入的账本）：不得跳过（反例 9）</summary>
+    [Fact]
+    public void MissingTargetIdentityFailsClosed()
+    {
+        var path = @"C:\archives\Secret.7z";
+        WriteLedger(Document(Target(path, "found", "pw", targetIdentity: "")));
+
+        Assert.True(Load(out ResumePlan plan));
+        Assert.False(plan.TryGetFound(path, IdentityA, out _));
+    }
+
+    /// <summary>旧版账本（无 schemaVersion 2 / 无 manifest）：只读历史，不跳过任何目标或阶段（反例 9）</summary>
+    [Fact]
+    public void LegacyLedgerIsReadOnlyHistory()
+    {
+        var path = @"C:\archives\Secret.7z";
+        var legacy = new LedgerDocument
+        {
+            DictionaryFingerprint = "abc123",
+            Targets =
+            [
+                Target(path, "found", "pw", targetIdentity: ""),
+                Target(@"C:\archives\Other.7z", "not-found",
+                    stages: [new LedgerStage { Name = "wordlist", Status = "Exhausted", Attempts = 100 }]),
+            ],
+        };
+        WriteLedger(legacy);
+
+        Assert.True(Load(out ResumePlan plan));
+        Assert.True(plan.Legacy);
+        Assert.False(plan.StagesUsable);
+        Assert.False(plan.TryGetFound(path, IdentityA, out _));
+        Assert.Empty(plan.CompletedStages(@"C:\archives\Other.7z", IdentityA));
     }
 
     // ---- 阶段过滤 ----
 
     [Fact]
-    public void OnlyExhaustedStagesAreCompleted()
+    public void OnlyExhaustedStagesWithIdentityAndFingerprintAreCompleted()
     {
         var path = @"C:\archives\Secret.7z";
         WriteLedger(Document(Target(
             path, "not-found",
             stages:
             [
-                new LedgerStage { Name = "wordlist", Status = "Exhausted", Attempts = 100 },
-                new LedgerStage { Name = "mask-6", Status = "Timeout", Attempts = 10 },
-                new LedgerStage { Name = "incremental-4", Status = "Error", Attempts = 0 },
+                Stage("wordlist", "Exhausted", 100, "fp-w"),
+                Stage("mask-6", "Timeout", 10, "fp-m"),
+                Stage("incremental-4", "Error", 0, "fp-i"),
+                // 缺 StageId / 输入指纹的旧式阶段：不得跳过
+                new LedgerStage { Name = "pin-4", Status = "Exhausted", Attempts = 1 },
+                new LedgerStage { Name = "pin-6", StageId = "pin-6", Status = "Exhausted", Attempts = 1 },
             ])));
 
-        Assert.True(ResumePlan.TryLoad(LedgerPath, "abc123", out ResumePlan plan, out _));
-        IReadOnlyCollection<string> completed = plan.CompletedStages(path);
-        Assert.Equal(["wordlist"], completed);
+        Assert.True(Load(out ResumePlan plan));
+        IReadOnlyDictionary<string, string> completed = plan.CompletedStages(path, IdentityA);
+        Assert.Equal(["wordlist"], completed.Keys);
+        Assert.Equal("fp-w", completed["wordlist"]);
     }
 
-    /// <summary>指纹变了（同路径换字典）：阶段跳过整体失效，否则「已耗尽」是错的</summary>
+    /// <summary>字典内容指纹变了（同路径换字典）：阶段跳过整体失效，否则「已耗尽」是错的</summary>
     [Fact]
     public void ChangedDictionaryDisablesStageSkipping()
     {
         var path = @"C:\archives\Secret.7z";
-        WriteLedger(Document(Target(
-            path, "not-found",
-            stages: [new LedgerStage { Name = "wordlist", Status = "Exhausted", Attempts = 100 }])));
+        WriteLedger(Document(Target(path, "not-found", stages: [Stage("wordlist", "Exhausted", 100, "fp-w")])));
 
-        Assert.True(ResumePlan.TryLoad(LedgerPath, "different", out ResumePlan plan, out _));
+        Assert.True(Load(out ResumePlan plan, new ResumeContext("plan-abc", "different", HasDictionary: true)));
         Assert.False(plan.StagesUsable);
-        Assert.Empty(plan.CompletedStages(path));
+        Assert.Empty(plan.CompletedStages(path, IdentityA));
+    }
+
+    /// <summary>有字典却算不出内容指纹（文件消失/不可读）：fail-closed</summary>
+    [Fact]
+    public void UnhashableDictionaryFailsClosed()
+    {
+        var path = @"C:\archives\Secret.7z";
+        WriteLedger(Document(Target(path, "not-found", stages: [Stage("wordlist", "Exhausted", 100, "fp-w")])));
+
+        Assert.True(Load(out ResumePlan plan, new ResumeContext("plan-abc", null, HasDictionary: true)));
+        Assert.False(plan.StagesUsable);
+        Assert.Empty(plan.CompletedStages(path, IdentityA));
+    }
+
+    /// <summary>候选计划（掩码/范围/规则/内置库…）变了：阶段跳过整体失效</summary>
+    [Fact]
+    public void ChangedCandidatePlanDisablesStageSkipping()
+    {
+        var path = @"C:\archives\Secret.7z";
+        WriteLedger(Document(Target(path, "not-found", stages: [Stage("mask-llll", "Exhausted", 100, "fp-m")])));
+
+        Assert.True(Load(out ResumePlan plan, new ResumeContext("plan-OTHER", "dict-fp-abc", HasDictionary: true)));
+        Assert.False(plan.StagesUsable);
+        Assert.Empty(plan.CompletedStages(path, IdentityA));
+    }
+
+    /// <summary>阶段目录版本变了（阶段定义升级）：阶段跳过整体失效</summary>
+    [Fact]
+    public void ChangedStageCatalogDisablesStageSkipping()
+    {
+        var path = @"C:\archives\Secret.7z";
+        LedgerDocument document = Document(Target(path, "not-found", stages: [Stage("wordlist", "Exhausted", 100, "fp-w")]));
+        document.Manifest!.StageCatalogVersion = "stage-catalog-old";
+        WriteLedger(document);
+
+        Assert.True(Load(out ResumePlan plan));
+        Assert.False(plan.StagesUsable);
+        Assert.Empty(plan.CompletedStages(path, IdentityA));
+    }
+
+    /// <summary>归档身份变了：阶段一并不跳（反例 1/2/3 的计划层保障）</summary>
+    [Fact]
+    public void ChangedTargetIdentityDisablesStageSkipping()
+    {
+        var path = @"C:\archives\Secret.7z";
+        WriteLedger(Document(Target(path, "not-found", stages: [Stage("wordlist", "Exhausted", 100, "fp-w")])));
+
+        Assert.True(Load(out ResumePlan plan));
+        Assert.True(plan.StagesUsable);
+        Assert.Empty(plan.CompletedStages(path, new ArchiveIdentity("identity-B", [])));
+        Assert.Empty(plan.CompletedStages(path, identity: null));
     }
 
     /// <summary>上一轮是 error：可能崩在某个阶段中间，阶段一律重跑</summary>
@@ -148,12 +286,22 @@ public sealed class ResumeTests : IDisposable
     public void ErrorTargetDoesNotSkipStages()
     {
         var path = @"C:\archives\Secret.7z";
-        WriteLedger(Document(Target(
-            path, "error",
-            stages: [new LedgerStage { Name = "wordlist", Status = "Exhausted", Attempts = 100 }])));
+        WriteLedger(Document(Target(path, "error", stages: [Stage("wordlist", "Exhausted", 100, "fp-w")])));
 
-        Assert.True(ResumePlan.TryLoad(LedgerPath, "abc123", out ResumePlan plan, out _));
-        Assert.Empty(plan.CompletedStages(path));
+        Assert.True(Load(out ResumePlan plan));
+        Assert.Empty(plan.CompletedStages(path, IdentityA));
+    }
+
+    /// <summary>完全相同任务：阶段跳过仍可用（反例 10 的计划层保障）</summary>
+    [Fact]
+    public void MatchingManifestAndIdentityStillAllowStageSkipping()
+    {
+        var path = @"C:\archives\Secret.7z";
+        WriteLedger(Document(Target(path, "not-found", stages: [Stage("wordlist", "Exhausted", 100, "fp-w")])));
+
+        Assert.True(Load(out ResumePlan plan));
+        Assert.True(plan.StagesUsable);
+        Assert.Equal("fp-w", plan.CompletedStages(path, IdentityA)["wordlist"]);
     }
 
     // ---- 轨迹合并 ----
@@ -163,26 +311,29 @@ public sealed class ResumeTests : IDisposable
     {
         var path = @"C:\archives\Secret.7z";
         WriteLedger(Document(Target(
-            path, "not-found", null, "wordlist", 100,
-            new LedgerStage { Name = "wordlist", Status = "Exhausted", Attempts = 100, ElapsedSeconds = 2, Engine = "threads" })));
+            path, "not-found", null, "wordlist", 100, "identity-A",
+            Stage("wordlist", "Exhausted", 100, "fp-w"))));
 
-        Assert.True(ResumePlan.TryLoad(LedgerPath, "abc123", out ResumePlan plan, out _));
+        Assert.True(Load(out ResumePlan plan));
         Assert.True(plan.TryGetTarget(path, out LedgerTarget previous));
 
         var current = new TestOutcome(
             path, true, true, null, 30, TimeSpan.FromSeconds(1), "hash", null, null, "mask-6",
-            [new StageOutcome("mask-6", StageStatus.Exhausted, 30, TimeSpan.FromSeconds(1), null)], StageStatus.Exhausted);
+            [new StageOutcome("mask-6", StageStatus.Exhausted, 30, TimeSpan.FromSeconds(1), null, "threads", "mask-6", "fp-m")],
+            StageStatus.Exhausted, TargetIdentity: "identity-A", SkippedStageIds: ["wordlist"]);
 
         TestOutcome merged = ResumePlan.MergePrevious(path, current, ["wordlist"], previous);
 
         Assert.Equal(["wordlist", "mask-6"], merged.Stages!.Select(stage => stage.Name));
         Assert.Equal(130, merged.Tested);
         Assert.True(merged.Resumed);
-        // 未命中时阶段名保留最后一轮实际跑的那个
+        // 未命中时阶段名保留最后一轮实际跑的那个；合并回来的阶段保留 StageId 与输入指纹
         Assert.Equal("mask-6", merged.Stage);
+        Assert.Equal("wordlist", merged.Stages![0].StageId);
+        Assert.Equal("fp-w", merged.Stages![0].InputFingerprint);
     }
 
-    // ---- 指纹 ----
+    // ---- 旧版短指纹（兼容字段） ----
 
     [Fact]
     public void FingerprintTracksContentSizeAndIsStable()
@@ -214,11 +365,14 @@ public sealed class ResumeTests : IDisposable
             @"C:\archives\Secret.7z", true, true, "pw", 5, TimeSpan.FromSeconds(1), "hash", null, null,
             "wordlist", null, StageStatus.Found, null, Resumed: true);
 
-        LedgerDocument document = Ledger.Build([outcome], options, DateTimeOffset.Now, DateTimeOffset.Now, "abc123");
+        LedgerDocument document = Ledger.Build(
+            [outcome], options, DateTimeOffset.Now, DateTimeOffset.Now, "abc123", Manifest());
         string json = JsonSerializer.Serialize(document, LedgerJsonContext.Default.LedgerDocument);
 
         Assert.Contains("\"dictionaryFingerprint\": \"abc123\"", json);
         Assert.Contains("\"resumed\": true", json);
+        Assert.Contains($"\"schemaVersion\": {ResumeManifest.SchemaVersion}", json);
+        Assert.Contains("\"candidatePlanFingerprint\": \"plan-abc\"", json);
     }
 
     [Fact]
@@ -234,6 +388,28 @@ public sealed class ResumeTests : IDisposable
 
         Assert.DoesNotContain("resumed", json);
         Assert.DoesNotContain("dictionaryFingerprint", json);
+    }
+
+    [Fact]
+    public void LedgerMapsIdentityAndStageFingerprints()
+    {
+        var outcome = new TestOutcome(
+            @"C:\archives\Secret.7z", true, true, null, 5, TimeSpan.FromSeconds(1), "hash", null, null,
+            "wordlist",
+            [new StageOutcome("wordlist", StageStatus.Exhausted, 5, TimeSpan.FromSeconds(1), null, "threads", "wordlist", "fp-w")],
+            StageStatus.Exhausted,
+            TargetIdentity: "identity-A",
+            Volumes: [new LedgerVolume { Name = "Secret.7z", Length = 100 }]);
+
+        LedgerDocument document = Ledger.Build([outcome], new Options(), DateTimeOffset.Now, DateTimeOffset.Now);
+        string json = JsonSerializer.Serialize(document, LedgerJsonContext.Default.LedgerDocument);
+
+        Assert.Equal("identity-A", document.Targets[0].TargetIdentity);
+        Assert.Single(document.Targets[0].Volumes!);
+        Assert.Equal("wordlist", document.Targets[0].Stages[0].StageId);
+        Assert.Equal("fp-w", document.Targets[0].Stages[0].InputFingerprint);
+        Assert.Contains("\"targetIdentity\": \"identity-A\"", json);
+        Assert.Contains("\"inputFingerprint\": \"fp-w\"", json);
     }
 
     // ---- 参数校验 ----

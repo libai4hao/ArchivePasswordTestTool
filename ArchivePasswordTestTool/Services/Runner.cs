@@ -9,8 +9,9 @@ using Spectre.Console;
 
 namespace ArchivePasswordTestTool
 {
-    /// <summary>单个压缩包的测试任务：归档路径 + 可复用的字典（生成源-only 时为 null）+ 本轮选项</summary>
-    internal sealed record TestJob(string ArchivePath, PasswordDictionary? Dictionary, Options Options);
+    /// <summary>单个压缩包的测试任务：归档路径 + 可复用的字典（生成源-only 时为 null）+ 本轮选项 + 归档身份（续跑/账本用，可空）</summary>
+    internal sealed record TestJob(
+        string ArchivePath, PasswordDictionary? Dictionary, Options Options, ArchiveIdentity? Identity = null);
 
     /// <summary>
     /// 归档的只读探测快照。开测前一次性取好，供账本（-Json）等机器可读输出使用：
@@ -43,7 +44,10 @@ namespace ArchivePasswordTestTool
         IReadOnlyList<StageOutcome>? Stages = null,
         StageStatus Status = StageStatus.Exhausted,
         ArchiveProbe? Probe = null,
-        bool Resumed = false)
+        bool Resumed = false,
+        string TargetIdentity = "",
+        IReadOnlyList<LedgerVolume>? Volumes = null,
+        IReadOnlyCollection<string>? SkippedStageIds = null)
     {
         public static TestOutcome Failed(string archivePath, string error) =>
             new(archivePath, false, true, null, 0, TimeSpan.Zero, string.Empty, error);
@@ -77,6 +81,7 @@ namespace ArchivePasswordTestTool
         private string foundStage = string.Empty;
         private StageStatus ladderStatus = StageStatus.Exhausted;
         private IReadOnlyList<StageOutcome> stageOutcomes = [];
+        private readonly List<string> skippedStageIds = [];
         private ArchiveProbe? probe;
         private TimeSpan ladderElapsed;
         private bool gpuBelowThresholdNoted;
@@ -97,11 +102,11 @@ namespace ArchivePasswordTestTool
         private const long UiRefreshIntervalMilliseconds = 50;
         private long lastUiRefreshTicks;
 
-        public TestOutcome Run(bool saveResults, IReadOnlyCollection<string>? skipStages = null)
+        public TestOutcome Run(bool saveResults, IReadOnlyDictionary<string, string>? completedStages = null)
         {
             try
             {
-                return RunCore(saveResults, skipStages);
+                return RunCore(saveResults, completedStages);
             }
             catch (Exception ex)
             {
@@ -113,7 +118,7 @@ namespace ArchivePasswordTestTool
             }
         }
 
-        private TestOutcome RunCore(bool saveResults, IReadOnlyCollection<string>? skipStages = null)
+        private TestOutcome RunCore(bool saveResults, IReadOnlyDictionary<string, string>? completedStages = null)
         {
             bool onlineEnabled = Sync.IsConfigured(options.OnlineServiceUrl);
 
@@ -195,27 +200,41 @@ namespace ArchivePasswordTestTool
 
             var stages = Ladder.Build(options, archiveInfo, dictionary, archivePath);
 
-            // -Resume：上一个批次里已经跑完（Exhausted）的阶段不再重跑。
+            // -Resume：只跳过「稳定 StageId + 本轮阶段输入指纹」都与上一轮 Exhausted 记录一致的阶段
+            // （校验由 ResumePlan / BatchRunner 完成，见 Resume.cs 的三层指纹）。
             // 过滤后为空说明「这一包能做的上一轮都做完了」，据此返回未找到，
             // 而不是抛「无候选源」——那会把一次正常的续跑报成错误。
-            if (skipStages is { Count: > 0 })
+            if (completedStages is { Count: > 0 })
             {
-                var kept = stages.Where(stage => !skipStages.Contains(stage.Name)).ToList();
-                if (kept.Count != stages.Count)
+                var kept = new List<LadderStage>(stages.Count);
+                var skippedNames = new List<string>();
+                foreach (LadderStage stage in stages)
                 {
-                    var skippedNames = stages
-                        .Where(stage => skipStages.Contains(stage.Name))
-                        .Select(stage => stage.Name)
-                        .ToList();
+                    if (!string.IsNullOrEmpty(stage.StageId)
+                        && completedStages.TryGetValue(stage.StageId, out string? previousInput)
+                        && string.Equals(previousInput, stage.InputFingerprint, StringComparison.Ordinal))
+                    {
+                        skippedStageIds.Add(stage.StageId);
+                        skippedNames.Add(stage.Name);
+                    }
+                    else
+                    {
+                        kept.Add(stage);
+                    }
+                }
+
+                if (skippedNames.Count > 0)
+                {
                     Ui.WriteNote(string.Format(
                         Resources.ResumeStageSkipped, skippedNames.Count, string.Join(", ", skippedNames)));
-                    stages = kept;
                 }
+
+                stages = kept;
             }
 
             // 过滤后为空是合法的续跑终点（该包能做的上一轮都做完了），交给后面的
             // 空循环按 Exhausted 收尾；这里只拦「一开始就没有任何候选源」的真配置错误
-            if (stages.Count == 0 && skipStages is not { Count: > 0 })
+            if (stages.Count == 0 && completedStages is not { Count: > 0 })
             {
                 throw new InvalidOperationException(Resources.NoCandidateSource);
             }
@@ -419,7 +438,7 @@ namespace ArchivePasswordTestTool
                 ok = false;
             }
             watch.Stop();
-            return new StageOutcome(OnlineStageName, ok ? StageStatus.Found : StageStatus.Exhausted, 1, watch.Elapsed, ok ? password : null, "online");
+            return new StageOutcome(OnlineStageName, ok ? StageStatus.Found : StageStatus.Exhausted, 1, watch.Elapsed, ok ? password : null, "online", OnlineStageName);
         }
 
         /// <summary>解析期望答案：-Expect 优先，其次 -ExpectFile 中匹配本包文件名的一行</summary>
@@ -491,14 +510,14 @@ namespace ArchivePasswordTestTool
                 if (fastFound is not null)
                 {
                     watch.Stop();
-                    return new StageOutcome(stage.Name, StageStatus.Found, fastTested, watch.Elapsed, fastFound, "fastfilter");
+                    return new StageOutcome(stage.Name, StageStatus.Found, fastTested, watch.Elapsed, fastFound, "fastfilter", stage.StageId, stage.InputFingerprint);
                 }
 
                 if (!options.FallbackFullDecode)
                 {
                     watch.Stop();
                     Ui.WriteWarning(Resources.FastFilterExhausted);
-                    return new StageOutcome(stage.Name, StageStatus.Exhausted, fastTested, watch.Elapsed, null, "fastfilter");
+                    return new StageOutcome(stage.Name, StageStatus.Exhausted, fastTested, watch.Elapsed, null, "fastfilter", stage.StageId, stage.InputFingerprint);
                 }
 
                 Ui.WriteNote(Resources.FastFilterFallback);
@@ -611,7 +630,7 @@ namespace ArchivePasswordTestTool
                 : failed ? StageStatus.Error
                 : timedOut ? StageStatus.Timeout
                 : StageStatus.Exhausted;
-            return new StageOutcome(stage.Name, status, tested + testedOffset, watch.Elapsed, found, engine);
+            return new StageOutcome(stage.Name, status, tested + testedOffset, watch.Elapsed, found, engine, stage.StageId, stage.InputFingerprint);
         }
 
         /// <summary>归档能否走 hashcat 导出（8 模式格式集；是否真有可验证流由导出器判定）</summary>
@@ -874,7 +893,10 @@ namespace ArchivePasswordTestTool
                 Stage: foundStage,
                 Stages: stageOutcomes,
                 Status: ladderStatus,
-                Probe: probe);
+                Probe: probe,
+                TargetIdentity: job.Identity?.Fingerprint ?? string.Empty,
+                Volumes: job.Identity?.Volumes,
+                SkippedStageIds: skippedStageIds.Count > 0 ? [.. skippedStageIds] : null);
         }
 
         private bool TryAcquireUiRefresh()

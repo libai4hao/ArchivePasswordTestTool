@@ -624,6 +624,15 @@
   <data name="ResumeDictionaryChanged" xml:space="preserve">
     <value>Словари изменились после записи журнала: пропускаются только уже найденные цели, все этапы выполняются заново.</value>
   </data>
+  <data name="ResumeLedgerLegacy" xml:space="preserve">
+    <value>Журнал записан старой версией без отпечатков содержимого: он используется только как история, ничего не пропускается.</value>
+  </data>
+  <data name="ResumeLedgerChanged" xml:space="preserve">
+    <value>План кандидатов, содержимое словарей или каталог этапов отличаются от журнала: пропускаются только найденные цели с совпадающей идентичностью архива, все этапы выполняются заново.</value>
+  </data>
+  <data name="ResumeIdentityMismatch" xml:space="preserve">
+    <value>Содержимое архива отличается от журнала (файл заменён или изменён набор томов): прежний результат не используется.</value>
+  </data>
   <data name="ResumeRequiresJson" xml:space="preserve">
     <value>-Resume требует -Json &lt;путь&gt;.</value>
   </data>

@@ -21,6 +21,9 @@ namespace ArchivePasswordTestTool.Candidates
 
         public string Name { get; }
 
+        /// <summary>去重后的有序词表（续跑阶段指纹用：逐条纳入，顺序敏感）</summary>
+        public IReadOnlyList<string> Words => _words;
+
         public long? Total => _words.Count;
 
         public IEnumerable<string> Read() => _words;

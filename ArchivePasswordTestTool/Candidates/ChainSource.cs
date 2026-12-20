@@ -15,6 +15,9 @@ namespace ArchivePasswordTestTool.Candidates
             Name = name ?? "chain(" + string.Join("+", _sources.Select(s => s.Name)) + ")";
         }
 
+        /// <summary>按顺序串联的子源（续跑阶段指纹用）</summary>
+        public IReadOnlyList<ICandidateSource> Sources => _sources;
+
         public string Name { get; }
 
         public long? Total

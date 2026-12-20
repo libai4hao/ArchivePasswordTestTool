@@ -624,6 +624,15 @@
   <data name="ResumeDictionaryChanged" xml:space="preserve">
     <value>字典与账本不一致（内容已变），只跳过已找到的目标，所有阶段重跑。</value>
   </data>
+  <data name="ResumeLedgerLegacy" xml:space="preserve">
+    <value>账本由旧版本写入，缺少内容级指纹：仅作历史记录参考，不跳过任何目标或阶段。</value>
+  </data>
+  <data name="ResumeLedgerChanged" xml:space="preserve">
+    <value>候选计划、字典内容或阶段目录与账本不一致；只跳过归档身份一致的已找到目标，所有阶段重跑。</value>
+  </data>
+  <data name="ResumeIdentityMismatch" xml:space="preserve">
+    <value>归档内容与账本不一致（文件被替换或分卷集合变动），旧结论不再复用。</value>
+  </data>
   <data name="ResumeRequiresJson" xml:space="preserve">
     <value>-Resume 需要配合 -Json &lt;路径&gt; 使用。</value>
   </data>

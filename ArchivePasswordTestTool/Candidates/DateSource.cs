@@ -46,6 +46,9 @@ namespace ArchivePasswordTestTool.Candidates
         public int StartYear { get; }
         public int EndYear { get; }
 
+        /// <summary>选中的日期格式（固定 KnownFormats 顺序；续跑阶段指纹用）</summary>
+        public IReadOnlyList<string> Formats => Array.FindAll(KnownFormats, _formats.Contains);
+
         public string Name { get; }
 
         public long? Total
