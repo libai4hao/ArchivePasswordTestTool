@@ -156,6 +156,42 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
+        /// 首卷所在归档的卷路径列表（供 hashcat 导出等「按整个归档读取」的调用方使用）。
+        /// 语义对齐上游 <c>TryCollect</c> + <c>Resolve</c>：
+        /// 数字分卷取从首卷起的连续前缀（遇缺停；非首卷/单卷退回）；RAR <c>.partN.rar</c> 收集同族全部已有分卷（按卷号升序）；
+        /// 都不是时返回 <c>[firstPath]</c>（文件不存在则为空）。
+        /// </summary>
+        internal static IReadOnlyList<string> CollectPaths(string firstPath)
+        {
+            try
+            {
+                if (TryDescribe(firstPath, out Naming naming) && naming.RarPart)
+                {
+                    IReadOnlyList<string> parts = EnumeratePresent(firstPath);
+                    return parts.Count > 0 ? parts : [firstPath];
+                }
+
+                IReadOnlyList<string> sequence = EnumerateSequence(firstPath);
+                if (sequence.Count > 0)
+                {
+                    return sequence;
+                }
+
+                IReadOnlyList<string> present = EnumeratePresent(firstPath);
+                if (present.Count > 0)
+                {
+                    return present;
+                }
+
+                return File.Exists(firstPath) ? [firstPath] : [];
+            }
+            catch (Exception)
+            {
+                return File.Exists(firstPath) ? [firstPath] : [];
+            }
+        }
+
+        /// <summary>
         /// 解析 <c>name.NN</c> 数字分卷后缀（不含「首卷必须是 0/1」这层业务判断）。
         /// internal：目录扫描要按同一规则识别「后续分卷」，规则只能有一份。
         /// </summary>

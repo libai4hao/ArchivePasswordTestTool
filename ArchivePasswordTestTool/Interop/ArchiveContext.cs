@@ -151,7 +151,7 @@ namespace ArchivePasswordTestTool
                     throw new InvalidOperationException(Resources.UnsupportedArchiveFormat);
                 }
 
-                Info = new ArchiveInfo { Type = Type };
+                Info = new ArchiveInfo { Type = Type, SignatureOffset = signatureOffset };
             }
             else
             {
@@ -476,6 +476,13 @@ namespace ArchivePasswordTestTool
         /// 压缩包是否加密
         /// </summary>
         public bool IsEncrypted { get; set; }
+
+        /// <summary>
+        /// 归档签名（格式魔数）在（首个卷）文件中的起始偏移，由
+        /// <see cref="ArchiveFormatDetector.DetectArchiveFormat"/> 扫描前置杂数据/SFX 后得到。
+        /// 默认 0（与上游一致）；hashcat 导出层以 &lt; 0 判无效。共享 info 时仅在首次构造写入。
+        /// </summary>
+        public long SignatureOffset { get; set; }
 
         /// <summary>
         /// 解压后总体积（各成员 kpidSize 之和），供解压前磁盘预检。

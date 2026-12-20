@@ -74,7 +74,7 @@ namespace ArchivePasswordTestTool
     /// 含 AES 的编码头（<c>-mhe</c>）没有密码解不开，返回 <see langword="null"/> 退回完整测密。
     /// </para>
     /// </summary>
-    internal static class SevenZipHeaderReader
+    internal static partial class SevenZipHeaderReader
     {
         /// <summary>7z 签名头长度</summary>
         private const int SignatureSize = 32;
