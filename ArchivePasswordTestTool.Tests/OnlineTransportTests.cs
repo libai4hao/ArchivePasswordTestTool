@@ -142,63 +142,73 @@ public sealed class OnlineTransportTests
         }
     }
 
-    private static void WriteJson(HttpListenerContext context, string json)
+    private static void WriteJson(FakeHttpContext context, string json)
     {
         byte[] buffer = Encoding.UTF8.GetBytes(json);
         context.Response.StatusCode = (int)HttpStatusCode.OK;
         context.Response.ContentType = "application/json";
         context.Response.ContentLength64 = buffer.Length;
-        context.Response.OutputStream.Write(buffer);
+        context.Response.OutputStream.Write(buffer, 0, buffer.Length);
     }
 
-    /// <summary>最小 HttpListener 假服务端（环回随机端口），handler 处理每个请求。</summary>
-    private static (int Port, Action Stop) StartServer(Action<HttpListenerContext> handler)
+    private sealed class FakeHttpRequest(string method, string target)
     {
-        int port;
-        HttpListener listener;
-        while (true)
-        {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
+        public string Method { get; } = method;
 
-            listener = new HttpListener();
-            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            try
-            {
-                listener.Start();
-                break;
-            }
-            catch (HttpListenerException)
-            {
-                // 端口竞争，换一个重试
-            }
-        }
+        public string Target { get; } = target;
+    }
 
-        var serverTask = Task.Run(() =>
+    private sealed class FakeHttpResponse
+    {
+        public int StatusCode { get; set; } = (int)HttpStatusCode.OK;
+
+        public string? ContentType { get; set; }
+
+        public string? RedirectLocation { get; set; }
+
+        /// <summary>仅保留与 HttpListenerResponse 同名的赋值接口；实际长度以写入 OutputStream 的字节为准。</summary>
+        public long ContentLength64 { get; set; }
+
+        public MemoryStream OutputStream { get; } = new();
+    }
+
+    private sealed class FakeHttpContext(FakeHttpRequest request)
+    {
+        public FakeHttpRequest Request { get; } = request;
+
+        public FakeHttpResponse Response { get; } = new();
+    }
+
+    /// <summary>
+    /// 最小假 HTTP 服务端（环回随机端口，直接走 TcpListener）。
+    /// <para>
+    /// 不用 HttpListener：它依赖 Windows HTTP.sys，CI 上偶发请求迟迟不返回，客户端只能等 5 秒
+    /// 超时并抛 TaskCanceledException 掩盖真实断言；裸 TCP 每次显式写响应头、Content-Length 与
+    /// Connection: close，行为确定。handler 抛异常时返回 500 并带异常文本，便于定位。
+    /// </para>
+    /// </summary>
+    private static (int Port, Action Stop) StartServer(Action<FakeHttpContext> handler)
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var cts = new CancellationTokenSource();
+
+        Task acceptTask = Task.Run(async () =>
         {
-            while (listener.IsListening)
+            while (!cts.IsCancellationRequested)
             {
-                HttpListenerContext context;
+                TcpClient client;
                 try
                 {
-                    context = listener.GetContext();
+                    client = await listener.AcceptTcpClientAsync(cts.Token).ConfigureAwait(false);
                 }
                 catch (Exception)
                 {
                     return;
                 }
 
-                try
-                {
-                    handler(context);
-                    context.Response.OutputStream.Close();
-                }
-                catch
-                {
-                    // 客户端提前断开等，忽略单个请求的写回错误
-                }
+                _ = Task.Run(() => ServeOnce(client, handler), CancellationToken.None);
             }
         });
 
@@ -206,8 +216,7 @@ public sealed class OnlineTransportTests
         {
             try
             {
-                listener.Stop();
-                listener.Close();
+                cts.Cancel();
             }
             catch
             {
@@ -215,11 +224,176 @@ public sealed class OnlineTransportTests
 
             try
             {
-                serverTask.Wait(2000);
+                listener.Stop();
             }
             catch
             {
             }
+
+            try
+            {
+                acceptTask.Wait(2000);
+            }
+            catch
+            {
+            }
+
+            cts.Dispose();
         });
     }
+
+    private static void ServeOnce(TcpClient client, Action<FakeHttpContext> handler)
+    {
+        using (client)
+        {
+            try
+            {
+                using NetworkStream stream = client.GetStream();
+                stream.ReadTimeout = 5000;
+                stream.WriteTimeout = 5000;
+
+                if (!TryReadRequest(stream, out string method, out string target))
+                {
+                    return;
+                }
+
+                var context = new FakeHttpContext(new FakeHttpRequest(method, target));
+                try
+                {
+                    handler(context);
+                }
+                catch (Exception ex)
+                {
+                    context.Response.StatusCode = 500;
+                    context.Response.OutputStream.SetLength(0);
+                    byte[] error = Encoding.UTF8.GetBytes(ex.ToString());
+                    context.Response.OutputStream.Write(error, 0, error.Length);
+                }
+
+                byte[] body = context.Response.OutputStream.ToArray();
+                var head = new StringBuilder();
+                head.Append("HTTP/1.1 ").Append(context.Response.StatusCode).Append(' ')
+                    .Append(ReasonPhrase(context.Response.StatusCode)).Append("\r\n");
+                if (context.Response.ContentType is not null)
+                {
+                    head.Append("Content-Type: ").Append(context.Response.ContentType).Append("\r\n");
+                }
+
+                if (context.Response.RedirectLocation is not null)
+                {
+                    head.Append("Location: ").Append(context.Response.RedirectLocation).Append("\r\n");
+                }
+
+                head.Append("Content-Length: ").Append(body.Length).Append("\r\n");
+                head.Append("Connection: close\r\n\r\n");
+
+                byte[] headBytes = Encoding.ASCII.GetBytes(head.ToString());
+                stream.Write(headBytes, 0, headBytes.Length);
+                if (body.Length > 0)
+                {
+                    stream.Write(body, 0, body.Length);
+                }
+
+                stream.Flush();
+                client.Client.Shutdown(SocketShutdown.Send);
+            }
+            catch
+            {
+                // 客户端提前断开等：忽略单个连接的读写异常
+            }
+        }
+    }
+
+    private static bool TryReadRequest(NetworkStream stream, out string method, out string target)
+    {
+        method = string.Empty;
+        target = string.Empty;
+
+        var headerBuffer = new MemoryStream();
+        byte[] chunk = new byte[1024];
+        int headerEnd = -1;
+
+        while (headerEnd < 0 && headerBuffer.Length < 64 * 1024)
+        {
+            int read = stream.Read(chunk, 0, chunk.Length);
+            if (read <= 0)
+            {
+                return false;
+            }
+
+            headerBuffer.Write(chunk, 0, read);
+            headerEnd = FindHeaderEnd(headerBuffer.GetBuffer(), (int)headerBuffer.Length);
+        }
+
+        if (headerEnd < 0)
+        {
+            return false;
+        }
+
+        byte[] raw = headerBuffer.ToArray();
+        string headerText = Encoding.ASCII.GetString(raw, 0, headerEnd);
+        string[] lines = headerText.Split("\r\n");
+        if (lines.Length == 0)
+        {
+            return false;
+        }
+
+        string[] requestLine = lines[0].Split(' ');
+        if (requestLine.Length < 2)
+        {
+            return false;
+        }
+
+        method = requestLine[0];
+        target = requestLine[1];
+
+        int contentLength = 0;
+        foreach (string line in lines)
+        {
+            const string prefix = "Content-Length:";
+            if (line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(line[prefix.Length..].Trim(), out int parsed)
+                && parsed > 0)
+            {
+                contentLength = parsed;
+            }
+        }
+
+        int bodyBytesRead = raw.Length - (headerEnd + 4);
+        int remainingBody = Math.Max(0, contentLength - bodyBytesRead);
+        while (remainingBody > 0)
+        {
+            int read = stream.Read(chunk, 0, Math.Min(chunk.Length, remainingBody));
+            if (read <= 0)
+            {
+                return false;
+            }
+
+            remainingBody -= read;
+        }
+
+        return true;
+    }
+
+    private static int FindHeaderEnd(byte[] buffer, int length)
+    {
+        for (int i = 0; i + 3 < length; i++)
+        {
+            if (buffer[i] == '\r' && buffer[i + 1] == '\n' && buffer[i + 2] == '\r' && buffer[i + 3] == '\n')
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static string ReasonPhrase(int statusCode) => statusCode switch
+    {
+        200 => "OK",
+        302 => "Found",
+        307 => "Temporary Redirect",
+        500 => "Internal Server Error",
+        _ => "Status",
+    };
 }
