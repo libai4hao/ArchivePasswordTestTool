@@ -202,9 +202,7 @@ public class UpgradeTests
     [Fact]
     public void DownloadCandidatesPreferApiUrlOverBrowserUrl()
     {
-        string upgradePath = Path.Combine(
-            TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "Upgrade.cs");
-        string source = File.ReadAllText(upgradePath);
+        string source = UpgradeSourceText();
 
         int candidates = source.IndexOf(
             "private static IEnumerable<(string? Url, bool AcceptOctetStream)> DownloadCandidates",
@@ -230,9 +228,7 @@ public class UpgradeTests
     [Fact]
     public void DownloadTriesBothTlsModes()
     {
-        string upgradePath = Path.Combine(
-            TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "Upgrade.cs");
-        string source = File.ReadAllText(upgradePath);
+        string source = UpgradeSourceText();
 
         int method = source.IndexOf(
             "private static void DownloadFile(string url, string destination, bool useEmptySni, bool acceptOctetStream)",
@@ -254,9 +250,7 @@ public class UpgradeTests
     [Fact]
     public void ApiAssetUrlRequestsOctetStream()
     {
-        string upgradePath = Path.Combine(
-            TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "Upgrade.cs");
-        string source = File.ReadAllText(upgradePath);
+        string source = UpgradeSourceText();
 
         int candidates = source.IndexOf(
             "private static IEnumerable<(string? Url, bool AcceptOctetStream)> DownloadCandidates",
@@ -472,7 +466,7 @@ public class UpgradeTests
     [Fact]
     public void TryApplyVerifiesDigestBeforeReplacing()
     {
-        string source = File.ReadAllText(UpgradeSourcePath());
+        string source = UpgradeSourceText();
 
         int apply = source.IndexOf("public static bool TryApply(", StringComparison.Ordinal);
         Assert.True(apply >= 0, "未找到 TryApply");
@@ -493,7 +487,7 @@ public class UpgradeTests
     {
         string transport = File.ReadAllText(
             Path.Combine(TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "HttpTransport.cs"));
-        string upgrade = File.ReadAllText(UpgradeSourcePath());
+        string upgrade = UpgradeSourceText();
 
         Assert.Contains("AllowAutoRedirect = followRedirects", transport, StringComparison.Ordinal);
         Assert.Contains("followRedirects: false", upgrade, StringComparison.Ordinal);
@@ -539,7 +533,7 @@ public class UpgradeTests
     [Fact]
     public void AutoUpdateIsGatedByAuthenticatedMetadata()
     {
-        string source = File.ReadAllText(UpgradeSourcePath());
+        string source = UpgradeSourceText();
 
         int gate = source.IndexOf("CanAutoUpdate(check.Authenticated", StringComparison.Ordinal);
         int download = source.IndexOf("DownloadPendingUpdate(info, silent: true)", StringComparison.Ordinal);
@@ -556,7 +550,7 @@ public class UpgradeTests
     [Fact]
     public void MetadataIsAuthenticatedOnlyOverStandardTls()
     {
-        string source = File.ReadAllText(UpgradeSourcePath());
+        string source = UpgradeSourceText();
 
         int standard = source.IndexOf("FetchLatestRelease(useEmptySni: false)", StringComparison.Ordinal);
         int emptySni = source.IndexOf("FetchLatestRelease(useEmptySni: true)", StringComparison.Ordinal);
@@ -608,7 +602,7 @@ public class UpgradeTests
     [Fact]
     public void GuideToReleasesPageUsesChosenUrlNotRawHtmlUrl()
     {
-        string source = File.ReadAllText(UpgradeSourcePath());
+        string source = UpgradeSourceText();
 
         int guide = source.IndexOf("private static bool GuideToReleasesPage", StringComparison.Ordinal);
         Assert.True(guide >= 0, "Upgrade.cs 中未找到 GuideToReleasesPage");
@@ -621,8 +615,15 @@ public class UpgradeTests
         Assert.DoesNotContain("info.HtmlUrl ??", body, StringComparison.Ordinal);
     }
 
-    private static string UpgradeSourcePath() =>
-        Path.Combine(TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services", "Upgrade.cs");
+    private static string UpgradeSourceText()
+    {
+        string services = Path.Combine(TestPaths.RepoRoot, "ArchivePasswordTestTool", "Services");
+        return File.ReadAllText(Path.Combine(services, "Upgrade.cs"))
+            + File.ReadAllText(Path.Combine(services, "UpgradeTransport.cs"))
+            + File.ReadAllText(Path.Combine(services, "UpgradeVersion.cs"))
+            + File.ReadAllText(Path.Combine(services, "UpgradeModels.cs"))
+            + File.ReadAllText(Path.Combine(services, "PendingUpdate.cs"));
+    }
 
     /// <summary>
     /// 重启参数 = 原参数原样 + 末尾一个 <see cref="PendingUpdate.RestartedFlag"/>。
