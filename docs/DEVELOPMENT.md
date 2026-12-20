@@ -1,6 +1,6 @@
 # 开发文档
 
-面向维护者的技术说明。使用方式见 [README](../README.md)。
+面向维护者的技术说明。使用方式见 [README](../README.md)。总览（项目设计 / 代码地图 / 进度）见 [PROJECT-OVERVIEW.md](PROJECT-OVERVIEW.md)。
 
 ## 项目结构
 
@@ -8,7 +8,12 @@
 ArchivePasswordTestTool/
 ├─ Program.cs        程序入口：启动模式路由 + 版本号（从程序集元数据读取）
 ├─ Acceleration/     已退役的旧加速实现（仅保留 ZipAesHashReader 给阶梯默认档判定、VolumeReader 给截断检测；旧 GPU 流程已由 Hashcat/ 取代）
-├─ Hashcat/          hashcat 后端：Export 8 模式导出、Install 下载/解压/定位、Prepare 输入准备、Run 执行与编排（见 docs/HASHCAT-BACKEND.md）
+├─ Hashcat/          hashcat 后端：Export 8 模式导出（HashcatExporter + 7z/RAR4/RAR5/ZIP 导出器）、
+│                    Install 下载/解压/定位（HashcatInstaller / HashcatInstallLocator / ArchiveExtractor）、
+│                    Prepare 输入准备（HashcatPreparation / HashcatDictionaryFile）、
+│                    Run 执行与编排（HashcatRunner / HashcatBackend / HashcatDownloadConsent）、
+│                    根级 HashcatMode / HashcatExport / HashcatSession（结果模型）/ HashcatAdvisor / HashcatDeviceProbe
+│                    （见 docs/HASHCAT-BACKEND.md）
 ├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance / ExitCodes / ConfigFile）
 ├─ Candidates/     候选生成：ICandidateSource / ICandidateCursor 契约与各种源
 │                    （Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、
@@ -20,7 +25,8 @@ ArchivePasswordTestTool/
 ├─ Formats/          归档结构解析：ContentSignature（文件格式签名表）、
 │                    ZipCentralDirectory / ZipEntryReader（ZIP 中央目录与条目）、
 │                    SevenZipHeaderReader（7z 头：明文头与 LZMA 编码头、多 folder 与子流映射、
-│                    Copy 判据 / 材料布局）、
+│                    Copy 判据 / 材料布局；`SevenZipHeaderReader.Hashcat.cs` 提供 hash 导出布局与 TryReadHashLayout）、
+│                    Crc32（导出层用）、
 │                    LzmaDecoder（只用来展开 7z 的编码头）、LogicalFileStream（分卷拼成逻辑流）、
 │                    Rar4HeaderReader（RAR4 块链与首个加密文件条目）、
 │                    Rar5HeaderReader（RAR5 变长整数头链与加密记录）
@@ -41,7 +47,7 @@ ArchivePasswordTestTool/
 │                    PasswordDictionary（多字典合并）、DictionaryEncoding（字典编码探测）、
 │                    DictionaryPlanner（-D 目录展开 / -DictOrder 排序）、DictHistory（命中率历史）、
 │                    ArchiveSelection（-Exclude/-Ext）与 ArchiveFileList（-FileList）、
-│                    ResultsWriter、HttpTransport、Upgrade、OnlineService、
+│                    ResultsWriter、HttpTransport、GitHubRelease / GitHubAuth / AssetDownloader / RedirectPolicy、Upgrade、OnlineService、CostEstimate（慢速解码预警）、
 │                    Ledger（-Json 账本：状态口径/原子写/逐包重写）、SelfCheck（-Check 环境自检）、
 │                    Scanner（-Scan 只读扫描）、RunLog（-Log 运行日志）、TransientRetry（只读判读的瞬时重试）、
 │                    Resume（-Resume 断点续跑：账本读取 / 阶段过滤 / 轨迹合并 / 字典指纹）

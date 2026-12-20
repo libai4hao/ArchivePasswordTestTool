@@ -344,7 +344,7 @@ AOT 需本机装有 MSVC 链接器（Visual Studio「使用 C++ 的桌面开发�
 ## 开发
 
 架构说明、测试、多语言资源约定、CI 与发布流程：
-见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
+见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)；项目设计、代码地图与进度的汇总见 [docs/PROJECT-OVERVIEW.md](docs/PROJECT-OVERVIEW.md)。
 
 ```text
 dotnet test
