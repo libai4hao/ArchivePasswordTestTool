@@ -185,7 +185,9 @@ public sealed class ArchiveTruncationTests(TestDataFixture fixture) : IDisposabl
             new SilentTestOutput());
 
         Assert.Equal(1, exitCode);
-        Assert.Contains((new FileInfo(fixture.Archive("Secret.7z")).Length + 8192).ToString(), output);
+        string expectedLength = (new FileInfo(fixture.Archive("Secret.7z")).Length + 8192).ToString();
+        // 断言失败时把完整输出带出来：CI 偶发失败能直接看到是「未识别格式」「7z 报错」还是数字被换行拆开
+        Assert.True(output.Contains(expectedLength, StringComparison.Ordinal), $"expected length={expectedLength}, exit={exitCode}\n{output}");
     }
 
     private string WithLeadingJunk(string sourceName, string targetName, int junkBytes)
