@@ -7,7 +7,7 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 本机全量测试（Debug） | 1041 总数 / 1022 通过 / 19 跳过 / 0 失败 |
+| 本机全量测试（Debug） | 1058 总数 / 1039 通过 / 19 跳过 / 0 失败 |
 | Release 构建 | 0 警告 0 错误 |
 | Native AOT publish + UPX | 5,077,504 字节，`-Check` 退出码 0（M0 首轮实测） |
 | 远端 CI | run `50658048364`、`50660077378` 失败于历史 junk 前缀偶发用例；补诊断后 `50661074803`、`50661959006` 及 3 个临时分支并行运行共 5 次全部通过，无 Node.js 20 弃用警告 |
@@ -61,12 +61,21 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 | `ledger_extract` | `-D DictOK.txt -F Secret.7z -Json ledger.json -Log run.log -X out -NoGpu -NoQuery -NoFallback -NoReport` | 0 | `ledger.json`（schemaVersion=2）、`run.log`、`out/Secret/Payload.bin`（目录产物） |
 | `scan` | `-Scan -F Secret.7z -NoQuery -Json scan.json -Log scan.log` | 0 | `scan.json`、`scan.log` |
 
-归一化规则（脚本内置，两次连续采集已验证 31 个文件逐字节一致）：
+归一化规则（脚本内置，自动校验覆盖 6 个场景共 30 个快照文件）：
 
 - 工作目录替换为 `<WORK>`、仓库根替换为 `<REPO>`、其余绝对路径替换为 `<PATH>`；
 - ISO 时间戳替换为 `<TIMESTAMP>`、耗时替换为 `<ELAPSED>` / `<SECONDS>`、速度替换为 `<N> passwords/s`；
 - 账本中的 `targetIdentity` 与旧版 `dictionaryFingerprint` 替换为占位符（分别依赖随机夹具内容与路径/写入时刻）；候选计划指纹、字典内容摘要与阶段输入指纹保留原值，用于观察行为变化；
+- `-Check` 报告中的 hashcat 安装详情替换为 `<ENV>`、CPU 核数/并行上限替换为 `<N>`，避免跨机器环境差异造成误报；
 - 连续空格折叠为单空格、表格横线折叠，避免路径长度不同导致边框宽度漂移；文本产物的 `artifacts.txt` 记录归一化后的字节数。
+
+自动校验（CI 已接入，位于 `Test` 之后）：
+
+```powershell
+pwsh -NoProfile -File build\capture-m0-baseline.ps1 -Verify
+```
+
+校验模式把本次采集写到临时目录，与 `docs/baseline/cli` 逐文件比对，任一文件缺失/多出/内容不一致即非零退出并打印差异。
 
 刷新方式：
 
@@ -74,7 +83,26 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 dotnet build ArchivePasswordTestTool.sln -c Release
 dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -c Debug --no-build --filter "FullyQualifiedName~FormatDetectionTests"
 pwsh -File build\capture-m0-baseline.ps1
+pwsh -NoProfile -File build\capture-m0-baseline.ps1 -Verify
 git diff -- docs/baseline
 ```
 
-> 快照用于观察重构前后的行为漂移，不替代分层测试与 CI；若确属预期的行为变更（如 P0 安全策略调整），应与代码改动一起审阅并提交基线更新。
+> 快照是 CI 行为契约门禁；若确属预期的行为变更（如 P0 安全策略调整），应与代码改动一起审阅并提交基线更新。golden fixtures 哈希仍只作参考快照，不参与门禁。
+
+## 5. 轻量性能烟测
+
+- 脚本：`build/measure-perf-smoke.ps1`（Release 构建 + 已生成 TestData；每个场景预热 1 次，测量 5 次，取中位数与峰值工作集最大采样值）。
+- 当前参考记录：`docs/baseline/perf-smoke.json`（2026-12-21，16 逻辑核）：
+
+| 场景 | 中位耗时 | 峰值工作集 |
+| --- | ---: | ---: |
+| `hit_wordlist` | 283.8 ms | 43.2 MB |
+| `miss_wordlist` | 322.0 ms | 45.0 MB |
+| `scan` | 182.7 ms | 36.3 MB |
+
+- 这是非 CI 门禁的参考基线，耗时受机器负载影响；用于 M2–M4 结构性重构前后对比，明显退化时再排查。刷新命令：
+
+```powershell
+dotnet build ArchivePasswordTestTool.sln -c Release
+pwsh -NoProfile -File build\measure-perf-smoke.ps1 -OutFile docs\baseline\perf-smoke.json
+```

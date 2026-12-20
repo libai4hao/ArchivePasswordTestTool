@@ -97,7 +97,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 - 样本由 `TestDataFixture` 幂等生成到 `TestData/`（不入库）；需要 7-Zip CLI 生成样本。
 - RAR 用例不再需要 WinRAR：样本由 `Infrastructure/Rar5ArchiveWriter` 纯托管合成（固定盐/IV，字节可复现），CI 上同样执行。
 - GPU 标定用例受 `APTT_HASHCAT` 门控（指向 hashcat ≥ 8.1.0 的 exe），CI 无 hashcat 时自动跳过；其余 hashcat 逻辑/导出/定位/参数测试离线运行。
-- 当前基线：**1041 总数 / 1022 通过 / 19 跳过 / 0 失败**（2026-12-21，M1 后 + 格式探测尾部越界修复与 4 条回归用例；2.12.1 发布基线为 938 通过 / 19 跳过，配置 `APTT_HASHCAT` 后为 952 通过 / 5 跳过，2.12.0-Release：hashcat 8 模式导出与后端、安装定位/版本门槛、CostEstimate 慢速预警、分卷流、2.11 核销；原 792/5 于 2026-12-11），含 7z/ZIP/RAR 三形态截断检测、前置杂数据与 SFX 的截断判定、ZIP64 结束记录越界、瞬时占用重试语义（`TransientRetry`）、`-SeparateArchive`、自更新退出时机与「发布页地址只采信认证通道 https `html_url`」、`-Json` 账本 / `-StrictExitCodes` / `-Check`、`-DictOrder`（含命中率历史）/ `-D` 目录 / `-Exclude`/`-Ext`/`-FileList` / `-Config` / `-Log` / `-Scan` / `-Resume` 断点续跑（含端到端两次真跑）、7z Copy / RAR4 / ZipCrypto 三档快筛（含多文件 store、部分加密不建探针、RAR4 大样本加速比）、GPU 掩码（`-Mask` 走 `-a 3`，CPU 与 GPU 两条路径都有用例）、PoW 算法层与材料提取、在线共享新契约；5 个跳过的重型基准用 `APTT_HEAVY_TESTS=1` 手动跑。
+- 当前基线：**1058 总数 / 1039 通过 / 19 跳过 / 0 失败**（2026-12-21，M1 后 + 格式探测尾部越界修复 + M1.5 架构/失败分类契约；2.12.1 发布基线为 938 通过 / 19 跳过，配置 `APTT_HASHCAT` 后为 952 通过 / 5 跳过，2.12.0-Release：hashcat 8 模式导出与后端、安装定位/版本门槛、CostEstimate 慢速预警、分卷流、2.11 核销；原 792/5 于 2026-12-11），含 7z/ZIP/RAR 三形态截断检测、前置杂数据与 SFX 的截断判定、ZIP64 结束记录越界、瞬时占用重试语义（`TransientRetry`）、`-SeparateArchive`、自更新退出时机与「发布页地址只采信认证通道 https `html_url`」、`-Json` 账本 / `-StrictExitCodes` / `-Check`、`-DictOrder`（含命中率历史）/ `-D` 目录 / `-Exclude`/`-Ext`/`-FileList` / `-Config` / `-Log` / `-Scan` / `-Resume` 断点续跑（含端到端两次真跑）、7z Copy / RAR4 / ZipCrypto 三档快筛（含多文件 store、部分加密不建探针、RAR4 大样本加速比）、GPU 掩码（`-Mask` 走 `-a 3`，CPU 与 GPU 两条路径都有用例）、PoW 算法层与材料提取、在线共享新契约；5 个跳过的重型基准用 `APTT_HEAVY_TESTS=1` 手动跑。
 - 重型基准实测、golden fixtures SHA-256 清单与主要 CLI 场景行为快照见 [`docs/BASELINE.md`](BASELINE.md)；采集脚本为 `build/capture-m0-baseline.ps1`。
 
 ## 6. 发布检查清单
@@ -129,4 +129,5 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 | 没有 UPX 压缩 | `tools\upx\upx.exe` 缺失；按需放入，或忽略（产物约 11 MB） |
 | GPU 面板显示 CPU | 检查工具目录/版本/字典阈值；见 [使用手册](USER_GUIDE.md#8-gpu-加速) |
 | GPU 跑一会回退 CPU | 看程序输出的原因；hashcat 版本过旧（需 ≥ 8.1.0）、模式不全或工具缺失 |
+
 

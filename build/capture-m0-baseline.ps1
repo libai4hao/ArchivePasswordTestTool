@@ -27,7 +27,9 @@
 param(
     [string]$RepoRoot = '',
     [string]$Exe = '',
-    [string]$OutDir = ''
+    [string]$OutDir = '',
+    [switch]$Verify,
+    [string]$ReferenceDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,7 +50,19 @@ if ([string]::IsNullOrEmpty($Exe)) {
     $Exe = Join-Path $RepoRoot 'ArchivePasswordTestTool\bin\Release\net10.0\ArchivePasswordTestTool.exe'
 }
 if ([string]::IsNullOrEmpty($OutDir)) {
-    $OutDir = Join-Path $RepoRoot 'docs\baseline'
+    if ($Verify) {
+        # 校验模式把本次采集写到临时目录，不覆盖仓库里的参考快照
+        $OutDir = Join-Path ([IO.Path]::GetTempPath()) ('aptt-baseline-verify-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    }
+    else {
+        $OutDir = Join-Path $RepoRoot 'docs\baseline'
+    }
+}
+if ($Verify -and [string]::IsNullOrEmpty($ReferenceDir)) {
+    $ReferenceDir = Join-Path $RepoRoot 'docs\baseline'
+}
+if ($Verify -and -not (Test-Path -LiteralPath (Join-Path $ReferenceDir 'cli'))) {
+    throw "未找到 CLI 行为参考快照：$ReferenceDir\cli"
 }
 if (-not (Test-Path -LiteralPath $Exe)) {
     throw "未找到主程序：$Exe（先执行 dotnet build ArchivePasswordTestTool.sln -c Release）"
@@ -146,6 +160,11 @@ function ConvertTo-CommonNormalizedText {
     # 进度行属于交互渲染噪音，快照中剔除
     $result = [regex]::Replace($result, '(?m)^\s*Testing password: \d+%\s*$', '')
 
+    # -Check 报告包含本机环境细节：hashcat 是否安装/版本、CPU 核数，跨机器必然不同；
+    # 只保留「自检能正常完成」的结构，不比较这些环境值
+    $result = [regex]::Replace($result, '(?s)\[check\] hashcat:.*?(?=\n\[check\] CPU:)', '[check] hashcat: <ENV>')
+    $result = [regex]::Replace($result, '(?m)^\[check\] CPU: \d+ logical cores, parallelism cap \d+\s*$', '[check] CPU: <N> logical cores, parallelism cap <N>')
+
     return $result
 }
 
@@ -206,23 +225,28 @@ function ConvertTo-NormalizedRunLog {
 
 # ---------- 1. golden fixtures SHA-256 ----------
 
-$goldenLines = New-Object System.Collections.Generic.List[string]
-$topLevelFiles = Get-ChildItem -LiteralPath $testData -File |
-    Where-Object { $_.Name -ne 'aptt-failures.jsonl' } |
-    Sort-Object Name
-foreach ($file in $topLevelFiles) {
-    $relative = $file.Name
-    $goldenLines.Add((Get-TextHash -Path $file.FullName) + '  ' + $relative)
-}
-$multiPayload = Join-Path $testData 'MultiPayload'
-if (Test-Path -LiteralPath $multiPayload) {
-    foreach ($file in (Get-ChildItem -LiteralPath $multiPayload -File | Sort-Object Name)) {
-        $relative = 'MultiPayload/' + $file.Name
+if (-not $Verify) {
+    $goldenLines = New-Object System.Collections.Generic.List[string]
+    $topLevelFiles = Get-ChildItem -LiteralPath $testData -File |
+        Where-Object { $_.Name -ne 'aptt-failures.jsonl' } |
+        Sort-Object Name
+    foreach ($file in $topLevelFiles) {
+        $relative = $file.Name
         $goldenLines.Add((Get-TextHash -Path $file.FullName) + '  ' + $relative)
     }
-}
+    $multiPayload = Join-Path $testData 'MultiPayload'
+    if (Test-Path -LiteralPath $multiPayload) {
+        foreach ($file in (Get-ChildItem -LiteralPath $multiPayload -File | Sort-Object Name)) {
+            $relative = 'MultiPayload/' + $file.Name
+            $goldenLines.Add((Get-TextHash -Path $file.FullName) + '  ' + $relative)
+        }
+    }
 
-Write-Utf8File -Path (Join-Path $OutDir 'golden-fixtures.sha256.txt') -Text (($goldenLines -join "`n") + "`n")
+    Write-Utf8File -Path (Join-Path $OutDir 'golden-fixtures.sha256.txt') -Text (($goldenLines -join "`n") + "`n")
+}
+else {
+    $goldenLines = @()
+}
 
 # ---------- 2. CLI 行为快照 ----------
 
@@ -345,4 +369,59 @@ finally {
     Remove-Item Env:\NO_COLOR -ErrorAction SilentlyContinue
 }
 
-Write-Host ("已采集 golden 夹具 {0} 项，CLI 场景 {1} 个 -> {2}" -f $goldenLines.Count, $scenarios.Count, $OutDir)
+if ($Verify) {
+    $referenceCli = Join-Path $ReferenceDir 'cli'
+    $actualCli = Join-Path $OutDir 'cli'
+    $referenceFiles = @(Get-ChildItem -LiteralPath $referenceCli -Recurse -File | Sort-Object FullName)
+    $actualFiles = @(Get-ChildItem -LiteralPath $actualCli -Recurse -File | Sort-Object FullName)
+
+    $referenceRel = @{}
+    foreach ($file in $referenceFiles) {
+        $referenceRel[$file.FullName.Substring($referenceCli.Length).TrimStart('\').Replace('\', '/')] = $file.FullName
+    }
+    $actualRel = @{}
+    foreach ($file in $actualFiles) {
+        $actualRel[$file.FullName.Substring($actualCli.Length).TrimStart('\').Replace('\', '/')] = $file.FullName
+    }
+
+    $mismatches = New-Object System.Collections.Generic.List[string]
+    foreach ($rel in ($referenceRel.Keys | Sort-Object)) {
+        if (-not $actualRel.ContainsKey($rel)) {
+            $mismatches.Add("缺少产物：$rel")
+            continue
+        }
+        $expectedText = [IO.File]::ReadAllText($referenceRel[$rel], [System.Text.Encoding]::UTF8)
+        $actualText = [IO.File]::ReadAllText($actualRel[$rel], [System.Text.Encoding]::UTF8)
+        if ($expectedText -cne $actualText) {
+            $mismatches.Add("内容不一致：$rel")
+            $diff = @(Compare-Object ($expectedText -split "`n") ($actualText -split "`n") -SyncWindow 3)
+            foreach ($line in ($diff | Select-Object -First 12)) {
+                $sign = if ($line.SideIndicator -eq '<=') { '  参考' } else { '  实际' }
+                $mismatches.Add($sign + ' | ' + $line.InputObject)
+            }
+            if ($diff.Count -gt 12) {
+                $mismatches.Add("  ... 其余 $($diff.Count - 12) 行差异省略")
+            }
+        }
+    }
+    foreach ($rel in ($actualRel.Keys | Sort-Object)) {
+        if (-not $referenceRel.ContainsKey($rel)) {
+            $mismatches.Add("多出产物：$rel")
+        }
+    }
+
+    if ($mismatches.Count -gt 0) {
+        Write-Host "CLI 行为快照校验失败：$($mismatches.Count) 处差异（参考：$referenceCli）"
+        foreach ($item in $mismatches) { Write-Host $item }
+        throw "CLI 行为快照校验失败"
+    }
+
+    $verifiedCount = $referenceFiles.Count
+    if (Test-Path -LiteralPath $OutDir) {
+        Remove-Item -LiteralPath $OutDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host ("CLI 行为快照校验通过：{0} 个场景、{1} 个快照文件与参考一致" -f $scenarios.Count, $verifiedCount)
+}
+else {
+    Write-Host ("已采集 golden 夹具 {0} 项，CLI 场景 {1} 个 -> {2}" -f $goldenLines.Count, $scenarios.Count, $OutDir)
+}

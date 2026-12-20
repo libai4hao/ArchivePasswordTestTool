@@ -1,0 +1,34 @@
+{
+  "capturedAtUtc": "2026-12-20T19:40:53Z",
+  "config": "Release",
+  "iterations": 5,
+  "logicalCores": 16,
+  "os": "Microsoft Windows 10.0.26200",
+  "note": "轻量参考基线，非 CI 门禁；耗时受机器负载影响",
+  "scenarios": [
+    {
+      "scenario": "hit_wordlist",
+      "iterations": 5,
+      "medianMs": 283.8,
+      "minMs": 280.2,
+      "maxMs": 293.4,
+      "peakWorkingSetMB": 43.2
+    },
+    {
+      "scenario": "miss_wordlist",
+      "iterations": 5,
+      "medianMs": 322.0,
+      "minMs": 316.8,
+      "maxMs": 365.8,
+      "peakWorkingSetMB": 45.0
+    },
+    {
+      "scenario": "scan",
+      "iterations": 5,
+      "medianMs": 182.7,
+      "minMs": 174.8,
+      "maxMs": 204.1,
+      "peakWorkingSetMB": 36.3
+    }
+  ]
+}

@@ -95,6 +95,12 @@ runs:
           -c Release --no-build `
           --logger "trx;LogFileName=test-results.trx"
 
+    # 行为契约门禁：M0 采集的 6 个 CLI 场景（退出码、归一化输出、账本/日志/产物清单）
+    # 必须与 docs/baseline/cli 逐文件一致；-Check 中的 hashcat/CPU 等环境值已归一化。
+    - name: Verify CLI behavior baseline
+      shell: pwsh
+      run: pwsh -NoProfile -File build\capture-m0-baseline.ps1 -Verify
+
     # 形态 A（兼容形态，不对外发布，但必须保持可用）：单文件 + 裁剪 + bundle。
     # 保留这一步的理由：PublishTrimmed 与内置 COM 互操作的坑只在裁剪路径暴露，
     # 砍掉它就等于放弃对该形态的回归保护（用户仍可用 -p:PublishProfile 自行构建）。

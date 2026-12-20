@@ -1,4 +1,5 @@
 using ArchivePasswordTestTool.Candidates;
+using ArchivePasswordTestTool.Core;
 using ArchivePasswordTestTool.Hashcat;
 using ArchivePasswordTestTool.Proof;
 using ArchivePasswordTestTool.Properties;
@@ -47,10 +48,11 @@ namespace ArchivePasswordTestTool
         bool Resumed = false,
         string TargetIdentity = "",
         IReadOnlyList<LedgerVolume>? Volumes = null,
-        IReadOnlyCollection<string>? SkippedStageIds = null)
+        IReadOnlyCollection<string>? SkippedStageIds = null,
+        FailureKind FailureKind = FailureKind.None)
     {
-        public static TestOutcome Failed(string archivePath, string error) =>
-            new(archivePath, false, true, null, 0, TimeSpan.Zero, string.Empty, error);
+        public static TestOutcome Failed(string archivePath, string error, FailureKind kind = FailureKind.None) =>
+            new(archivePath, false, true, null, 0, TimeSpan.Zero, string.Empty, error, FailureKind: kind);
     }
 
     /// <summary>
@@ -110,7 +112,7 @@ namespace ArchivePasswordTestTool
             }
             catch (Exception ex)
             {
-                return TestOutcome.Failed(archivePath, ex.Message);
+                return TestOutcome.Failed(archivePath, ex.Message, FailureClassifier.Classify(ex));
             }
             finally
             {

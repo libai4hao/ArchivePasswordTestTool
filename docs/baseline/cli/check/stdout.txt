@@ -1,9 +1,7 @@
 Environment check — this run does not test any archive.
 [check] Version: 0.0.0
 [check] 7z.dll: <PATH> (loadable)
-[check] hashcat:
-<PATH>
-8.1.0 (cache)
-[check] CPU: 16 logical cores, parallelism cap 16
+[check] hashcat: <ENV>
+[check] CPU: <N> logical cores, parallelism cap <N>
 [check] UI language: invariant
 [check] Check finished.

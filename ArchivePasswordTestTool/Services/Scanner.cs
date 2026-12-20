@@ -1,3 +1,4 @@
+using ArchivePasswordTestTool.Core;
 using ArchivePasswordTestTool.Properties;
 using Spectre.Console;
 using System.Globalization;
@@ -72,7 +73,7 @@ namespace ArchivePasswordTestTool
                     errors++;
                     AnsiConsole.WriteLine(string.Format(
                         Resources.ScanError, archivePath, ex.Message));
-                    outcome = TestOutcome.Failed(archivePath, ex.Message);
+                    outcome = TestOutcome.Failed(archivePath, ex.Message, FailureClassifier.Classify(ex));
                 }
 
                 outcomes.Add(outcome);
