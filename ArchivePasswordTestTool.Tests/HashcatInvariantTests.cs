@@ -85,7 +85,7 @@ public sealed class HashcatInvariantTests : IDisposable
     [Fact]
     public void F4_StageTimeoutUsesCancellationRatherThanRuntimeFlag()
     {
-        string source = ReadSource("Services", "Runner.cs");
+        string source = ReadSource("Services", "CandidateExecutionService.cs");
         Assert.Contains("cts.CancelAfter(tl)", source, StringComparison.Ordinal);
         Assert.Contains("HashcatAttempt.TimedOut", source, StringComparison.Ordinal);
         Assert.Contains("HashcatAttempt.Failed or HashcatAttempt.Unavailable", source, StringComparison.Ordinal);
@@ -113,7 +113,7 @@ public sealed class HashcatInvariantTests : IDisposable
     [Fact]
     public void F7_UseHashcatSkipsFastFilterSoGpuGoesFirst()
     {
-        string source = ReadSource("Services", "Runner.cs");
+        string source = ReadSource("Services", "CandidateExecutionService.cs");
         Assert.Contains("bool skipFastFilter = explicitGpu && gpuCandidate && wordlistStage;", source, StringComparison.Ordinal);
         Assert.Contains("stage.FastFilterEligible && !skipFastFilter", source, StringComparison.Ordinal);
         Assert.Contains("DecideGpuDownload", source, StringComparison.Ordinal);
@@ -133,7 +133,7 @@ public sealed class HashcatInvariantTests : IDisposable
         Assert.False(Planner.IsGpuStageEligible(
             wordlistStage: true, maskStage: false, singleDictionarySource: true, explicitGpu: false, thresholdMet: false));
 
-        string source = ReadSource("Services", "Runner.cs");
+        string source = ReadSource("Services", "CandidateExecutionService.cs");
         Assert.Contains("Planner.IsGpuStageEligible(wordlistStage, maskStage, singleSourceDictionary, explicitGpu, gpuThresholdMet)", source, StringComparison.Ordinal);
     }
 
