@@ -499,6 +499,12 @@
   <data name="ExtractTargetNotEmpty" xml:space="preserve">
     <value>対象フォルダーが空でないため、解凍をスキップしました。-Overwrite で上書きするか、-X で別のフォルダーを指定してください。</value>
   </data>
+  <data name="ExtractReparsePoint" xml:space="preserve">
+    <value>解凍を中止しました：対象パスにリパースポイント（ジャンクションまたはシンボリックリンク）があります：{0}</value>
+  </data>
+  <data name="ExtractLimitExceeded" xml:space="preserve">
+    <value>解凍を中止しました：アーカイブが安全上限（{0}）を超えています。</value>
+  </data>
   <data name="RulesRequireDictionary" xml:space="preserve">
     <value>-Rules は辞書の単語を変換するオプションです。-D で辞書も指定してください。</value>
   </data>

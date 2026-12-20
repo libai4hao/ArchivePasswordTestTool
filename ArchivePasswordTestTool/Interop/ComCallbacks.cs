@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
+using ArchivePasswordTestTool.Properties;
 
 namespace ArchivePasswordTestTool
 {
@@ -431,26 +432,50 @@ namespace ArchivePasswordTestTool
     /// <summary>
     /// 真实落盘的输出流：把 7z 解出的数据写进 FileStream。
     /// 与测密用的 <see cref="DummyOutStream"/> 分开——后者在热路径上只回写 processedSize，绝不写盘。
+    /// 文件句柄由调用方（<see cref="ExtractToFileCallback"/>）经 <see cref="SafeExtraction.CreateNewFile"/> 打开，
+    /// 这里只负责写入并在出错时带回原因（COM 回调里不能抛托管异常）。
     /// </summary>
     [GeneratedComClass]
     internal sealed unsafe partial class FileOutStream : ISequentialOutStream, IDisposable
     {
         private readonly FileStream _stream;
+        private long _written;
 
-        public FileOutStream(string path)
+        public FileOutStream(FileStream stream)
         {
-            _stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+            _stream = stream;
         }
+
+        /// <summary>累计写入字节数（用于资源上限与实际体积统计）</summary>
+        public long WrittenBytes => _written;
+
+        /// <summary>写入失败原因（磁盘写满、超限等）；非空即表示该文件不可信</summary>
+        public string? Error { get; private set; }
 
         public int Write(byte* data, uint size, uint* processedSize)
         {
             int request = size > int.MaxValue ? int.MaxValue : (int)size;
             int written = 0;
 
-            if (request > 0 && data is not null)
+            try
             {
-                _stream.Write(new ReadOnlySpan<byte>(data, request));
-                written = request;
+                if (request > 0 && data is not null)
+                {
+                    _stream.Write(new ReadOnlySpan<byte>(data, request));
+                    written = request;
+                    _written += written;
+                }
+            }
+            catch (Exception ex)
+            {
+                // 不能让异常穿过 COM 边界；回失败 HRESULT 并记下原因，7z 会中止本次解压
+                Error ??= ex.Message;
+                if (processedSize is not null)
+                {
+                    *processedSize = (uint)written;
+                }
+
+                return unchecked((int)0x80004005);
             }
 
             if (processedSize is not null)
@@ -466,34 +491,43 @@ namespace ArchivePasswordTestTool
 
     /// <summary>
     /// 解压到文件的回调（独立于测密回调 <see cref="TestExtractCallback"/>）。
-    /// 持有 <see cref="IInArchive"/> 引用以便在 GetStream 里按 index 查 kpidPath / kpidIsFolder，
-    /// 经 <see cref="MemberPathGuard"/> 校验后建目录或 <see cref="FileOutStream"/>。
+    /// 持有 <see cref="IInArchive"/> 引用以便在 GetStream 里按 index 查 kpidPath / kpidIsFolder。
+    /// 所有路径都落在 <see cref="_destRoot"/>（唯一 staging 目录）内，经
+    /// <see cref="MemberPathGuard"/> 校验后再用 <see cref="SafeExtraction"/> 建目录 / 新建文件；
+    /// 链接/重解析点成员直接按非法成员处理，资源上限（文件数/单文件/总字节/深度/路径长度）超限即失败。
+    /// 每个成员在 <see cref="SetOperationResult"/> 结束时立刻释放句柄，不再攒到整包结束。
     /// 仅在主进程的真实解压（testMode=0）中使用。
     /// </summary>
     [GeneratedComClass]
     internal sealed unsafe partial class ExtractToFileCallback : IArchiveExtractCallback, ICryptoGetTextPassword
     {
+        private const uint FileAttributeReparsePoint = 0x400;
+
         private readonly IInArchive _archive;
         private readonly string _password;
         private readonly string _destRoot;
         private readonly bool _skipUnsafe;
-        private readonly List<FileOutStream> _streams = [];
+        private readonly ExtractLimits _limits;
 
+        private FileOutStream? _currentStream;
         private string? _currentTarget;
         private bool _currentIsFolder;
         private bool _currentSkipped;
+        private long _declaredTotal;
 
         public int FileCount;
         public long TotalBytes;
         public readonly List<string> Skipped = [];
         public string? Error;
 
-        public ExtractToFileCallback(IInArchive archive, string password, string destRoot, bool skipUnsafe)
+        public ExtractToFileCallback(
+            IInArchive archive, string password, string destRoot, bool skipUnsafe, ExtractLimits? limits = null)
         {
             _archive = archive;
             _password = password;
             _destRoot = destRoot;
             _skipUnsafe = skipUnsafe;
+            _limits = limits ?? new ExtractLimits();
         }
 
         public int SetTotal(ulong total) => 0;
@@ -503,6 +537,7 @@ namespace ArchivePasswordTestTool
         public int GetStream(uint index, out ISequentialOutStream? outStream, AskMode askExtractMode)
         {
             outStream = null;
+            DisposeCurrentStream();
             _currentTarget = null;
             _currentIsFolder = false;
             _currentSkipped = false;
@@ -519,66 +554,131 @@ namespace ArchivePasswordTestTool
                 return 0;
             }
 
+            // 链接/重解析点成员（symlink/junction）：按非法成员处理，绝不创建链接、绝不跟随
             string name = GetItemString(index, ItemPropId.Path);
+            if ((GetItemUInt32(index, ItemPropId.Attributes) & FileAttributeReparsePoint) != 0)
+            {
+                return RejectMember(name, $"link/reparse member: {name}");
+            }
+
             bool isFolder = GetItemBool(index, ItemPropId.IsFolder);
 
             if (!MemberPathGuard.TryResolve(name, _destRoot, out string target))
             {
-                Skipped.Add(name);
-                _currentSkipped = true;
-                if (!_skipUnsafe)
-                {
-                    Error ??= $"unsafe member path: {name}";
-                }
-                return 0; // outStream=null → 7z 跳过该成员
+                return RejectMember(name, $"unsafe member path: {name}");
+            }
+
+            // 深度 / 路径长度上限：畸形嵌套或超长路径会让清理与合并失控
+            string relative = Path.GetRelativePath(_destRoot, target);
+            int depth = relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries).Length;
+            if (depth > _limits.MaxDepth || target.Length > _limits.MaxPathLength)
+            {
+                return RejectMember(name, $"member exceeds path limits: {name}");
             }
 
             if (isFolder)
             {
-                Directory.CreateDirectory(target);
+                try
+                {
+                    SafeExtraction.EnsureDirectoryTree(_destRoot, target);
+                }
+                catch (Exception ex)
+                {
+                    return Fail(ex.Message);
+                }
+
                 _currentIsFolder = true;
                 return 0; // 目录无需输出流
             }
 
-            string? parent = Path.GetDirectoryName(target);
-            if (!string.IsNullOrEmpty(parent))
+            if (FileCount + 1 > _limits.MaxFiles)
             {
-                Directory.CreateDirectory(parent);
+                return Fail(Resources.ExtractLimitExceeded is { } limit
+                    ? string.Format(limit, "files")
+                    : "extract limit exceeded: files");
             }
 
-            var fileStream = new FileOutStream(target);
-            _streams.Add(fileStream);
-            outStream = fileStream;
-            _currentTarget = target;
-            return 0;
+            ulong itemSize = GetItemUInt64(index, ItemPropId.Size);
+            if (itemSize > (ulong)_limits.MaxSingleFileBytes)
+            {
+                return Fail(string.Format(Resources.ExtractLimitExceeded, "single-file-bytes"));
+            }
+
+            // 声明大小累加（防溢出：先比余量再相加）
+            long remaining = _limits.MaxTotalBytes - _declaredTotal;
+            if (itemSize > (ulong)Math.Max(0, remaining))
+            {
+                return Fail(string.Format(Resources.ExtractLimitExceeded, "total-bytes"));
+            }
+
+            _declaredTotal += (long)itemSize;
+
+            try
+            {
+                string? parent = Path.GetDirectoryName(target);
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    SafeExtraction.EnsureDirectoryTree(_destRoot, parent);
+                }
+
+                // CREATE_NEW + FILE_FLAG_OPEN_REPARSE_POINT + 句柄级复核：不覆盖、不跟随链接
+                FileStream file = SafeExtraction.CreateNewFile(target, _destRoot);
+                _currentStream = new FileOutStream(file);
+                outStream = _currentStream;
+                _currentTarget = target;
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                DisposeCurrentStream();
+                return Fail(ex.Message);
+            }
         }
 
         public int PrepareOperation(AskMode askExtractMode) => 0;
 
         public int SetOperationResult(OperationResult operationResult)
         {
+            // 关键修复：每个成员结束立即释放句柄（旧实现攒到整包结束，多文件归档会同时占 N 个句柄）
+            FileOutStream? stream = _currentStream;
+            _currentStream = null;
+            long written = stream?.WrittenBytes ?? 0;
+            string? streamError = stream?.Error;
+            try
+            {
+                stream?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                streamError ??= ex.Message;
+            }
+
             if (_currentSkipped)
             {
                 return 0;
             }
 
+            if (streamError is not null)
+            {
+                return Fail(streamError);
+            }
+
             if (operationResult != OperationResult.OK)
             {
-                Error ??= $"extract failed (operation result {operationResult})";
-                return 0;
+                return Fail($"extract failed (operation result {operationResult})");
             }
 
             if (!_currentIsFolder && _currentTarget is not null)
             {
+                // 实际写出字节也要受总上限约束（归档声明大小可能撒谎）
+                if (written > _limits.MaxTotalBytes - TotalBytes)
+                {
+                    return Fail(string.Format(Resources.ExtractLimitExceeded, "total-bytes"));
+                }
+
                 FileCount++;
-                try
-                {
-                    TotalBytes += new FileInfo(_currentTarget).Length;
-                }
-                catch (IOException)
-                {
-                    // 文件刚写完即被占用等极端情况：体积统计略偏差不影响解压正确性
-                }
+                TotalBytes += written;
+                _currentTarget = null;
             }
 
             return 0;
@@ -592,11 +692,33 @@ namespace ArchivePasswordTestTool
 
         public void Cleanup()
         {
-            foreach (var stream in _streams)
+            DisposeCurrentStream();
+        }
+
+        /// <summary>非法成员：按 -StrictMembers 决定跳过该成员还是整包失败</summary>
+        private int RejectMember(string name, string reason)
+        {
+            Skipped.Add(name);
+            _currentSkipped = true;
+            if (!_skipUnsafe)
             {
-                stream.Dispose();
+                Error ??= reason;
             }
-            _streams.Clear();
+
+            return 0; // outStream=null → 7z 跳过该成员
+        }
+
+        private int Fail(string message)
+        {
+            Error ??= message;
+            _currentSkipped = true;
+            return unchecked((int)0x80004005);
+        }
+
+        private void DisposeCurrentStream()
+        {
+            _currentStream?.Dispose();
+            _currentStream = null;
         }
 
         private string GetItemString(uint index, ItemPropId prop)
@@ -622,6 +744,25 @@ namespace ArchivePasswordTestTool
             {
                 _archive.GetProperty(index, prop, ref value);
                 return value.Bool;
+            }
+            finally
+            {
+                value.Clear();
+            }
+        }
+
+        private uint GetItemUInt32(uint index, ItemPropId prop)
+        {
+            return (uint)GetItemUInt64(index, prop);
+        }
+
+        private ulong GetItemUInt64(uint index, ItemPropId prop)
+        {
+            PropVariant value = new();
+            try
+            {
+                _archive.GetProperty(index, prop, ref value);
+                return value.UInt64;
             }
             finally
             {

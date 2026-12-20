@@ -8,8 +8,10 @@ namespace ArchivePasswordTestTool
     /// 但在 Windows 上会导致写交换数据流、写设备挂起或规范化后绕过前缀比对。
     /// </para>
     /// <para>
-    /// 限制：GetFullPath 不解析 junction/reparse point；若解压根本身位于重解析点下，
-    /// 前缀校验理论上可被绕（概率低，"非空目标停手"已覆盖多数场景）。首期不做重解析点解析。
+    /// 限制：<c>GetFullPath</c> 不解析 junction/reparse point。本类只做「字符串级」成员名校验，
+    /// 重解析点的真实防护在写盘原语 <see cref="SafeExtraction"/>：解压先落到新建的唯一 staging 目录，
+    /// 逐层复核无重解析点，文件用 CREATE_NEW + FILE_FLAG_OPEN_REPARSE_POINT 打开并做句柄级最终路径复核，
+    /// 全部成功后再合并进目标目录。
     /// </para>
     /// </summary>
     internal static class MemberPathGuard

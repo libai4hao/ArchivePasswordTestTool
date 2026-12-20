@@ -31,7 +31,9 @@ ArchivePasswordTestTool/
 │                    Rar4HeaderReader（RAR4 块链与首个加密文件条目）、
 │                    Rar5HeaderReader（RAR5 变长整数头链与加密记录）
 ├─ Interop/          7-Zip 原生互操作：COM 契约与回调、库加载、格式检测（含前置杂数据扫描）、Windows API 汇集、
-│                    CPU 拓扑（CpuTopology）、内嵌 7z.dll 的提取（EmbeddedSevenZip）、解压成员路径护栏（MemberPathGuard）、
+│                    CPU 拓扑（CpuTopology）、内嵌 7z.dll 的提取（EmbeddedSevenZip）、
+│                    解压成员路径护栏（MemberPathGuard）、安全落盘原语（SafeExtraction：重解析点检查 /
+│                    staging 合并 / CREATE_NEW + 句柄级复核）、
 │                    SevenZipAesKeyDerivation / Rar4KeyDerivation（快筛用的 7zAES 与 RAR4 密钥派生，走 CNG）
 ├─ Proof/            在线共享防伪（PoW）：Argon2d / Blake2b / MemoryHardPow / MerkleCommitment、
 │                    PowSeed / ProofCanonical / ProofFormat / ProofMaterial（算法层）、
@@ -170,7 +172,7 @@ ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBat
 
 - `ArchiveContext.Extract` 经独立 COM 回调（`ComCallbacks.FileOutStream` / `ExtractToFileCallback`）逐成员写盘，`ExtractOutcome(Destination, FileCount, TotalBytes, Skipped, Error)`。
 - `MemberPathGuard.TryResolve` 写盘前判定成员名安全并解析出落在解压根内的绝对路径：照 archpass `extract.py`（统一分隔符、拒绝对路径/盘符、拒 `..`、前缀校验）+ Windows 特有规则（ADS 冒号、保留设备名、尾点/尾空格）。
-- **限制**：`GetFullPath` 不解析 junction/reparse point，解压根位于重解析点下时前缀校验理论上可被绕；首期不做重解析点解析。
+- **安全落盘（staging）**：解压先落到目标同级唯一目录 `.<名>.aptt-staging-<随机>`。目标路径（含祖先）逐层检查 junction/符号链接；文件用 `CREATE_NEW + FILE_FLAG_OPEN_REPARSE_POINT` 打开（不覆盖、不跟随链接），打开后按句柄 `GetFinalPathNameByHandleW` 复核真实路径仍在 staging 内；链接/重解析点成员按非法成员处理（`-StrictMembers` 整包失败）；每个成员在 `SetOperationResult` 立刻释放句柄；资源上限（文件数 / 单文件 / 总字节声明+实际 / 深度 64 / 路径长度 1024，CLI 可配文件数与 MB 上限）超限即失败；全部成功后再合并进目标目录，合并前再复核目标路径与已存在目标的重解析点；任何失败清理 staging（目标保持原样；`-Overwrite` 合并中途失败时已合并文件无法回滚）。Hashcat 安装包解压 `ArchiveExtractor` 复用同一套 `MemberPathGuard` + `SafeExtraction` 原语与资源上限。
 - 目标非空停手（`-Overwrite` 逐文件覆盖、不清空目录）；空间不足跳过；非法成员默认跳过（`-StrictMembers` 整包失败）。**解压失败不影响退出码**。
 
 ## 性能边界与隐式不变量
@@ -254,7 +256,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E2 | ⚠ 在线密码在 stage-0 测过后，wordlist 用 `Reset(null)` 仍会再测 | `Runner` / `Reset` | `L2` / `D3_ResetNull…` |
 | E3 | ⚠ `wordlist-rules` 的 `include_original=false` 去掉的是「独立原词 pass」，恒等规则仍会重产原词串；`Total` 是去重前上界 | `RulesSource` | `L3` |
 | E4 | 退出码：完成（含未找到/超时）= 0；包错误 = 1；`-Expect` 不一致 = 1；解压失败不改退出码 | `BatchRunner` / `Runner` | 既有 E2E + AOT 冒烟 |
-| E5 | 非空目标停手、空间不足跳过、非法成员默认跳过（`-StrictMembers` 整包失败） | `ArchiveContext.Extract` / `MemberPathGuard` | 既有 `ExtractionTests` |
+| E5 | 非空目标停手、空间不足跳过、非法成员默认跳过（`-StrictMembers` 整包失败）；安全落盘：目标/祖先/目标内重解析点拒绝、唯一 staging 新建不覆盖、句柄级复核真实路径、链接成员拒绝、每成员即时释放句柄、资源上限（文件数/单文件/总字节/深度/路径长度）、失败清理 staging、合并再复核、Hashcat 安装包解压共用护栏 | `ArchiveContext.Extract` / `MemberPathGuard` / `SafeExtraction` / `ComCallbacks.ExtractToFileCallback` / `ArchiveExtractor` | `ExtractionTests` / `ExtractionSecurityTests` / `MemberPathGuardTests` |
 | E6 | 分卷断档：只认第一分卷为入口（`.000`/`.001`/`.part1.rar`）；序列中间缺卷时**开测前**报错（退出码 1，点名缺失文件），不会跑完再报「未找到密码」；命名判据对齐 7-Zip `CSeqName`（2–9 位数字、位宽到顶自然变长 `.999`→`.1000`），全项目只有 `VolumeSet` 一份；**解压目录命名也走同一份规则**（`Options.ArchiveStem` → `VolumeSet.StripVolumeSuffix`），否则 `.0001` 这种能被识别成分卷、目录名里序号却剥不掉 | `VolumeSet` / `Options.ArchiveStem` / `Runner.RunCore` | `VolumeSetTests` / `VolumePathTests` / `ArchiveStemTests` |
 | E7 | 7z 截断/尾卷缺失：用 32 字节明文起始头的 `nextHeaderOffset/Size` 推算应有长度（**从格式检测给出的签名偏移起算**，SFX/前置杂数据同样成立），短于预期即报错（退出码 1，给出应有/实际字节数）；比预期长（夹带数据）不报 | `ArchiveTruncation` | `ArchiveTruncationTests` |
 | E8 | ZIP 截断/尾卷缺失：找 EOCD（中央目录结束记录），`归档起点 + EOCD 位置 + 22 + 注释长度` 或 `归档起点 + cdOffset + cdSize` 超过实际字节数即报错（退出码 1）；EOCD 整个消失时报「缺少结束记录」；ZIP64 在 EOCD64 取值并兼容「相对起点/文件绝对」两种偏移写法，解析不出则退回旧行为 | `ZipTruncation` / `Runner.RunCore` | `ZipTruncationTests` |
@@ -726,7 +728,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `ScanTests` / `BatchInputEndToEndTests` | P5/P2 端到端：`-Scan` 不测密码且账本 `status=scanned`、严格模式扫描错误 exit 3、`-Log` 可写；`-D` 目录、`-Ext`/`-Exclude` 过滤、`-FileList` 多条目、运行日志记录命中 |
 | `EmbeddedSevenZipTests` | 内嵌 `7z.dll` / 许可证存在性、提取落地尺寸、缓存复用、并发提取不互相踩踏 |
 | `EndToEndTests.EmbeddedSevenZipWorksWhenNoInstalledSevenZip` | 强制走内嵌 dll 时真的能解包破密（语言无关判据：exit 0 + ASCII 密码命中） |
-| `MemberPathGuardTests` / `ExtractionTests` | S1 解压成员路径护栏（绝对路径/`..`/ADS/设备名/尾点空格）与真实解包 |
+| `MemberPathGuardTests` / `ExtractionTests` / `ExtractionSecurityTests` | S1 解压成员路径护栏（绝对路径/`..`/ADS/设备名/尾点空格）与真实解包；安全解压（PR-2）：真机 junction 拦截（目标祖先/目标内部）、符号链接（本机允许时）、staging 失败清理、文件数/总字节/单文件上限、`CREATE_NEW` 不覆盖、句柄复核与合并拒绝重解析目标、CLI 接线与 `-ExtractMax*` 选项 |
 | `CursorTests` | S2 游标契约与并发用法（并发纯 Pop / 并发纯 PopBatch / 顺序混用） |
 | `CandidateSourceTests` / `StreamingCursorTests` / `OptionsGenerationTests` | S3 候选算法保真（掩码/区间/增量/规则/日期/内置库，期望值用真实 archpass 实测）与生成参数解析（含 `-Rules` 缺 `-D` 报错、`-Charset` 缺省 0-9 在前） |
 | `LadderTests` | S4 档位阶段表、NoFallback、显式候选优先、wordlist-rules 不含原词（Total=base×4）、`-Rules` 覆盖默认规则集、未知规则报错、ParseEffort |

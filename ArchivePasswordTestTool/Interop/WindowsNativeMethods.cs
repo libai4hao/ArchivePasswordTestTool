@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace ArchivePasswordTestTool
 {
@@ -455,6 +457,37 @@ namespace ArchivePasswordTestTool
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        // ---------- 文件系统（安全解压：句柄级重解析点校验） ----------
+
+        /// <summary>CreateFileW 需要的写权限</summary>
+        public const uint GenericWrite = 0x40000000;
+
+        /// <summary>CREATE_NEW：目标已存在（含同名符号链接/重解析点）即失败，绝不覆盖</summary>
+        public const uint CreateNew = 1;
+
+        public const uint FileAttributeNormal = 0x80;
+
+        /// <summary>打开目标本身而不是跟随重解析点：即使路径被换成符号链接也只打开链接节点</summary>
+        public const uint FileFlagOpenReparsePoint = 0x00200000;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern IntPtr CreateFileW(
+            string lpFileName,
+            uint dwDesiredAccess,
+            uint dwShareMode,
+            IntPtr lpSecurityAttributes,
+            uint dwCreationDisposition,
+            uint dwFlagsAndAttributes,
+            IntPtr hTemplateFile);
+
+        /// <summary>取句柄对应的最终落盘路径（用于确认文件确实落在 staging 根内）</summary>
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern uint GetFinalPathNameByHandleW(
+            SafeFileHandle hFile,
+            StringBuilder lpszFilePath,
+            uint cchFilePath,
+            uint dwFlags);
 
         // ---------- COM（PropVariant 生命周期） ----------
 

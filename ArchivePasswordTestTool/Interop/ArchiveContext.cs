@@ -11,8 +11,28 @@ namespace ArchivePasswordTestTool
     internal sealed class ArchivePasswordException(int hresult, Exception? innerException = null)
         : Exception($"Cannot open archive: wrong password or corrupted data (HRESULT 0x{hresult:X8}).", innerException);
 
-    /// <summary>解压选项：是否覆盖同名文件、是否跳过非法成员（false 时整包失败）。</summary>
-    internal sealed record ExtractOptions(bool Overwrite = false, bool SkipUnsafeMembers = true);
+    /// <summary>解压资源上限（防压缩炸弹/句柄与路径滥用）；默认值宽松，可用 CLI 选项覆盖</summary>
+    internal sealed record ExtractLimits(
+        int MaxFiles = 200_000,
+        long MaxTotalBytes = 200L * 1024 * 1024 * 1024,
+        long MaxSingleFileBytes = 50L * 1024 * 1024 * 1024,
+        int MaxPathLength = 1024,
+        int MaxDepth = 64)
+    {
+        public static ExtractLimits FromOptions(Options options) => new(
+            options.ExtractMaxFiles ?? 200_000,
+            (long)(options.ExtractMaxTotalMB ?? 204_800) * 1024 * 1024,
+            (long)(options.ExtractMaxFileMB ?? 51_200) * 1024 * 1024);
+    }
+
+    /// <summary>解压选项：是否覆盖同名文件、是否跳过非法成员（false 时整包失败）、资源上限。</summary>
+    internal sealed record ExtractOptions(
+        bool Overwrite = false,
+        bool SkipUnsafeMembers = true,
+        ExtractLimits? Limits = null)
+    {
+        internal ExtractLimits EffectiveLimits => Limits ?? new ExtractLimits();
+    }
 
     /// <summary>解压结果。Error 非空表示未解压或解压失败；破解成功与否由调用方另行判定。</summary>
     internal sealed record ExtractOutcome(
@@ -377,25 +397,50 @@ namespace ArchivePasswordTestTool
         /// <summary>
         /// 用找到的密码解压到 <paramref name="destination"/>。一律以密码新建上下文
         /// （header 加密包必须重开才能枚举条目，测密用的无密码实例不可复用）。
+        /// <para>
+        /// 安全落盘流程（v2）：目标路径逐层复核无重解析点 → 解到同级唯一 staging 目录
+        /// （新建不覆盖、句柄级复核落盘路径、资源上限）→ 全部成功后再合并进目标目录；
+        /// 任何一步失败都清理 staging，目标目录保持原样（覆盖模式下已合并的文件无法回滚）。
         /// 非空目标默认停手；写盘前做磁盘空间预检。解压失败不影响破解结果，由调用方据 Error 另行上报。
+        /// </para>
         /// </summary>
         internal static ExtractOutcome Extract(
             string dllPath, string archivePath, string password, string destination, ExtractOptions options)
         {
+            ExtractLimits limits = options.EffectiveLimits;
+            string destFull = Path.GetFullPath(destination);
+            string? stagingFull = null;
+
             try
             {
                 using var context = new ArchiveContext(dllPath, archivePath, password);
                 long totalSize = context.Info.TotalSize;
 
-                bool nonEmpty = Directory.Exists(destination)
-                    && Directory.EnumerateFileSystemEntries(destination).Any();
+                // 目标路径（含祖先）不得含重解析点：GetFullPath 不解析 junction，前缀校验会被绕过
+                if (SafeExtraction.FindReparsePointOnPath(destFull) is { } bad)
+                {
+                    return new ExtractOutcome(
+                        destination, 0, 0, [], string.Format(Resources.ExtractReparsePoint, bad));
+                }
+
+                if (File.Exists(destFull))
+                {
+                    return new ExtractOutcome(destination, 0, 0, [], Resources.ExtractTargetNotEmpty);
+                }
+
+                bool nonEmpty = Directory.Exists(destFull)
+                    && Directory.EnumerateFileSystemEntries(destFull).Any();
                 if (nonEmpty && !options.Overwrite)
                 {
                     return new ExtractOutcome(destination, 0, 0, [], Resources.ExtractTargetNotEmpty);
                 }
 
-                Directory.CreateDirectory(destination);
-                string destFull = Path.GetFullPath(destination);
+                if (totalSize > limits.MaxTotalBytes)
+                {
+                    return new ExtractOutcome(
+                        destination, 0, 0, [],
+                        string.Format(Resources.ExtractLimitExceeded, "total-bytes"));
+                }
 
                 // 磁盘预检：解压后体积超出目标卷可用空间则不解压（破解结果仍为 Found）
                 string? root = Path.GetPathRoot(destFull);
@@ -408,8 +453,19 @@ namespace ArchivePasswordTestTool
                     }
                 }
 
+                // staging 与目标同级（同卷，合并退化为改名），随机名避免与用户目录/并发实例相撞
+                string parent = Path.GetDirectoryName(destFull) ?? root ?? destFull;
+                SafeExtraction.EnsureDirectoryTree(root ?? parent, parent);
+                string stagingName = "." + Path.GetFileName(destFull) + ".aptt-staging-" + Guid.NewGuid().ToString("N")[..12];
+                stagingFull = Path.Combine(parent, stagingName);
+                Directory.CreateDirectory(stagingFull);
+                if (SafeExtraction.IsReparsePoint(stagingFull))
+                {
+                    throw new ExtractionBlockedException($"staging directory is a reparse point: {stagingFull}");
+                }
+
                 var callback = new ExtractToFileCallback(
-                    context.archive, password, destFull, options.SkipUnsafeMembers);
+                    context.archive, password, stagingFull, options.SkipUnsafeMembers, limits);
                 try
                 {
                     // 0 = 真实解压（非测密）；null + 0xFFFFFFFF = 全部成员
@@ -417,6 +473,19 @@ namespace ArchivePasswordTestTool
                     string? error = hr != 0
                         ? callback.Error ?? $"extract HRESULT 0x{hr:X8}"
                         : callback.Error;
+
+                    if (error is null)
+                    {
+                        try
+                        {
+                            SafeExtraction.MergeStaging(stagingFull, destFull, options.Overwrite);
+                        }
+                        catch (Exception mergeError)
+                        {
+                            error = mergeError.Message;
+                        }
+                    }
+
                     return new ExtractOutcome(
                         destination, callback.FileCount, callback.TotalBytes, callback.Skipped, error);
                 }
@@ -428,6 +497,11 @@ namespace ArchivePasswordTestTool
             catch (Exception ex)
             {
                 return new ExtractOutcome(destination, 0, 0, [], ex.Message);
+            }
+            finally
+            {
+                // 成功时 staging 里的文件已移走（只剩空目录树）；失败时整棵清掉
+                SafeExtraction.TryDeleteDirectory(stagingFull);
             }
         }
 

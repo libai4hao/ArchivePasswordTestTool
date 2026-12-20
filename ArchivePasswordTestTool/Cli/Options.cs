@@ -67,6 +67,15 @@ namespace ArchivePasswordTestTool
         /// <summary>非法成员是否整包失败（-StrictMembers）；默认跳过该成员</summary>
         public bool StrictMembers { get; init; }
 
+        /// <summary>解压文件数上限（-ExtractMaxFiles）；默认 200000</summary>
+        public int? ExtractMaxFiles { get; init; }
+
+        /// <summary>解压总字节上限，MB（-ExtractMaxTotalMB）；默认 204800（200 GiB）</summary>
+        public int? ExtractMaxTotalMB { get; init; }
+
+        /// <summary>解压单文件上限，MB（-ExtractMaxFileMB）；默认 51200（50 GiB）</summary>
+        public int? ExtractMaxFileMB { get; init; }
+
         // ---- S3 候选生成参数（v3 §6.2）----
 
         /// <summary>-p（可重复）：字面候选，按给定顺序最先尝试</summary>
@@ -334,6 +343,9 @@ namespace ArchivePasswordTestTool
                 ExtractRoot = Arguments.GetParameter<string>(args, "X"),
                 ExtractOverwrite = HasFlag(args, "Overwrite"),
                 StrictMembers = HasFlag(args, "StrictMembers"),
+                ExtractMaxFiles = ParseOptionalInt(args, "ExtractMaxFiles"),
+                ExtractMaxTotalMB = ParseOptionalInt(args, "ExtractMaxTotalMB"),
+                ExtractMaxFileMB = ParseOptionalInt(args, "ExtractMaxFileMB"),
                 LiteralPasswords = Arguments.GetParameters(args, "p"),
                 Mask = Arguments.GetParameter<string>(args, "Mask"),
                 CustomCharsets =

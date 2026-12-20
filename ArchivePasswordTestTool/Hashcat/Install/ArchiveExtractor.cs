@@ -9,9 +9,9 @@ namespace ArchivePasswordTestTool.Hashcat
     {
         private readonly FileStream _stream;
 
-        public FileOutStream(string path)
+        public FileOutStream(FileStream stream)
         {
-            _stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 64 * 1024);
+            _stream = stream;
         }
 
         public int Write(byte* data, uint size, uint* processedSize)
@@ -67,10 +67,16 @@ namespace ArchivePasswordTestTool.Hashcat
         /// <summary>
         /// 解压到 <paramref name="targetDirectory"/>（会创建）。返回解出的文件数。
         /// 任一环节失败抛异常，由调用方清理目标目录。
+        /// <para>
+        /// 与主解压共用同一套安全落盘原语（<see cref="MemberPathGuard"/> + <see cref="SafeExtraction"/>）：
+        /// 拒绝 ADS/保留设备名/尾点尾空格/链接成员，逐层复核重解析点，新建不覆盖，句柄级复核落盘路径；
+        /// 并受 <see cref="ExtractLimits"/> 默认资源上限约束。
+        /// </para>
         /// </summary>
         public static int ExtractAll(string dllPath, string archivePath, string targetDirectory, Action<int>? onFile = null)
         {
-            _ = Directory.CreateDirectory(targetDirectory);
+            string rootFull = Path.GetFullPath(targetDirectory);
+            SafeExtraction.EnsureDirectoryTree(rootFull, rootFull);
 
             var library = SevenZipLibrary.GetShared(dllPath);
             Guid format = ArchiveFormatDetector.DetectArchiveFormat(archivePath).Format;
@@ -101,7 +107,7 @@ namespace ArchivePasswordTestTool.Hashcat
                     Marshal.ThrowExceptionForHR(hr);
                 }
 
-                var callback = new ExtractToDirectoryCallback(archive, targetDirectory, onFile);
+                var callback = new ExtractToDirectoryCallback(archive, rootFull, onFile);
                 try
                 {
                     // numItems = 0xFFFFFFFF 是 7-Zip 的「全部条目」约定
@@ -139,11 +145,15 @@ namespace ArchivePasswordTestTool.Hashcat
         [GeneratedComClass]
         private sealed unsafe partial class ExtractToDirectoryCallback : IArchiveExtractCallback
         {
+            private const uint FileAttributeReparsePoint = 0x400;
+
             private readonly IInArchive _archive;
             private readonly string _root;
             private readonly Action<int>? _onFile;
+            private readonly ExtractLimits _limits = new();
             private FileOutStream? _current;
             private string? _currentPath;
+            private long _declaredTotal;
 
             public ExtractToDirectoryCallback(IInArchive archive, string root, Action<int>? onFile)
             {
@@ -178,10 +188,17 @@ namespace ArchivePasswordTestTool.Hashcat
                     return unchecked((int)0x80004005);
                 }
 
-                string? full = SafeCombine(_root, relative);
-                if (full is null)
+                // 链接/重解析点成员：安装包不需要链接，直接整包失败（宁可失败也不创建链接）
+                if ((ReadUInt64(index, ItemPropId.Attributes) & FileAttributeReparsePoint) != 0)
                 {
-                    Error = new InvalidDataException($"条目路径越出目标目录，已中止：{relative}");
+                    Error = new ExtractionBlockedException($"条目是链接/重解析点，已中止：{relative}");
+                    return unchecked((int)0x80004005);
+                }
+
+                // 与主解压同一套成员路径护栏（ADS/设备名/尾点尾空格/.. 全部拦下）
+                if (!MemberPathGuard.TryResolve(relative, _root, out string full))
+                {
+                    Error = new ExtractionBlockedException($"条目路径越出目标目录，已中止：{relative}");
                     return unchecked((int)0x80004005);
                 }
 
@@ -189,17 +206,35 @@ namespace ArchivePasswordTestTool.Hashcat
                 {
                     if (ReadBool(index, ItemPropId.IsFolder))
                     {
-                        _ = Directory.CreateDirectory(full);
+                        SafeExtraction.EnsureDirectoryTree(_root, full);
                         return 0;
                     }
+
+                    if (ExtractedFiles + 1 > _limits.MaxFiles)
+                    {
+                        Error = new InvalidDataException($"解压条目数超过上限（{_limits.MaxFiles}）。");
+                        return unchecked((int)0x80004005);
+                    }
+
+                    ulong itemSize = ReadUInt64(index, ItemPropId.Size);
+                    long remaining = _limits.MaxTotalBytes - _declaredTotal;
+                    if (itemSize > (ulong)_limits.MaxSingleFileBytes
+                        || itemSize > (ulong)Math.Max(0, remaining))
+                    {
+                        Error = new InvalidDataException($"解压体积超过安全上限（{relative}）。");
+                        return unchecked((int)0x80004005);
+                    }
+
+                    _declaredTotal += (long)itemSize;
 
                     string? parent = Path.GetDirectoryName(full);
                     if (!string.IsNullOrEmpty(parent))
                     {
-                        _ = Directory.CreateDirectory(parent);
+                        SafeExtraction.EnsureDirectoryTree(_root, parent);
                     }
 
-                    _current = new FileOutStream(full);
+                    // 新建不覆盖 + 不跟随重解析点 + 句柄级复核
+                    _current = new FileOutStream(SafeExtraction.CreateNewFile(full, _root));
                     _currentPath = full;
                     outStream = _current;
                     return 0;
@@ -253,6 +288,23 @@ namespace ArchivePasswordTestTool.Hashcat
                 catch (Exception)
                 {
                     return null;
+                }
+                finally
+                {
+                    value.Clear();
+                }
+            }
+
+            private ulong ReadUInt64(uint index, ItemPropId property)
+            {
+                var value = default(PropVariant);
+                try
+                {
+                    return _archive.GetProperty(index, property, ref value) == 0 ? value.UInt64 : 0;
+                }
+                catch (Exception)
+                {
+                    return 0;
                 }
                 finally
                 {

@@ -1449,6 +1449,24 @@ namespace ArchivePasswordTestTool.Properties
             }
         }
 
+        /// <summary>查找对应 resx 键 ExtractReparsePoint 的本地化字符串。</summary>
+        public static string ExtractReparsePoint
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractReparsePoint", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ExtractLimitExceeded 的本地化字符串。</summary>
+        public static string ExtractLimitExceeded
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ExtractLimitExceeded", resourceCulture);
+            }
+        }
+
         /// <summary>查找类似 -Rules transforms dictionary words and needs a wordlist 的本地化字符串（-Rules 缺 -D）。</summary>
         public static string RulesRequireDictionary
         {

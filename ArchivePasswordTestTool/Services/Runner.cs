@@ -393,7 +393,10 @@ namespace ArchivePasswordTestTool
                     archivePath,
                     foundPassword,
                     destination,
-                    new ExtractOptions(options.ExtractOverwrite, SkipUnsafeMembers: !options.StrictMembers));
+                    new ExtractOptions(
+                        options.ExtractOverwrite,
+                        SkipUnsafeMembers: !options.StrictMembers,
+                        Limits: ExtractLimits.FromOptions(options)));
 
                 if (extractOutcome.Error is not null)
                 {

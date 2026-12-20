@@ -499,6 +499,12 @@
   <data name="ExtractTargetNotEmpty" xml:space="preserve">
     <value>Целевая папка не пуста; распаковка пропущена. Используйте -Overwrite для перезаписи файлов или -X для выбора другой папки.</value>
   </data>
+  <data name="ExtractReparsePoint" xml:space="preserve">
+    <value>Распаковка заблокирована: путь назначения содержит точку повторного разбора (junction или symlink): {0}</value>
+  </data>
+  <data name="ExtractLimitExceeded" xml:space="preserve">
+    <value>Распаковка остановлена: архив превышает предел безопасности ({0}).</value>
+  </data>
   <data name="RulesRequireDictionary" xml:space="preserve">
     <value>-Rules преобразует слова словаря и требует словарь: укажите также -D.</value>
   </data>
