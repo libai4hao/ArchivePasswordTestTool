@@ -5,7 +5,7 @@
 ## 允许的依赖方向
 
 ```text
-CLI / Runner / BatchRunner（组合根与流程编排）
+CLI / Runner / BatchRunner（组合根与流程编排：StagePipeline 负责阶段状态机，CandidateExecutionService 负责单阶段执行）
         ↓
 Core（纯策略与契约：阶段过滤、执行规划、失败分类）
         ↓
@@ -17,7 +17,7 @@ Core（纯策略与契约：阶段过滤、执行规划、失败分类）
   - 不得引用 `Runner`、`ArchiveContext`、`Sync`、`HashcatRunner`、`MultiProcess`、`Options` 等编排/基础设施类型。
   - 输入参数由调用方整理为显式值对象或委托，不在 Core 内读环境变量、控制台或磁盘。
 - 基础设施模块（`Hashcat`、`MultiProcess`、`Upgrade`、`Online`/`Sync`、解压）依赖 Core 契约，不反向依赖 `Runner`。
-- `Runner` 只做组合与状态持有，不再新增直接策略分支；新策略优先进 Core 并附单测。
+- `Runner` 只做组合与状态持有，不再新增直接策略分支；阶段过滤/预算/迁移走 `Core/StagePipeline`，单阶段候选执行走 `Services/CandidateExecutionService`（复用 `Planner`），新策略优先进 Core 并附单测。
 
 ## 失败分类契约
 
