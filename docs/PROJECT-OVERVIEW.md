@@ -86,7 +86,7 @@ Program.Main
 | 最新发布 | `2.12.1-Release`（2026-12-20，https://github.com/libai4hao/ArchivePasswordTestTool/releases/tag/2.12.1-Release） |
 | 代码快照 | `master @ 99e1fd8`，203 次提交，与 tag 对齐，工作树干净 |
 | 上游关系 | 上游 `dawn-lc/ArchivePasswordTestTool` 2.11.0（`1c1be13`）参考已导出；不 merge 上游，按层移植并核销，详见 `UPSTREAM-PORT.md` |
-| hashcat | 本机已安装 8.1.0 到 `D:\dev_Middleware\Tools\hashcat-8.1.0`，缓存目录用 junction 指向该处；`-Check` 识别为 cache 8.1.0 |
+| hashcat | 本机已安装 8.1.0 到 `<工具目录>\hashcat-8.1.0`，缓存目录用 junction 指向该处；`-Check` 识别为 cache 8.1.0 |
 
 ### 3.2 近期版本里程碑
 
@@ -101,7 +101,7 @@ Program.Main
 
 - CI（`master @ 99e1fd8`，run 50647150914）：成功，测试 **938 通过 / 19 跳过 / 0 失败**；无 Node.js 20 弃用警告。
 - Release 工作流（`2.12.1-Release`，run 50649118272）：成功，产物 `ArchivePasswordTestTool.exe`（5,077,504 字节），测试 938 / 19 / 0。
-- 本机真机 hashcat（`APTT_HASHCAT=D:\dev_Middleware\Tools\hashcat-8.1.0\hashcat.exe`）：真机标定 + Runner + Install 用例通过；覆盖 7z、RAR4 头/存储、RAR5、ZipCrypto（stored/deflate/data descriptor/Zip64）、WinZip AES；`-Check` 识别 cache 8.1.0。
+- 本机真机 hashcat（`APTT_HASHCAT=<工具目录>\hashcat-8.1.0\hashcat.exe`）：真机标定 + Runner + Install 用例通过；覆盖 7z、RAR4 头/存储、RAR5、ZipCrypto（stored/deflate/data descriptor/Zip64）、WinZip AES；`-Check` 识别 cache 8.1.0。
 - 测试门控：重型基准 `APTT_HEAVY_TESTS=1`；真实 hashcat 用例 `APTT_HASHCAT`；真实下载安装用例 `APTT_HASHCAT_INSTALL=1`（本轮已在本机通过）。
 
 ### 3.4 已完成大项
