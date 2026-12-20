@@ -206,33 +206,19 @@ namespace ArchivePasswordTestTool
             // （校验由 ResumePlan / BatchRunner 完成，见 Resume.cs 的三层指纹）。
             // 过滤后为空说明「这一包能做的上一轮都做完了」，据此返回未找到，
             // 而不是抛「无候选源」——那会把一次正常的续跑报成错误。
-            if (completedStages is { Count: > 0 })
+            // -Resume：只跳过「稳定 StageId + 本轮阶段输入指纹」都与上一轮 Exhausted 记录一致的阶段
+            // （校验由 ResumePlan / BatchRunner 完成，见 Resume.cs 的三层指纹）。
+            // 过滤后为空说明「这一包能做的上一轮都做完了」，据此返回未找到，
+            // 而不是抛「无候选源」——那会把一次正常的续跑报成错误。
+            var (keptStages, skippedIds, skippedNames) = StagePipeline.FilterCompletedStages(stages, completedStages);
+            stages = [.. keptStages];
+            if (skippedIds.Count > 0)
             {
-                var kept = new List<LadderStage>(stages.Count);
-                var skippedNames = new List<string>();
-                foreach (LadderStage stage in stages)
-                {
-                    if (!string.IsNullOrEmpty(stage.StageId)
-                        && completedStages.TryGetValue(stage.StageId, out string? previousInput)
-                        && string.Equals(previousInput, stage.InputFingerprint, StringComparison.Ordinal))
-                    {
-                        skippedStageIds.Add(stage.StageId);
-                        skippedNames.Add(stage.Name);
-                    }
-                    else
-                    {
-                        kept.Add(stage);
-                    }
-                }
-
-                if (skippedNames.Count > 0)
-                {
-                    Ui.WriteNote(string.Format(
-                        Resources.ResumeStageSkipped, skippedNames.Count, string.Join(", ", skippedNames)));
-                }
-
-                stages = kept;
+                skippedStageIds.AddRange(skippedIds);
+                Ui.WriteNote(string.Format(
+                    Resources.ResumeStageSkipped, skippedIds.Count, string.Join(", ", skippedNames)));
             }
+
 
             // 过滤后为空是合法的续跑终点（该包能做的上一轮都做完了），交给后面的
             // 空循环按 Exhausted 收尾；这里只拦「一开始就没有任何候选源」的真配置错误
@@ -253,91 +239,32 @@ namespace ArchivePasswordTestTool
                 Ui.WarnSlowFullDecodeIfNeeded(archiveInfo, dictionary.WordCount);
             }
 
-            var outcomes = new List<StageOutcome>();
             var ladderWatch = Stopwatch.StartNew();
-            long totalAttempts = 0;
-            bool budgetHit = false;
-            bool lastTimedOut = false;
-            string? error = null;
 
-            // stage-0：在线密码
+            // stage-0：在线密码作为独立 outcome 参与汇总，不注入后续阶段
+            StageOutcome? onlineOutcome = null;
             if (!string.IsNullOrEmpty(onlinePassword))
             {
-                StageOutcome online = TestOnline(onlinePassword, archiveInfo, archiveContext);
-                outcomes.Add(online);
-                totalAttempts += online.Attempts;
-                if (online.Status == StageStatus.Found)
-                {
-                    foundPassword = online.Password;
-                    foundStage = online.Name;
-                    ladderStatus = StageStatus.Found;
-                }
+                onlineOutcome = TestOnline(onlinePassword, archiveInfo, archiveContext);
             }
 
-            // 阶梯阶段
-            if (foundPassword is null)
-            {
-                foreach (LadderStage stage in stages)
-                {
-                    double? remaining = null;
-                    if (options.BudgetSeconds is double budget)
-                    {
-                        remaining = budget - ladderWatch.Elapsed.TotalSeconds;
-                        if (remaining <= 0)
-                        {
-                            budgetHit = true;
-                            break;
-                        }
-                    }
-
-                    StageLimits limits = stage.Limits;
-                    if (remaining is double r)
-                    {
-                        double seconds = limits.TimeLimit is TimeSpan t ? Math.Min(t.TotalSeconds, r) : r;
-                        limits = limits with { TimeLimit = TimeSpan.FromSeconds(seconds) };
-                    }
-
-                    Ui.WriteNote(string.Format(Resources.StageStarting, stage.Name));
-                    StageOutcome outcome = ExecuteStage(stage, archiveInfo, archiveContext, limits, remaining);
-                    outcomes.Add(outcome);
-                    totalAttempts += outcome.Attempts;
-
-                    if (outcome.Status == StageStatus.Found)
-                    {
-                        foundPassword = outcome.Password;
-                        foundStage = stage.Name;
-                        ladderStatus = StageStatus.Found;
-                        break;
-                    }
-                    if (outcome.Status == StageStatus.Error)
-                    {
-                        ladderStatus = StageStatus.Error;
-                        error = string.Format(Resources.StageFailed, stage.Name);
-                        foundStage = stage.Name;
-                        break;
-                    }
-                    if (outcome.Status == StageStatus.Timeout && options.BudgetSeconds is not null)
-                    {
-                        budgetHit = ladderWatch.Elapsed.TotalSeconds >= options.BudgetSeconds.Value;
-                        if (budgetHit)
-                        {
-                            break;
-                        }
-                    }
-                    lastTimedOut = outcome.Status == StageStatus.Timeout;
-                }
-
-                if (foundPassword is null && error is null)
-                {
-                    ladderStatus = (budgetHit || lastTimedOut) ? StageStatus.Timeout : StageStatus.Exhausted;
-                    foundStage = outcomes.Count > 0 ? outcomes[^1].Name : string.Empty;
-                }
-            }
+            // 阶梯阶段：循环、预算剩余时间扣减、状态迁移统一由 StagePipeline 处理
+            StageRunState stageRun = StagePipeline.Run(
+                stages,
+                options.BudgetSeconds,
+                onlineOutcome,
+                execute: (stage, limits, remaining) => ExecuteStage(stage, archiveInfo, archiveContext, limits, remaining),
+                onStageStarting: stage => Ui.WriteNote(string.Format(Resources.StageStarting, stage.Name)),
+                stageFailedMessage: stage => string.Format(Resources.StageFailed, stage.Name),
+                elapsed: () => ladderWatch.Elapsed);
 
             ladderWatch.Stop();
             ladderElapsed = ladderWatch.Elapsed;
-            testedCount = totalAttempts;
-            stageOutcomes = outcomes;
+            testedCount = stageRun.TotalAttempts;
+            stageOutcomes = stageRun.Outcomes;
+            foundPassword = stageRun.FoundPassword;
+            foundStage = stageRun.FoundStage;
+            ladderStatus = stageRun.LadderStatus;
 
             // -Expect / -ExpectFile 校验：不一致记 PasswordMismatch，仍如实输出实际密码
             string? expect = ResolveExpect();
