@@ -1808,5 +1808,327 @@ namespace ArchivePasswordTestTool.Properties
                 return EmbeddedResourceManager.GetString("ResumeRequiresJson", resourceCulture);
             }
         }
+        /// <summary>查找对应 resx 键 HashcatDownloading 的本地化字符串。</summary>
+        public static string HashcatDownloading
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatDownloading", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatExtracting 的本地化字符串。</summary>
+        public static string HashcatExtracting
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatExtracting", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatInstalled 的本地化字符串。</summary>
+        public static string HashcatInstalled
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatInstalled", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatExecutableMissing 的本地化字符串。</summary>
+        public static string HashcatExecutableMissing
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatExecutableMissing", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatIncompleteExtract 的本地化字符串。</summary>
+        public static string HashcatIncompleteExtract
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatIncompleteExtract", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatReleaseUnavailable 的本地化字符串。</summary>
+        public static string HashcatReleaseUnavailable
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatReleaseUnavailable", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatReleaseRateLimited 的本地化字符串。</summary>
+        public static string HashcatReleaseRateLimited
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatReleaseRateLimited", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatAssetMissing 的本地化字符串。</summary>
+        public static string HashcatAssetMissing
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatAssetMissing", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatModesUnsupported 的本地化字符串。</summary>
+        public static string HashcatModesUnsupported
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatModesUnsupported", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatReleaseUnverified 的本地化字符串。</summary>
+        public static string HashcatReleaseUnverified
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatReleaseUnverified", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatProgressWithRate 的本地化字符串。</summary>
+        public static string HashcatProgressWithRate
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatProgressWithRate", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatOfferDetail 的本地化字符串。</summary>
+        public static string HashcatOfferDetail
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatOfferDetail", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatOfferPrompt 的本地化字符串。</summary>
+        public static string HashcatOfferPrompt
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatOfferPrompt", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatExplicitUnavailable 的本地化字符串。</summary>
+        public static string HashcatExplicitUnavailable
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatExplicitUnavailable", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatPreparing 的本地化字符串。</summary>
+        public static string HashcatPreparing
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatPreparing", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatInstallFailed 的本地化字符串。</summary>
+        public static string HashcatInstallFailed
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatInstallFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatVerifying 的本地化字符串。</summary>
+        public static string HashcatVerifying
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatVerifying", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatVerificationFailed 的本地化字符串。</summary>
+        public static string HashcatVerificationFailed
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatVerificationFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatFailedFallback 的本地化字符串。</summary>
+        public static string HashcatFailedFallback
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatFailedFallback", resourceCulture);
+            }
+        }
+        /// <summary>查找对应 resx 键 HashcatTooOld 的本地化字符串。</summary>
+        public static string HashcatTooOld
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatTooOld", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatInstallIncomplete 的本地化字符串。</summary>
+        public static string HashcatInstallIncomplete
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatInstallIncomplete", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatMissingModes 的本地化字符串。</summary>
+        public static string HashcatMissingModes
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatMissingModes", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatProbeFailed 的本地化字符串。</summary>
+        public static string HashcatProbeFailed
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatProbeFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatNotInstalled 的本地化字符串。</summary>
+        public static string HashcatNotInstalled
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatNotInstalled", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatProcStartFailed 的本地化字符串。</summary>
+        public static string HashcatProcStartFailed
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatProcStartFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatHardTimeout 的本地化字符串。</summary>
+        public static string HashcatHardTimeout
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatHardTimeout", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatCancelled 的本地化字符串。</summary>
+        public static string HashcatCancelled
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatCancelled", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatAbortedSignal 的本地化字符串。</summary>
+        public static string HashcatAbortedSignal
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatAbortedSignal", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatAbortedCheckpoint 的本地化字符串。</summary>
+        public static string HashcatAbortedCheckpoint
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatAbortedCheckpoint", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatRuntimeError 的本地化字符串。</summary>
+        public static string HashcatRuntimeError
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatRuntimeError", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatReportedError 的本地化字符串。</summary>
+        public static string HashcatReportedError
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatReportedError", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatUnexpectedExit 的本地化字符串。</summary>
+        public static string HashcatUnexpectedExit
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatUnexpectedExit", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatNoPasswordInOutfile 的本地化字符串。</summary>
+        public static string HashcatNoPasswordInOutfile
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatNoPasswordInOutfile", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatNoOutput 的本地化字符串。</summary>
+        public static string HashcatNoOutput
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatNoOutput", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatUnavailableGeneric 的本地化字符串。</summary>
+        public static string HashcatUnavailableGeneric
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatUnavailableGeneric", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 HashcatFailedGeneric 的本地化字符串。</summary>
+        public static string HashcatFailedGeneric
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("HashcatFailedGeneric", resourceCulture);
+            }
+        }
     }
 }

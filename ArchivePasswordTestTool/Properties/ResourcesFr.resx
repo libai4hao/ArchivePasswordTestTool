@@ -628,4 +628,112 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
     <value>-Resume nécessite -Json &lt;chemin&gt;.</value>
   </data>
 
+  <data name="HashcatReleaseUnverified" xml:space="preserve">
+    <value>Les informations de version de hashcat n&apos;ont pas pu être entièrement vérifiées ; l&apos;installation automatique a été ignorée. Téléchargez-le manuellement depuis https://github.com/{0}/releases et décompressez-le dans {1} (nom de dossier = numéro de version), ou réessayez sur un réseau où la validation des certificats aboutit.</value>
+  </data>
+  <data name="HashcatDownloading" xml:space="preserve">
+    <value>Téléchargement de hashcat {0}... Cette opération n&apos;a lieu qu&apos;une fois, puis le résultat est réutilisé.</value>
+  </data>
+  <data name="HashcatExtracting" xml:space="preserve">
+    <value>Extraction de hashcat...</value>
+  </data>
+  <data name="HashcatInstalled" xml:space="preserve">
+    <value>hashcat est prêt ({0} fichiers extraits).</value>
+  </data>
+  <data name="HashcatExecutableMissing" xml:space="preserve">
+    <value>L&apos;extraction est terminée mais hashcat.exe est introuvable. Votre antivirus l&apos;a peut-être mis en quarantaine — ajoutez le dossier de cache aux exclusions puis réessayez.</value>
+  </data>
+  <data name="HashcatIncompleteExtract" xml:space="preserve">
+    <value>L&apos;extraction est incomplète : {0} est absent. Votre antivirus a peut-être supprimé ce fichier — ajoutez le dossier de cache aux exclusions puis réessayez.</value>
+  </data>
+  <data name="HashcatReleaseUnavailable" xml:space="preserve">
+    <value>Impossible de récupérer les informations de la version hashcat {0} : {1}</value>
+  </data>
+  <data name="HashcatReleaseRateLimited" xml:space="preserve">
+    <value>GitHub a refusé la requête : le quota anonyme de l&apos;API (60 requêtes par heure et par adresse IP) est épuisé sur ce réseau. Définissez la variable d&apos;environnement {0} avec un jeton GitHub puis réessayez — le quota passe à 5000 par heure. Détails : {1}</value>
+  </data>
+  <data name="HashcatAssetMissing" xml:space="preserve">
+    <value>La version hashcat {1} ne contient pas le fichier {0}.</value>
+  </data>
+  <data name="HashcatModesUnsupported" xml:space="preserve">
+    <value>La version hashcat {0} téléchargée ne prend pas en charge les modes dont cet outil a besoin ({1}) ; elle ne peut donc pas servir au cassage. Il s&apos;agit d&apos;une limite de cette version de hashcat, pas de cet outil : réessayez lorsqu&apos;une version prenant en charge ces modes sera publiée.</value>
+  </data>
+  <data name="HashcatProgressWithRate" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="HashcatOfferDetail" xml:space="preserve">
+    <value>Adaptateur graphique détecté : {0}</value>
+  </data>
+  <data name="HashcatOfferPrompt" xml:space="preserve">
+    <value>Tester avec l&apos;accélération hashcat (GPU) à la place ?</value>
+  </data>
+  <data name="HashcatExplicitUnavailable" xml:space="preserve">
+    <value>hashcat ne peut pas être utilisé pour cette archive : {0}</value>
+  </data>
+  <data name="HashcatPreparing" xml:space="preserve">
+    <value>Préparation de hashcat (le premier lancement télécharge environ {0} depuis GitHub ; les suivants le réutilisent)...</value>
+  </data>
+  <data name="HashcatInstallFailed" xml:space="preserve">
+    <value>Impossible de préparer hashcat : {0}</value>
+  </data>
+  <data name="HashcatVerifying" xml:space="preserve">
+    <value>hashcat signale une correspondance. Vérification avec 7-Zip...</value>
+  </data>
+  <data name="HashcatVerificationFailed" xml:space="preserve">
+    <value>hashcat signale une correspondance mais 7-Zip la rejette ; retour au moteur intégré.</value>
+  </data>
+  <data name="HashcatFailedFallback" xml:space="preserve">
+    <value>hashcat n&apos;a pas pu terminer ({0}) ; retour au moteur intégré.</value>
+  </data>
+  <data name="HashcatTooOld" xml:space="preserve">
+    <value>La version de hashcat est trop ancienne ({0}) ; 8.1.0 ou supérieur est requis.</value>
+  </data>
+  <data name="HashcatInstallIncomplete" xml:space="preserve">
+    <value>L&apos;installation de hashcat est incomplète (hashcat.exe / modules / OpenCL manquant).</value>
+  </data>
+  <data name="HashcatMissingModes" xml:space="preserve">
+    <value>hashcat ne dispose pas des modes requis : {0}</value>
+  </data>
+  <data name="HashcatProbeFailed" xml:space="preserve">
+    <value>Impossible de lire la version de hashcat : {0}</value>
+  </data>
+  <data name="HashcatNotInstalled" xml:space="preserve">
+    <value>Aucun hashcat utilisable trouvé (utilisez -UseHashcat pour télécharger en mode interactif, ou placez hashcat 8.1.0+ dans le dossier du programme).</value>
+  </data>
+  <data name="HashcatProcStartFailed" xml:space="preserve">
+    <value>Le processus hashcat n&apos;a pas pu démarrer.</value>
+  </data>
+  <data name="HashcatHardTimeout" xml:space="preserve">
+    <value>hashcat ne s&apos;est pas terminé en {0} heures et a été arrêté.</value>
+  </data>
+  <data name="HashcatCancelled" xml:space="preserve">
+    <value>Ce test de mot de passe a été annulé.</value>
+  </data>
+  <data name="HashcatAbortedSignal" xml:space="preserve">
+    <value>hashcat a été interrompu (Ctrl+C ou signal d&apos;interruption).</value>
+  </data>
+  <data name="HashcatAbortedCheckpoint" xml:space="preserve">
+    <value>hashcat s&apos;est terminé sur un restore checkpoint ; l&apos;exécution n&apos;est pas allée au bout.</value>
+  </data>
+  <data name="HashcatRuntimeError" xml:space="preserve">
+    <value>Erreur d&apos;exécution de hashcat (cause fréquente : mémoire GPU insuffisante).</value>
+  </data>
+  <data name="HashcatReportedError" xml:space="preserve">
+    <value>hashcat a signalé une erreur : {0}</value>
+  </data>
+  <data name="HashcatUnexpectedExit" xml:space="preserve">
+    <value>hashcat s&apos;est terminé avec le code inattendu {0}.</value>
+  </data>
+  <data name="HashcatNoPasswordInOutfile" xml:space="preserve">
+    <value>hashcat signale une correspondance mais aucun mot de passe n&apos;a été trouvé dans le fichier de sortie.</value>
+  </data>
+  <data name="HashcatNoOutput" xml:space="preserve">
+    <value>(aucune sortie)</value>
+  </data>
+  <data name="HashcatUnavailableGeneric" xml:space="preserve">
+    <value>hashcat n&apos;est pas disponible.</value>
+  </data>
+  <data name="HashcatFailedGeneric" xml:space="preserve">
+    <value>hashcat n&apos;a pas pu se terminer.</value>
+  </data>
 </root>

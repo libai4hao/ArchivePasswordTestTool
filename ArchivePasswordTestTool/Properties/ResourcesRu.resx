@@ -628,4 +628,112 @@
     <value>-Resume требует -Json &lt;путь&gt;.</value>
   </data>
 
+  <data name="HashcatReleaseUnverified" xml:space="preserve">
+    <value>Не удалось полностью проверить сведения о выпуске hashcat, поэтому автоматическая установка пропущена. Скачайте его вручную со страницы https://github.com/{0}/releases и распакуйте в {1} (имя папки — номер версии) либо повторите попытку в сети, где проверка сертификатов проходит.</value>
+  </data>
+  <data name="HashcatDownloading" xml:space="preserve">
+    <value>Загрузка hashcat {0}... Это выполняется один раз, затем результат переиспользуется.</value>
+  </data>
+  <data name="HashcatExtracting" xml:space="preserve">
+    <value>Распаковка hashcat...</value>
+  </data>
+  <data name="HashcatInstalled" xml:space="preserve">
+    <value>hashcat готов ({0} файлов распаковано).</value>
+  </data>
+  <data name="HashcatExecutableMissing" xml:space="preserve">
+    <value>Распаковка завершена, но hashcat.exe отсутствует. Возможно, антивирус поместил его в карантин — добавьте каталог кэша в исключения и повторите попытку.</value>
+  </data>
+  <data name="HashcatIncompleteExtract" xml:space="preserve">
+    <value>Распаковка неполная: отсутствует {0}. Возможно, антивирус удалил файл — добавьте каталог кэша в исключения и повторите попытку.</value>
+  </data>
+  <data name="HashcatReleaseUnavailable" xml:space="preserve">
+    <value>Не удалось получить сведения о выпуске hashcat {0}: {1}</value>
+  </data>
+  <data name="HashcatReleaseRateLimited" xml:space="preserve">
+    <value>GitHub отклонил запрос: анонимная квота API (60 запросов в час на IP-адрес) для этого сетевого выхода исчерпана. Укажите GitHub-токен в переменной среды {0} и повторите попытку — квота вырастет до 5000 запросов в час. Подробности: {1}</value>
+  </data>
+  <data name="HashcatAssetMissing" xml:space="preserve">
+    <value>В выпуске hashcat {1} нет файла {0}.</value>
+  </data>
+  <data name="HashcatModesUnsupported" xml:space="preserve">
+    <value>Загруженная версия hashcat {0} не поддерживает нужные этому инструменту режимы ({1}), поэтому её нельзя использовать для подбора. Это ограничение данной версии hashcat, а не инструмента: повторите попытку после выхода версии с поддержкой этих режимов.</value>
+  </data>
+  <data name="HashcatProgressWithRate" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="HashcatOfferDetail" xml:space="preserve">
+    <value>Обнаружен графический адаптер: {0}</value>
+  </data>
+  <data name="HashcatOfferPrompt" xml:space="preserve">
+    <value>Проверить с ускорением hashcat (GPU)?</value>
+  </data>
+  <data name="HashcatExplicitUnavailable" xml:space="preserve">
+    <value>hashcat нельзя использовать для этого архива: {0}</value>
+  </data>
+  <data name="HashcatPreparing" xml:space="preserve">
+    <value>Подготовка hashcat (при первом запуске загружается около {0} с GitHub; далее используется повторно)...</value>
+  </data>
+  <data name="HashcatInstallFailed" xml:space="preserve">
+    <value>Не удалось подготовить hashcat: {0}</value>
+  </data>
+  <data name="HashcatVerifying" xml:space="preserve">
+    <value>hashcat сообщил о совпадении. Проверка через 7-Zip...</value>
+  </data>
+  <data name="HashcatVerificationFailed" xml:space="preserve">
+    <value>hashcat сообщил о совпадении, но 7-Zip его отклонил; возврат к встроенному движку.</value>
+  </data>
+  <data name="HashcatFailedFallback" xml:space="preserve">
+    <value>hashcat не смог завершить работу ({0}); возврат к встроенному движку.</value>
+  </data>
+  <data name="HashcatTooOld" xml:space="preserve">
+    <value>Версия hashcat слишком старая ({0}); требуется 8.1.0 или новее.</value>
+  </data>
+  <data name="HashcatInstallIncomplete" xml:space="preserve">
+    <value>Установка hashcat неполная (отсутствуют hashcat.exe / modules / OpenCL).</value>
+  </data>
+  <data name="HashcatMissingModes" xml:space="preserve">
+    <value>В hashcat отсутствуют нужные режимы: {0}</value>
+  </data>
+  <data name="HashcatProbeFailed" xml:space="preserve">
+    <value>Не удалось определить версию hashcat: {0}</value>
+  </data>
+  <data name="HashcatNotInstalled" xml:space="preserve">
+    <value>Не найдено пригодного hashcat (используйте -UseHashcat для интерактивной загрузки или разместите hashcat 8.1.0+ в каталоге программы).</value>
+  </data>
+  <data name="HashcatProcStartFailed" xml:space="preserve">
+    <value>Не удалось запустить процесс hashcat.</value>
+  </data>
+  <data name="HashcatHardTimeout" xml:space="preserve">
+    <value>hashcat не завершился за {0} ч и был принудительно остановлен.</value>
+  </data>
+  <data name="HashcatCancelled" xml:space="preserve">
+    <value>Проверка паролей отменена.</value>
+  </data>
+  <data name="HashcatAbortedSignal" xml:space="preserve">
+    <value>hashcat был прерван (Ctrl+C или сигнал прерывания).</value>
+  </data>
+  <data name="HashcatAbortedCheckpoint" xml:space="preserve">
+    <value>hashcat завершился с restore checkpoint; запуск не был завершён.</value>
+  </data>
+  <data name="HashcatRuntimeError" xml:space="preserve">
+    <value>Ошибка выполнения hashcat (частая причина: нехватка видеопамяти).</value>
+  </data>
+  <data name="HashcatReportedError" xml:space="preserve">
+    <value>hashcat сообщил об ошибке: {0}</value>
+  </data>
+  <data name="HashcatUnexpectedExit" xml:space="preserve">
+    <value>hashcat завершился с неожиданным кодом {0}.</value>
+  </data>
+  <data name="HashcatNoPasswordInOutfile" xml:space="preserve">
+    <value>hashcat сообщил о совпадении, но пароль не найден в выходном файле.</value>
+  </data>
+  <data name="HashcatNoOutput" xml:space="preserve">
+    <value>(нет вывода)</value>
+  </data>
+  <data name="HashcatUnavailableGeneric" xml:space="preserve">
+    <value>hashcat недоступен.</value>
+  </data>
+  <data name="HashcatFailedGeneric" xml:space="preserve">
+    <value>hashcat не смог завершиться.</value>
+  </data>
 </root>

@@ -628,4 +628,112 @@
     <value>-Resume は -Json &lt;パス&gt; と併用してください。</value>
   </data>
 
+  <data name="HashcatReleaseUnverified" xml:space="preserve">
+    <value>hashcat のリリース情報を完全には検証できなかったため、自動インストールをスキップしました。https://github.com/{0}/releases から手動でダウンロードし、{1} に展開してください（フォルダ名はバージョン番号）。証明書を検証できるネットワークで再試行することもできます。</value>
+  </data>
+  <data name="HashcatDownloading" xml:space="preserve">
+    <value>hashcat {0} をダウンロードしています……初回のみで、以後は再利用されます。</value>
+  </data>
+  <data name="HashcatExtracting" xml:space="preserve">
+    <value>hashcat を展開しています……</value>
+  </data>
+  <data name="HashcatInstalled" xml:space="preserve">
+    <value>hashcat の準備ができました（{0} 個のファイルを展開）。</value>
+  </data>
+  <data name="HashcatExecutableMissing" xml:space="preserve">
+    <value>展開は完了しましたが hashcat.exe が見つかりません。セキュリティソフトに隔離された可能性があります。キャッシュディレクトリを除外設定に追加して再試行してください。</value>
+  </data>
+  <data name="HashcatIncompleteExtract" xml:space="preserve">
+    <value>展開が不完全です：{0} がありません。セキュリティソフトに削除された可能性があります。キャッシュディレクトリを除外設定に追加して再試行してください。</value>
+  </data>
+  <data name="HashcatReleaseUnavailable" xml:space="preserve">
+    <value>hashcat {0} のリリース情報を取得できませんでした：{1}</value>
+  </data>
+  <data name="HashcatReleaseRateLimited" xml:space="preserve">
+    <value>GitHub がリリース情報の取得を拒否しました。このネットワークの出口で匿名 API の上限（IP ごとに 1 時間 60 回）を使い切っています。環境変数 {0} に GitHub トークンを設定して再試行してください。上限が 1 時間 5000 回に上がります。詳細：{1}</value>
+  </data>
+  <data name="HashcatAssetMissing" xml:space="preserve">
+    <value>hashcat {1} のリリースにアセット {0} が含まれていません。</value>
+  </data>
+  <data name="HashcatModesUnsupported" xml:space="preserve">
+    <value>ダウンロードした hashcat {0} は、このツールが必要とするハッシュモード（{1}）に対応していないため、パスワード解析には使用できません。これは hashcat 側のバージョンの制限であり、このツールの問題ではありません。対応するバージョンが公開されてから再試行してください。</value>
+  </data>
+  <data name="HashcatProgressWithRate" xml:space="preserve">
+    <value>{0}（{1}）</value>
+  </data>
+  <data name="HashcatOfferDetail" xml:space="preserve">
+    <value>GPU を検出しました：{0}</value>
+  </data>
+  <data name="HashcatOfferPrompt" xml:space="preserve">
+    <value>代わりに hashcat（GPU）で高速化して試しますか？</value>
+  </data>
+  <data name="HashcatExplicitUnavailable" xml:space="preserve">
+    <value>このアーカイブでは hashcat を使用できません：{0}</value>
+  </data>
+  <data name="HashcatPreparing" xml:space="preserve">
+    <value>hashcat を準備しています（初回は GitHub から約 {0} をダウンロードします。以降は再利用します）...</value>
+  </data>
+  <data name="HashcatInstallFailed" xml:space="preserve">
+    <value>hashcat の準備に失敗しました：{0}</value>
+  </data>
+  <data name="HashcatVerifying" xml:space="preserve">
+    <value>hashcat が一致を報告しました。7-Zip で検証しています...</value>
+  </data>
+  <data name="HashcatVerificationFailed" xml:space="preserve">
+    <value>hashcat は一致を報告しましたが、7-Zip で拒否されました。内蔵エンジンに戻ります。</value>
+  </data>
+  <data name="HashcatFailedFallback" xml:space="preserve">
+    <value>hashcat を完了できませんでした（{0}）。内蔵エンジンに戻ります。</value>
+  </data>
+  <data name="HashcatTooOld" xml:space="preserve">
+    <value>hashcat のバージョンが古いです（{0}）。8.1.0 以上が必要です。</value>
+  </data>
+  <data name="HashcatInstallIncomplete" xml:space="preserve">
+    <value>hashcat のインストールが不完全です（hashcat.exe / modules / OpenCL が欠けています）。</value>
+  </data>
+  <data name="HashcatMissingModes" xml:space="preserve">
+    <value>hashcat に必要なハッシュモードがありません：{0}</value>
+  </data>
+  <data name="HashcatProbeFailed" xml:space="preserve">
+    <value>hashcat のバージョンを読み取れませんでした：{0}</value>
+  </data>
+  <data name="HashcatNotInstalled" xml:space="preserve">
+    <value>利用可能な hashcat が見つかりません（-UseHashcat で対話的にダウンロードするか、hashcat 8.1.0 以上をプログラムディレクトリに置いてください）。</value>
+  </data>
+  <data name="HashcatProcStartFailed" xml:space="preserve">
+    <value>hashcat プロセスを起動できませんでした。</value>
+  </data>
+  <data name="HashcatHardTimeout" xml:space="preserve">
+    <value>hashcat が {0} 時間以内に終了しなかったため、強制終了しました。</value>
+  </data>
+  <data name="HashcatCancelled" xml:space="preserve">
+    <value>このパスワードテストはキャンセルされました。</value>
+  </data>
+  <data name="HashcatAbortedSignal" xml:space="preserve">
+    <value>hashcat が中止されました（Ctrl+C または中断シグナル）。</value>
+  </data>
+  <data name="HashcatAbortedCheckpoint" xml:space="preserve">
+    <value>hashcat が restore checkpoint で終了しました。実行は完了していません。</value>
+  </data>
+  <data name="HashcatRuntimeError" xml:space="preserve">
+    <value>hashcat 実行エラー（よくある原因：GPU メモリ不足）。</value>
+  </data>
+  <data name="HashcatReportedError" xml:space="preserve">
+    <value>hashcat がエラーを報告しました：{0}</value>
+  </data>
+  <data name="HashcatUnexpectedExit" xml:space="preserve">
+    <value>hashcat が予期しない終了コード {0} で終了しました。</value>
+  </data>
+  <data name="HashcatNoPasswordInOutfile" xml:space="preserve">
+    <value>hashcat は一致を報告しましたが、出力ファイルにパスワードが見つかりません。</value>
+  </data>
+  <data name="HashcatNoOutput" xml:space="preserve">
+    <value>（出力なし）</value>
+  </data>
+  <data name="HashcatUnavailableGeneric" xml:space="preserve">
+    <value>hashcat は利用できません。</value>
+  </data>
+  <data name="HashcatFailedGeneric" xml:space="preserve">
+    <value>hashcat は完了できませんでした。</value>
+  </data>
 </root>

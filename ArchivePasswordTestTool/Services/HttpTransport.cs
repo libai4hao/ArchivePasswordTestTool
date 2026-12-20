@@ -39,7 +39,7 @@ namespace ArchivePasswordTestTool
         /// 主机名不参与校验，自动跟随等于把重定向目标交给对端选择，
         /// 只有调用方按域名白名单手动跟随才能守住信任边界。
         /// </param>
-        public static HttpClient CreateClient(TimeSpan timeout, TimeSpan? connectTimeout = null, bool followRedirects = true)
+        public static HttpClient CreateClient(TimeSpan timeout, TimeSpan? connectTimeout = null, bool followRedirects = false)
         {
             var handler = new SocketsHttpHandler
             {
@@ -77,6 +77,58 @@ namespace ArchivePasswordTestTool
             var client = new HttpClient(handler) { Timeout = timeout };
             client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
             return client;
+        }
+
+        /// <summary>
+        /// 发一个 GET 并按策略跟随重定向，返回最后一个响应（调用方负责释放）。
+        /// <para>
+        /// <paramref name="restrictToGitHubHosts"/> 为 true 时逐跳手动跟随，每一跳都要求 https
+        /// 且落在 <see cref="RedirectPolicy.IsTrustedGitHubHost"/> 白名单内；为 false 时直接把
+        /// 响应交回去（传输层已自动跟随，标准通道的证书校验会挡住错误目标）。
+        /// </para>
+        /// <para>
+        /// 每一跳都重新调用 <paramref name="configure"/>：<c>Accept</c> 与 <c>Authorization</c>
+        /// 是请求级头，重建请求就会丢，漏掉时表现为「第二跳返回 404 或限流」。
+        /// </para>
+        /// </summary>
+        public static HttpResponseMessage SendFollowingRedirects(
+            HttpClient http,
+            Uri uri,
+            Action<HttpRequestMessage>? configure = null,
+            bool restrictToGitHubHosts = false,
+            HttpCompletionOption completionOption = HttpCompletionOption.ResponseContentRead)
+        {
+            Uri current = uri;
+
+            for (int hop = 0; ; hop++)
+            {
+                var request = new HttpRequestMessage(HttpMethod.Get, current);
+                configure?.Invoke(request);
+
+                HttpResponseMessage response = http.Send(request, completionOption);
+
+                if (!RedirectPolicy.IsRedirect(response.StatusCode) || hop >= RedirectPolicy.MaxRedirects)
+                {
+                    return response;
+                }
+
+                Uri? location = response.Headers.Location;
+                if (location is null)
+                {
+                    return response;
+                }
+
+                Uri next = location.IsAbsoluteUri ? location : new Uri(current, location);
+
+                if (restrictToGitHubHosts && !RedirectPolicy.IsTrustedGitHubHost(next))
+                {
+                    response.Dispose();
+                    throw new HttpRequestException($"降级通道拒绝跟随重定向：{next.Host}");
+                }
+
+                response.Dispose();
+                current = next;
+            }
         }
     }
 }
