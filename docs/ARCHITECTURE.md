@@ -18,6 +18,10 @@ Core（纯策略与契约：阶段过滤、执行规划、失败分类）
   - 输入参数由调用方整理为显式值对象或委托，不在 Core 内读环境变量、控制台或磁盘。
 - 基础设施模块（`Hashcat`、`MultiProcess`、`Upgrade`、`Online`/`Sync`、解压）依赖 Core 契约，不反向依赖 `Runner`。
 - `Runner` 只做组合与状态持有，不再新增直接策略分支；阶段过滤/预算/迁移走 `Core/StagePipeline`，单阶段候选执行走 `Services/CandidateExecutionService`（复用 `Planner`），新策略优先进 Core 并附单测。
+- 多进程边界（M3）：`MultiProcess` 只负责主进程调度/重投/超时；`MultiProcessWorker` 是工作进程入口；`MultiProcessProtocol` 是标记、批/回复 JSON 与错误解析的线格式契约（`MultiProcessProtocolTests` 钉死字段名与标记值）。
+- Hashcat 边界（M3）：`HashcatRunner` 只保留进程编排与参数/结果映射；结果模型在 `Hashcat/HashcatRunModels.cs`，状态 JSON 解析与进度聚合在 `Hashcat/Run/HashcatStatusParser.cs`。
+- 自更新边界（M3）：`Upgrade`（partial）负责检查/提示/后台流程；`UpgradeTransport` 负责 TLS/重定向/下载；`PendingUpdate` 负责待应用文件与自我替换；`UpgradeVersion` 负责版本比较；模型与源生成 JSON 在 `UpgradeModels.cs`。
+- 选项边界（M4）：`OptionParsers` 只做参数读取/路径与 7z.dll 解析；`OptionPolicies` 只做优先级真值表（GPU、在线、解压、排除/扩展名、严格退出码）；`Options` 负责组装结果。`Formats/SevenZipHeaderReader` 因缺少稳定 golden corpus，按评估暂缓拆分。
 
 ## 失败分类契约
 

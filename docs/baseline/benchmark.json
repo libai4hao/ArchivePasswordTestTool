@@ -1,0 +1,57 @@
+{
+  "capturedAtUtc": "2026-12-20T20:40:29Z",
+  "config": "Release",
+  "harness": "build/benchmark.ps1",
+  "lowLoad": {
+    "gpu": "disabled",
+    "parallelism": 1,
+    "workers": "auto-capped-by-parallelism",
+    "extract": "disabled",
+    "online": "disabled"
+  },
+  "runs": 3,
+  "warmup": 1,
+  "logicalCores": 16,
+  "os": "Microsoft Windows 10.0.26200",
+  "note": "独立手动基准 harness，非 CI 门禁；耗时受机器负载影响，吞吐为端到端估算（含启动）",
+  "scenarios": [
+    {
+      "scenario": "hit_wordlist",
+      "runs": 3,
+      "medianMs": 256.8,
+      "p95Ms": 257.7,
+      "minMs": 256.5,
+      "maxMs": 257.8,
+      "peakWorkingSetMB": 41.6
+    },
+    {
+      "scenario": "miss_wordlist",
+      "runs": 3,
+      "medianMs": 303.7,
+      "p95Ms": 310.6,
+      "minMs": 295.9,
+      "maxMs": 311.4,
+      "peakWorkingSetMB": 43.0
+    },
+    {
+      "scenario": "miss_synthetic",
+      "runs": 3,
+      "medianMs": 2558.1,
+      "p95Ms": 2565.8,
+      "minMs": 2555.7,
+      "maxMs": 2566.6,
+      "peakWorkingSetMB": 46.9,
+      "candidateCount": 200,
+      "endToEndCandidatesPerSecond": 78.2
+    },
+    {
+      "scenario": "scan",
+      "runs": 3,
+      "medianMs": 169.2,
+      "p95Ms": 170.1,
+      "minMs": 168.6,
+      "maxMs": 170.2,
+      "peakWorkingSetMB": 35.9
+    }
+  ]
+}

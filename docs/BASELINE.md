@@ -7,8 +7,8 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 本机全量测试（Debug） | 1070 总数 / 1051 通过 / 19 跳过 / 0 失败（M2 后） |
-| 本机全量测试（Release） | 1070 总数 / 1051 通过 / 19 跳过 / 0 失败（M2 后） |
+| 本机全量测试（Debug） | 1102 总数 / 1083 通过 / 19 跳过 / 0 失败（M3–M5 后） |
+| 本机全量测试（Release） | 1102 总数 / 1083 通过 / 19 跳过 / 0 失败（M3–M5 后） |
 | Release 构建 | 0 警告 0 错误 |
 | Native AOT publish + UPX | 5,077,504 字节，`-Check` 退出码 0（M0 首轮实测） |
 | 远端 CI | run `50658048364`、`50660077378` 失败于历史 junk 前缀偶发用例；补诊断后 `50661074803`、`50661959006` 及 3 个临时分支并行运行共 5 次全部通过，无 Node.js 20 弃用警告 |
@@ -107,4 +107,23 @@ git diff -- docs/baseline
 ```powershell
 dotnet build ArchivePasswordTestTool.sln -c Release
 pwsh -NoProfile -File build\measure-perf-smoke.ps1 -OutFile docs\baseline\perf-smoke.json
+```
+
+## 6. 独立低负载基准（M5）
+
+- 脚本与说明：`build/benchmark.ps1`、`docs/BENCHMARK.md`（手动运行，非 CI 门禁；默认 `APTT_PARALLELISM=1` + `APTT_GPU=0`，低负载）。
+- 当前参考记录：`docs/baseline/benchmark.json`（2026-12-21，16 逻辑核，`Runs=3`、`Warmup=1`、`CandidateCount=200`）：
+
+| 场景 | 中位耗时 | P95 | 峰值工作集 |
+| --- | ---: | ---: | ---: |
+| `hit_wordlist` | 256.8 ms | 257.7 ms | 41.6 MB |
+| `miss_wordlist` | 303.7 ms | 310.6 ms | 43.0 MB |
+| `miss_synthetic`（200 条） | 2558.1 ms | 2565.8 ms | 46.9 MB |
+| `scan` | 169.2 ms | 170.1 ms | 35.9 MB |
+
+- 刷新命令：
+
+```powershell
+dotnet build ArchivePasswordTestTool.sln -c Release
+pwsh -NoProfile -File build\benchmark.ps1 -OutFile docs\baseline\benchmark.json
 ```
