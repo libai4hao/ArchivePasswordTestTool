@@ -390,8 +390,9 @@ if ($Verify) {
             $mismatches.Add("缺少产物：$rel")
             continue
         }
-        $expectedText = [IO.File]::ReadAllText($referenceRel[$rel], [System.Text.Encoding]::UTF8)
-        $actualText = [IO.File]::ReadAllText($actualRel[$rel], [System.Text.Encoding]::UTF8)
+        # 参考快照在 Windows 检出时可能被 git 转成 CRLF，比较前统一为 LF，避免误报内容差异
+        $expectedText = [IO.File]::ReadAllText($referenceRel[$rel], [System.Text.Encoding]::UTF8).Replace("`r`n", "`n").Replace("`r", "`n")
+        $actualText = [IO.File]::ReadAllText($actualRel[$rel], [System.Text.Encoding]::UTF8).Replace("`r`n", "`n").Replace("`r", "`n")
         if ($expectedText -cne $actualText) {
             $mismatches.Add("内容不一致：$rel")
             $diff = @(Compare-Object ($expectedText -split "`n") ($actualText -split "`n") -SyncWindow 3)

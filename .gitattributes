@@ -4,6 +4,11 @@
 * text=auto
 
 ###############################################################################
+# CLI 行为快照统一使用 LF，避免 Windows 检出时转成 CRLF 导致校验误报
+###############################################################################
+docs/baseline/** text eol=lf
+
+###############################################################################
 # Set default behavior for command prompt diff.
 #
 # This is need for earlier builds of msysgit that does not have it on by
