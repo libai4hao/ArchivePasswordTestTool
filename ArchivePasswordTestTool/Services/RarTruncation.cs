@@ -67,63 +67,78 @@ namespace ArchivePasswordTestTool
 
         internal static Result Inspect(string firstPath)
         {
-            try
-            {
-                return TransientRetry.Run(() => InspectOnce(firstPath));
-            }
-            catch (Exception)
-            {
-                // 重试用尽仍读不到：按不适用退回旧行为
-                return default;
-            }
+            return Inspect(firstPath, out _);
         }
 
-        private static Result InspectOnce(string firstPath)
+        /// <summary>
+        /// 同 <see cref="Inspect"/>，额外给出「为什么是这个结论」的简短诊断（不含路径，可安全打进 CI 日志）。
+        /// 生产调用方不需要它；测试断言失败时用它一眼区分「格式探测没认出」还是「块链走丢了」。
+        /// </summary>
+        internal static Result Inspect(string firstPath, out string diagnosis)
+        {
+            Result result;
+            try
+            {
+                (result, diagnosis) = TransientRetry.Run(() => InspectOnce(firstPath));
+            }
+            catch (Exception exception)
+            {
+                // 重试用尽仍读不到：按不适用退回旧行为
+                diagnosis = "unreadable;exception=" + exception.GetType().Name;
+                return default;
+            }
+
+            return result;
+        }
+
+        private static (Result Result, string Reason) InspectOnce(string firstPath)
         {
             try
             {
                 if (string.IsNullOrEmpty(firstPath) || !File.Exists(firstPath))
                 {
-                    return default;
+                    return (default, "missing");
                 }
 
                 IReadOnlyList<string> volumes = VolumeSet.EnumeratePresent(firstPath);
                 if (volumes.Count == 0)
                 {
-                    return default;
+                    return (default, "no-volumes");
                 }
 
                 var reader = new VolumeReader(volumes);
 
-                // 归档起点由格式检测给出：普通包为 0，SFX/前置杂数据为扫描到的位置
+                // 归档起点由格式探测给出：普通包为 0，SFX/前置杂数据为扫描到的位置
                 (Guid format, long startOffset) = ArchiveFormatDetector.DetectArchiveFormatChecked(volumes[0]);
 
                 if (format == SevenZipGuids.CLSID_CFormatRar5)
                 {
                     if (startOffset + Rar5Signature.Length > reader.Length)
                     {
-                        return default;
+                        return (default, $"rar5-short-start offset={startOffset} len={reader.Length}");
                     }
 
-                    return WalkRar5(reader, startOffset);
+                    Result result = WalkRar5(reader, startOffset);
+                    return (result, result.Applies ? $"rar5@{startOffset}" : $"rar5-walk-default len={reader.Length}");
                 }
 
                 if (format == SevenZipGuids.CLSID_CFormatRar)
                 {
                     if (startOffset + Rar4Signature.Length > reader.Length)
                     {
-                        return default;
+                        return (default, $"rar4-short-start offset={startOffset} len={reader.Length}");
                     }
 
-                    return WalkRar4(reader, startOffset);
+                    Result result = WalkRar4(reader, startOffset);
+                    return (result, result.Applies ? $"rar4@{startOffset}" : $"rar4-walk-default len={reader.Length}");
                 }
 
-                return default;
+                return (default, $"format={format} offset={startOffset} len={reader.Length}");
             }
             catch (Exception exception) when (!TransientRetry.IsTransient(exception))
             {
                 // 解析类异常按不适用处理；瞬时 IO 交给外层重试
-                return default;
+                return (default, "exception=" + exception.GetType().Name);
             }
         }
 

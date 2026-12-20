@@ -128,11 +128,12 @@ public sealed class RarTruncationTests(TestDataFixture fixture) : IDisposable
             stream.SetLength(info.Length - 100);
         }
 
-        RarTruncation.Result result = RarTruncation.Inspect(path);
+        RarTruncation.Result result = RarTruncation.Inspect(path, out string diagnosis);
 
-        // 诊断信息只含长度/偏移，不含路径：CI 上偶发「不适用」时要能一眼看出是格式探测还是块链走丢了
-        string diagnostics = $"len={info.Length} applies={result.Applies} " +
-            $"truncated={result.IsTruncated} offset={result.Offset}";
+        // 诊断只含长度/结论/原因，不含路径：CI 偶发「不适用」时一眼看出是格式探测还是块链走丢了
+        // （info.Length 是 FileInfo 缓存的截断前长度，实际长度另取一次）
+        string diagnostics = $"len={info.Length} actualLen={new FileInfo(path).Length} " +
+            $"applies={result.Applies} truncated={result.IsTruncated} offset={result.Offset} why={diagnosis}";
         Assert.True(result.Applies, diagnostics);
         Assert.True(result.IsTruncated, diagnostics);
     }
