@@ -140,6 +140,10 @@ function ConvertTo-CommonNormalizedText {
     $result = $Text -replace "`r`n", "`n"
     $result = $result -replace "`r", "`n"
 
+    # 部分 CI 宿主会让 Spectre 输出 ANSI 样式控制码，快照只比较语义文本
+    $result = [regex]::Replace($result, '\x1B\[[0-9;?]*[ -/]*[@-~]', '')
+    $result = [regex]::Replace($result, '\x1B\][^\x07]*(?:\x07|\x1B\\)', '')
+
     # 先替换工作目录与仓库根（同时覆盖 JSON 中反斜杠被转义的形式）
     $result = $result.Replace($WorkDir, '<WORK>')
     $result = $result.Replace(($WorkDir -replace '\\', '/'), '<WORK>')
@@ -149,6 +153,8 @@ function ConvertTo-CommonNormalizedText {
     $result = $result.Replace(($Repo -replace '\\', '/'), '<REPO>')
 
     # 其余绝对路径（例如 7z.dll / hashcat.exe）统一成占位符；排除 URL 中的 s:/
+    # 先处理含空格的路径（如 C:\Program Files\7-Zip\7z.dll），按可执行文件后缀收口
+    $result = [regex]::Replace($result, '(?<![A-Za-z])[A-Za-z]:\\[^\r\n"''│|]*?\.(?:exe|dll)\b', '<PATH>')
     $result = [regex]::Replace($result, '(?<![A-Za-z])[A-Za-z]:\\[^\s"''│|]+', '<PATH>')
     $result = [regex]::Replace($result, '(?<![A-Za-z])[A-Za-z]:/(?!/)[^\s"''│|]+', '<PATH>')
 

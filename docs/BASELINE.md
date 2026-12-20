@@ -68,7 +68,8 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 - ISO 时间戳替换为 `<TIMESTAMP>`、耗时替换为 `<ELAPSED>` / `<SECONDS>`、速度替换为 `<N> passwords/s`；
 - 账本中的 `targetIdentity` 与旧版 `dictionaryFingerprint` 替换为占位符（分别依赖随机夹具内容与路径/写入时刻）；候选计划指纹、字典内容摘要与阶段输入指纹保留原值，用于观察行为变化；
 - `-Check` 报告中的 hashcat 安装详情替换为 `<ENV>`、CPU 核数/并行上限替换为 `<N>`，避免跨机器环境差异造成误报；
-- 连续空格折叠为单空格、表格横线折叠，避免路径长度不同导致边框宽度漂移；文本产物的 `artifacts.txt` 记录归一化后的字节数。
+- 连续空格折叠为单空格、表格横线折叠，避免路径长度不同导致边框宽度漂移；文本产物的 `artifacts.txt` 记录归一化后的字节数；
+- 重定向输出固定 160 列宽，快照比较时剥离 ANSI 控制码并统一换行为 LF（参考文件由 `.gitattributes` 固定 LF），避免 CI 终端宽度、样式与 Windows 检出换行差异造成误报。
 
 自动校验（CI 已接入，位于 `Test` 之后）：
 

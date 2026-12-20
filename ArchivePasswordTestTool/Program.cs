@@ -116,6 +116,9 @@ namespace ArchivePasswordTestTool
                 {
                     // 极端环境（无控制台句柄）下设置失败不影响功能
                 }
+
+                // 重定向输出常被脚本/快照消费；固定宽度避免不同终端宽度与临时目录长度造成换行漂移
+                AnsiConsole.Profile.Width = 160;
             }
             else if (OperatingSystem.IsWindows())
             {
