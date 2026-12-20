@@ -140,7 +140,7 @@ namespace ArchivePasswordTestTool
 
                 // 账本/运行日志一次创建、跨轮累积：交互式「下一轮」换的是目标，
                 // 不是一次新的任务记录（账本等字典指纹算完再建，见下）
-                var runLog = options.LogPath is { } logPath ? new RunLogWriter(logPath) : null;
+                var runLog = options.LogPath is { } logPath ? new RunLogWriter(logPath, options.RedactPasswords) : null;
                 runLog?.WriteHeader(options, enumeration.Archives.Count);
 
                 // -Scan 走独立分支：不建字典、不问「保存结果」、不测密
@@ -208,6 +208,13 @@ namespace ArchivePasswordTestTool
                         // 账本缺失/损坏不该让整批任务失败：降级为正常跑完，并明确告知
                         Ui.WriteWarning(string.Format(Resources.ResumeIgnored, problem));
                     }
+                }
+
+                // 显式 opt-in 的在线共享 / 落盘脱敏：任务开始前各提示一次，说明什么会出网、什么会落盘
+                Sync.AnnounceOptIn(options.OnlineServiceUrl, options.QueryOnline, options.ReportOnline);
+                if (options.RedactPasswords)
+                {
+                    Ui.WriteNote(Resources.RedactPasswordsNote);
                 }
 
                 // 命中率统计只在用户显式选择该顺序时维护：它会长期记录「这台机器上跑过哪些字典」
@@ -355,7 +362,7 @@ namespace ArchivePasswordTestTool
                 {
                     try
                     {
-                        ResultsWriter.Write(outcome, dictionary?.DisplayPath ?? "(generated)");
+                        ResultsWriter.Write(outcome, dictionary?.DisplayPath ?? "(generated)", options.RedactPasswords);
                     }
                     catch (Exception ex)
                     {

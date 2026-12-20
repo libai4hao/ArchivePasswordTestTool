@@ -5,7 +5,8 @@ namespace ArchivePasswordTestTool
     /// <summary>
     /// 失败清单记录（扁平字段，走 JSON 源生成 WorkerJsonContext，AOT 安全）。
     /// 阶段明细以文本进结果文件，不进 JSONL。
-    /// 安全提示：extract-failed 等场景会明文记录 password（与结果文件既有行为一致）。
+    /// 安全提示：extract-failed 等场景默认会明文记录 password（与结果文件既有行为一致）；
+    /// 传 -RedactPasswords 后改为记录 &lt;redacted&gt;。
     /// </summary>
     internal sealed class FailureRecord
     {
@@ -54,7 +55,8 @@ namespace ArchivePasswordTestTool
                 Elapsed = Math.Round(outcome.Elapsed.TotalSeconds, 3),
                 Size = SafeLength(outcome.ArchivePath),
                 Reason = outcome.Error ?? outcome.Extract?.Error,
-                Password = outcome.Password,
+                // -RedactPasswords 时失败记录里的密码同样脱敏（例如 extract-failed 会带出命中密码）
+                Password = SecretRedaction.Apply(outcome.Password, options.RedactPasswords),
             };
 
             string line = JsonSerializer.Serialize(record, WorkerJsonContext.Default.FailureRecord) + Environment.NewLine;

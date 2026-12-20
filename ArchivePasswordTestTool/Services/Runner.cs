@@ -166,7 +166,7 @@ namespace ArchivePasswordTestTool
                     }
                     else
                     {
-                        onlinePassword = Sync.RequestOnlinePassword(options.OnlineServiceUrl, material);
+                        onlinePassword = Sync.RequestOnlinePassword(options.OnlineServiceUrl, material, authorized: options.QueryOnline);
                     }
                 }
                 else
@@ -379,7 +379,7 @@ namespace ArchivePasswordTestTool
                     }
                     else
                     {
-                        Sync.ReportFoundPassword(options.OnlineServiceUrl, material, foundPassword, found: true);
+                        Sync.ReportFoundPassword(options.OnlineServiceUrl, material, foundPassword, found: true, authorized: options.ReportOnline);
                     }
                 }
             }

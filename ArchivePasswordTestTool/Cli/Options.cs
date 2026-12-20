@@ -21,7 +21,10 @@ namespace ArchivePasswordTestTool
         /// <summary>在线服务地址（-Api 覆盖，默认 OnlineService.DefaultServiceUrl）</summary>
         public string OnlineServiceUrl { get; init; } = OnlineService.DefaultServiceUrl;
 
-        /// <summary>测试前是否请求在线字典（默认开启，-NoQuery 关闭）</summary>
+        /// <summary>
+        /// 测试前是否请求在线字典。显式 opt-in：只有给出 <c>-OnlineLookup</c> 才开启，
+        /// 且 <c>-NoQuery</c> 优先级更高（保留旧开关作显式关闭，默认不再外发任何请求）。
+        /// </summary>
         public bool QueryOnline { get; init; }
 
         /// <summary>
@@ -30,7 +33,10 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public bool SeparateArchive { get; init; }
 
-        /// <summary>找到密码后是否回传（默认开启，-NoReport 关闭）</summary>
+        /// <summary>
+        /// 找到密码后是否回传。显式 opt-in：只有给出 <c>-ShareFoundPassword</c> 才开启
+        /// （回传会发送验证材料与明文密码），<c>-NoReport</c> 优先级更高。
+        /// </summary>
         public bool ReportOnline { get; init; }
 
         /// <summary>禁用 GPU/hashcat 加速（-NoGpu / -NoHashcat，或未显式 -UseHashcat 时的 APTT_GPU=0）</summary>
@@ -142,6 +148,12 @@ namespace ArchivePasswordTestTool
 
         /// <summary>-NoFailureLog：关闭失败清单</summary>
         public bool NoFailureLog { get; init; }
+
+        /// <summary>
+        /// -RedactPasswords：结果文件、账本、运行日志、失败清单里的明文密码一律替换成 <c>&lt;redacted&gt;</c>
+        /// （控制台仍显示密码，便于用户当下取用）。默认关闭，保持旧版落盘格式不变。
+        /// </summary>
+        public bool RedactPasswords { get; init; }
 
         /// <summary>
         /// -Json：结构化账本（JSON）输出路径。与 <c>&lt;名称&gt;[results].txt</c> **并存**，
@@ -331,8 +343,9 @@ namespace ArchivePasswordTestTool
                 DictionaryPaths = dictionaryPaths,
                 ArchiveInputs = archiveInputs,
                 OnlineServiceUrl = Arguments.GetParameter(args, "Api", OnlineService.DefaultServiceUrl).Replace("\"", "").Trim().TrimEnd('/'),
-                QueryOnline = !HasFlag(args, "NoQuery"),
-                ReportOnline = !HasFlag(args, "NoReport"),
+                QueryOnline = HasFlag(args, "OnlineLookup") && !HasFlag(args, "NoQuery"),
+                ReportOnline = HasFlag(args, "ShareFoundPassword") && !HasFlag(args, "NoReport"),
+                RedactPasswords = HasFlag(args, "RedactPasswords"),
                 SeparateArchive = HasFlag(args, "SeparateArchive"),
                 FallbackFullDecode = HasFlag(args, "FallbackFullDecode"),
                 NoHashcat = HasFlag(args, "NoHashcat"),

@@ -49,7 +49,7 @@ ArchivePasswordTestTool/
 │                    PasswordDictionary（多字典合并）、DictionaryEncoding（字典编码探测）、
 │                    DictionaryPlanner（-D 目录展开 / -DictOrder 排序）、DictHistory（命中率历史）、
 │                    ArchiveSelection（-Exclude/-Ext）与 ArchiveFileList（-FileList）、
-│                    ResultsWriter、HttpTransport、GitHubRelease / GitHubAuth / AssetDownloader / RedirectPolicy、Upgrade、OnlineService、CostEstimate（慢速解码预警）、
+│                    ResultsWriter、SecretRedaction（-RedactPasswords 落盘脱敏统一入口）、HttpTransport、GitHubRelease / GitHubAuth / AssetDownloader / RedirectPolicy、Upgrade、OnlineService、CostEstimate（慢速解码预警）、
 │                    Ledger（-Json 账本：状态口径/原子写/逐包重写）、SelfCheck（-Check 环境自检）、
 │                    Scanner（-Scan 只读扫描）、RunLog（-Log 运行日志）、TransientRetry（只读判读的瞬时重试）、
 │                    Resume（-Resume 断点续跑 Manifest v2：账本读取 / 三层指纹（任务清单·归档身份·阶段输入）/ 阶段过滤 / 轨迹合并）
@@ -571,15 +571,23 @@ GitHub 会为 Release 资产提供 digest（现网发布都带），缺失只出
 | 工厂 | TLS 行为 | 用途 |
 |------|----------|------|
 | `CreateClient` | 空 SNI，仅豁免证书域名不匹配（链与有效期仍校验） | 更新**下载**与检查的降级路径——部分网络环境按 SNI 域名嗅探并阻断 `github.com`；结果不足以作为自动替换依据 |
-| `CreateStandardClient` | 标准 SNI + 完整校验 | 在线服务、更新检查的首选（唯一能认证来源的通道）与下载的回退路径 |
+| `CreateStandardClient` | 标准 SNI + 完整校验（可选 `followRedirects`，默认 true；在线服务传 false） | 在线服务、更新检查的首选（唯一能认证来源的通道）与下载的回退路径 |
 
 两者都接受可选的 `connectTimeout`：大文件下载需要「短建连（30s）+ 长传输（10min）」，
 避免静默丢包的候选地址把退出卡住。
 
 在线服务必须用标准客户端：其地址可由 `-Api` 指向任意端点，空 SNI 会豁免域名不匹配，
-等于对任意地址放宽校验。
+等于对任意地址放宽校验。同时它**禁止自动跟随重定向**（`followRedirects: false`）：回传请求体含验证材料与明文密码，
+3xx 交给对端指向任意主机（307/308 还会原样带上请求体）等于把敏感数据送出去；3xx 直接按非 2xx 失败。
 
-地址**不是 HTTPS 且不是环回**时，查询与回传都会先打印一次明文传输提示
+**显式授权（opt-in）**：`-OnlineLookup` 开启查询、`-ShareFoundPassword` 开启回传，默认均关闭；
+`-NoQuery` / `-NoReport` 保留为显式关闭且优先。`Options.QueryOnline` / `ReportOnline` 是唯一授权来源，
+`Sync.RequestOnlinePassword` / `ReportFoundPassword` 均带 `authorized` 参数，未授权直接返回（零外发，纵深防御）。
+任务开始时 `Sync.AnnounceOptIn` 对已配置地址且显式开启的功能提示一次连接地址与出网数据。
+
+**客户端加固**：`OnlineService.IsSupportedUrl` 只接受绝对 http/https 地址（非 http(s) 直接拒绝并提示 `OnlineInvalidUrl`）；
+响应体按解压后字节边读边限（`MaxResponseBytes = 64 KiB`，超限抛 `OnlineResponseTooLarge`，不整体读入）；
+下发密码长度上限 4096。地址**不是 HTTPS 且不是环回**时，查询与回传都会先打印一次明文传输提示
 （回传内容是「验证材料 + 明文密码」，明文上网等于把密码交给整条链路）。
 只提示一次：`Sync` 用 `int` + `Interlocked.CompareExchange` 做闸，避免每个包刷屏。
 判定集中在 `OnlineService.ShouldWarnInsecure`（纯函数，便于单测）。
@@ -718,7 +726,8 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `MultiProcessBatchSizeTests` | 每个工作进程至少分到一批活 |
 | `MultiProcessFailureTests` | worker 无回复退出按异常报错、收尾时重投队列不得残留（漏测不许报"未找到"） |
 | `DictionaryEncodingTests` | 字典编码探测（GBK/UTF-8/BOM/截断尾字符）与真实密码可读性 |
-| `ResultsWriterTests` | 结果文件密码行三态；保存询问按"已探测"而非"已加密"守卫 |
+| `ResultsWriterTests` | 结果文件密码行三态；保存询问按"已探测"而非"已加密"守卫；`-RedactPasswords` 下命中密码行与整份结果文件写 `<redacted>`（未找到/未加密语义行不变） |
+| `OnlineServiceTests` / `OnlineTransportTests` / `RedactionEndToEndTests` | 在线共享（opt-in）：只给 `-Api` 未给开关时零网络请求；`-OnlineLookup` 只查不回传、`-ShareFoundPassword` 才回传（PoW 可验）；`-NoQuery` 优先于 `-OnlineLookup`；非 http(s) 地址本地化告警且不发请求；3xx 不跟随（查询与回传两条路径，重定向目标零请求）；响应体超 64 KiB 拒绝；`-RedactPasswords` 下账本/运行日志/失败清单与 `-Resume` 跳过输出均不含明文（控制台仍显示），不加开关保持旧版明文落盘 |
 | `LedgerTests` / `ExitCodesTests` / `SelfCheckTests` | P1 自动化层：账本状态口径与计数（found/not-found/skipped/password-mismatch/error）、camelCase 字段契约、原子写无残留、逐包重写、`-Json` 参数校验；默认退出码逐条锁定（0 含未找到）与 `-StrictExitCodes` 四码矩阵（错误优先、跳过不计未命中）；自检行序与 `[check]` 前缀、dll 不可用回落内嵌、原因压单行 |
 | `DictionaryPlannerTests` / `DictHistoryTests` | P2 字典治理：目录递归只收 `*.txt`、四档排序语义（given/name/size/hitrate）、去重、空目录报错；历史文件缺失/损坏不阻塞、runs/hits 速率、大小写不敏感、camelCase 无 BOM、无变更不落盘 |
 | `ArchiveSelectionTests` | P2 输入治理：通配与子串排除、大小写不敏感、`-Ext` 归一化与非法值、分卷按基础扩展名放行、目录扫描计入 `Excluded`、显式文件不受过滤、`-FileList` 注释/相对路径/缺失条目/空清单 |

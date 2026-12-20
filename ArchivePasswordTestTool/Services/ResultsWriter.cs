@@ -16,7 +16,10 @@ namespace ArchivePasswordTestTool
         /// 写出单个压缩包的结果。调用方负责在批量开始前询问一次是否保存，
         /// 并保证 <see cref="TestOutcome.ArchiveHash"/> 已计算（Runner 在 saveResults=true 时完成）。
         /// </summary>
-        public static void Write(TestOutcome outcome, string dictionaryDisplayPath)
+        /// <param name="redactPasswords">
+        /// -RedactPasswords：找到的密码非空时写脱敏行而不是明文（未加密/未找到的语义行不变）。
+        /// </param>
+        public static void Write(TestOutcome outcome, string dictionaryDisplayPath, bool redactPasswords = false)
         {
             string resultPath = ResultPath(outcome.ArchivePath);
 
@@ -25,7 +28,7 @@ namespace ArchivePasswordTestTool
             testOut.WriteLine(string.Format(Resources.TestResultDictionary, dictionaryDisplayPath));
             testOut.WriteLine(string.Format(Resources.TestResultElapsedTime, outcome.Elapsed));
             testOut.WriteLine(string.Format(Resources.TestResultArchiveHash, outcome.ArchiveHash));
-            testOut.WriteLine(BuildPasswordLine(outcome.Password, outcome.Encrypted));
+            testOut.WriteLine(BuildPasswordLine(outcome.Password, outcome.Encrypted, redactPasswords));
 
             // 阶梯明细：命中阶段 + 逐阶段状态/已测/耗时（出了"没找到"也能看出停在哪一级）
             if (outcome.Stages is { Count: > 0 } stages)
@@ -74,16 +77,24 @@ namespace ArchivePasswordTestTool
         /// 旧实现用 <c>password != null</c> 判定，未加密包甚至会留下一行空密码。
         /// </para>
         /// </summary>
-        internal static string BuildPasswordLine(string? password, bool archiveEncrypted)
+        internal static string BuildPasswordLine(string? password, bool archiveEncrypted, bool redactPassword = false)
         {
             if (!archiveEncrypted)
             {
                 return Resources.TestResultArchiveNotEncrypted;
             }
 
-            return string.IsNullOrEmpty(password)
-                ? Resources.TestResultPasswordNotFound
-                : string.Format(Resources.TestResultDecompressionPassword, password);
+            if (string.IsNullOrEmpty(password))
+            {
+                return Resources.TestResultPasswordNotFound;
+            }
+
+            if (redactPassword)
+            {
+                return Resources.TestResultPasswordRedacted;
+            }
+
+            return string.Format(Resources.TestResultDecompressionPassword, password);
         }
     }
 }

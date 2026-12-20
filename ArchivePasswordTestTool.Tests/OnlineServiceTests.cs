@@ -17,7 +17,8 @@ namespace ArchivePasswordTestTool.Tests;
 /// POST {url} body {"format","header","sample","password","pow","result"} → {"id":"..."}。
 /// 验证：在线下发的共享密码被优先测试（本地字典不含正确密码也能破出）；
 /// 找到密码后自动回传，且回传的材料能让服务端重算出同一个 id、PoW 能验过；
-/// -NoQuery / -NoReport 关闭后零网络请求。
+/// 两个功能都是显式 opt-in（-OnlineLookup / -ShareFoundPassword）：只给 -Api 而未给开关时零网络请求，
+/// -NoQuery / -NoReport 仍可显式关闭且优先。
 /// <para>
 /// <b>代价提示</b>：回传要算生产参数的内存硬证明（4 GiB / 数十秒），所以这两条端到端用例
 /// 各自会吃掉一次这样的成本——这是被移植行为本身的代价，不是测试写慢了。
@@ -212,7 +213,7 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
         try
         {
             var (exitCode, output) = RunWithApi(
-                $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -Api http://127.0.0.1:{port}");
+                $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -OnlineLookup -ShareFoundPassword -Api http://127.0.0.1:{port}");
 
             Assert.Equal(0, exitCode);
             Assert.Contains(TestDataFixture.CorrectPassword, output);
@@ -278,7 +279,7 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
             try
             {
                 var (exitCode, output) = RunWithApi(
-                    $"-D \"{localDictPath}\" -F \"{fx.Archive("Secret.7z")}\" -Api http://127.0.0.1:{port}");
+                    $"-D \"{localDictPath}\" -F \"{fx.Archive("Secret.7z")}\" -OnlineLookup -ShareFoundPassword -Api http://127.0.0.1:{port}");
 
                 Assert.Equal(0, exitCode);
                 Assert.Contains(TestDataFixture.CorrectPassword, output);
@@ -309,7 +310,7 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
         var (port, requestCount, capturedBodies, _, _, stop) = StartFakeServer(null);
         try
         {
-            // -NoQuery -NoReport：全程不应有任何网络请求（本地字典全错 → 未找到，exit 0）
+            // -NoQuery -NoReport 继续兼容：与显式 opt-in 并存时也优先关闭
             var (exitCode, output) = RunWithApi(
                 $"-D \"{fx.Dict("Dict7.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -NoQuery -NoReport -Api http://127.0.0.1:{port}");
 
@@ -337,7 +338,7 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
         try
         {
             var (exitCode, output) = RunWithApi(
-                $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -Api http://127.0.0.1:{port}");
+                $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -OnlineLookup -ShareFoundPassword -Api http://127.0.0.1:{port}");
 
             // 尽力而为设计：回传失败不影响测密结果与退出码
             Assert.Equal(0, exitCode);
@@ -352,6 +353,98 @@ public sealed class OnlineServiceTests(TestDataFixture fx)
         {
             stop();
         }
+    }
+
+    /// <summary>
+    /// PR-3 核心约束：只给 -Api 而不给显式 opt-in 开关时，查询与回传都不得发出任何请求
+    /// （旧版默认开启会在用户只配了地址时自动外发材料 id 与命中密码）。
+    /// </summary>
+    [Fact]
+    public void ApiWithoutOptInFlagsSendsNothing()
+    {
+        var (port, requestCount, capturedBodies, _, capturedQueries, stop) = StartFakeServer(null);
+        try
+        {
+            var (exitCode, output) = RunWithApi(
+                $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -NoExtract -Api http://127.0.0.1:{port}");
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains(TestDataFixture.CorrectPassword, output);
+            Assert.Equal(0, requestCount());
+            Assert.Empty(capturedBodies());
+            Assert.Empty(capturedQueries());
+        }
+        finally
+        {
+            stop();
+        }
+    }
+
+    /// <summary>只开 -OnlineLookup：允许查询（GET 一次），但找到密码后不自动回传（零 POST）。</summary>
+    [Fact]
+    public void OnlineLookupAloneQueriesButDoesNotReport()
+    {
+        var (port, requestCount, capturedBodies, _, capturedQueries, stop) = StartFakeServer(null);
+        try
+        {
+            var (exitCode, output) = RunWithApi(
+                $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -NoExtract -OnlineLookup -Api http://127.0.0.1:{port}");
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains(TestDataFixture.CorrectPassword, output);
+            Assert.Equal(1, requestCount());
+            Assert.Single(capturedQueries());
+            Assert.Empty(capturedBodies());
+
+            // 显式开启时要说明连接到哪个地址、哪些数据会出网
+            string normalized = NormalizeWhitespace(output);
+            Assert.Contains(
+                LocalizedPrefixes("OnlineOptInNotice"),
+                prefix => normalized.Contains(prefix, StringComparison.Ordinal));
+        }
+        finally
+        {
+            stop();
+        }
+    }
+
+    /// <summary>-NoQuery 优先于 -OnlineLookup：即使同时给出也不再查询（零网络请求）。</summary>
+    [Fact]
+    public void NoQueryOverridesOnlineLookup()
+    {
+        var (port, requestCount, capturedBodies, _, _, stop) = StartFakeServer(null);
+        try
+        {
+            var (exitCode, _) = RunWithApi(
+                $"-D \"{fx.Dict("Dict7.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -NoExtract -OnlineLookup -NoQuery -Api http://127.0.0.1:{port}");
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(0, requestCount());
+            Assert.Empty(capturedBodies());
+        }
+        finally
+        {
+            stop();
+        }
+    }
+
+    /// <summary>
+    /// 非 http(s) 的 -Api 地址不发起任何请求：查询与回传两条路径都提示地址非法，
+    /// 且回传不会去算 PoW（未通过地址校验前就返回）。
+    /// </summary>
+    [Fact]
+    public void NonHttpApiUrlIsRejectedWithLocalizedWarning()
+    {
+        var (exitCode, output) = RunWithApi(
+            $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{fx.Archive("Secret.7z")}\" -NoExtract -OnlineLookup -ShareFoundPassword -Api ftp://127.0.0.1/api");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains(TestDataFixture.CorrectPassword, output);
+
+        string normalized = NormalizeWhitespace(output);
+        Assert.Contains(
+            LocalizedPrefixes("OnlineInvalidUrl"),
+            prefix => normalized.Contains(prefix, StringComparison.Ordinal));
     }
 
     /// <summary>

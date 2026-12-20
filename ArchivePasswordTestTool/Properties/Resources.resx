@@ -754,4 +754,19 @@ You can also download it manually from the releases page.</value>
   <data name="SlowFullDecodeWarning" xml:space="preserve">
     <value>This archive is encrypted without compression (store) and its file names are not encrypted, so every wrong password must be fully decoded ({0} per attempt) before the file CRC can reject it. Estimated time for the current dictionary: {1}. This is a limitation of the format — more parallelism will not help (the bottleneck is memory bandwidth, not the key derivation). Consider using a smaller dictionary.</value>
   </data>
+  <data name="OnlineOptInNotice" xml:space="preserve">
+    <value>Online sharing explicitly enabled by flags: endpoint {0}. -OnlineLookup only sends the proof id; -ShareFoundPassword sends the proof material and the plaintext password. Remove these flags (or pass -NoQuery / -NoReport) to stay fully local.</value>
+  </data>
+  <data name="OnlineInvalidUrl" xml:space="preserve">
+    <value>Online service URL is not a valid http(s) address ({0}): online sharing is skipped.</value>
+  </data>
+  <data name="OnlineResponseTooLarge" xml:space="preserve">
+    <value>Online service response exceeds the allowed size limit.</value>
+  </data>
+  <data name="RedactPasswordsNote" xml:space="preserve">
+    <value>-RedactPasswords: plaintext passwords are replaced by &lt;redacted&gt; in result files, ledgers, run logs and the failure list (the console still shows them).</value>
+  </data>
+  <data name="TestResultPasswordRedacted" xml:space="preserve">
+    <value>Decompression password: &lt;redacted&gt; (-RedactPasswords)</value>
+  </data>
 </root>

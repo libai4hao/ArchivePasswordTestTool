@@ -34,6 +34,52 @@ public class ResultsWriterTests
             ResultsWriter.BuildPasswordLine("whatever", archiveEncrypted: false));
     }
 
+    /// <summary>
+    /// -RedactPasswords：命中密码行写脱敏占位符而不是明文；未找到/未加密的语义行不受影响
+    /// （它们本来就不含秘密，伪装成「已脱敏的密码」反而误导）。
+    /// </summary>
+    [Fact]
+    public void RedactPasswordsReplacesFoundPasswordLine()
+    {
+        const string Password = "Correct123!";
+
+        string line = ResultsWriter.BuildPasswordLine(Password, archiveEncrypted: true, redactPassword: true);
+        Assert.Equal(Resources.TestResultPasswordRedacted, line);
+        Assert.DoesNotContain(Password, line, StringComparison.Ordinal);
+        Assert.Contains(SecretRedaction.Marker, line, StringComparison.Ordinal);
+
+        Assert.Equal(
+            Resources.TestResultPasswordNotFound,
+            ResultsWriter.BuildPasswordLine(string.Empty, archiveEncrypted: true, redactPassword: true));
+        Assert.Equal(
+            Resources.TestResultArchiveNotEncrypted,
+            ResultsWriter.BuildPasswordLine(Password, archiveEncrypted: false, redactPassword: true));
+    }
+
+    /// <summary>整份结果文件落盘时也不得出现命中密码明文。</summary>
+    [Fact]
+    public void RedactPasswordsWriteHidesPasswordInFile()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"aptt-redact-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string archive = Path.Combine(dir, "Fake.7z");
+            var outcome = new TestOutcome(
+                archive, true, true, "Correct123!", 1, TimeSpan.FromSeconds(1), "hash", null);
+
+            ResultsWriter.Write(outcome, "dict.txt", redactPasswords: true);
+
+            string text = File.ReadAllText(ResultsWriter.ResultPath(archive));
+            Assert.DoesNotContain("Correct123!", text, StringComparison.Ordinal);
+            Assert.Contains(SecretRedaction.Marker, text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public void EncryptedArchiveWritesFoundPassword()
     {

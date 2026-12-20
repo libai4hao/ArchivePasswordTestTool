@@ -754,4 +754,19 @@
   <data name="SlowFullDecodeWarning" xml:space="preserve">
     <value>Архив зашифрован без сжатия (store), а имена файлов не зашифрованы, поэтому каждый неверный пароль должен быть полностью декодирован ({0} на попытку), прежде чем CRC файла его отклонит. Ориентировочное время для текущего словаря: {1}. Это ограничение формата — увеличение параллелизма не поможет (узкое место — пропускная способность памяти, а не вывод ключа). Рекомендуется использовать меньший словарь.</value>
   </data>
+  <data name="OnlineOptInNotice" xml:space="preserve">
+    <value>Общий доступ явно включён параметрами командной строки: адрес {0}. -OnlineLookup отправляет только id материала; -ShareFoundPassword отправляет материал проверки и пароль в открытом виде. Уберите эти параметры (или укажите -NoQuery / -NoReport), чтобы работать только локально.</value>
+  </data>
+  <data name="OnlineInvalidUrl" xml:space="preserve">
+    <value>URL онлайн-сервиса не является допустимым адресом http(s) ({0}): общий доступ пропущен.</value>
+  </data>
+  <data name="OnlineResponseTooLarge" xml:space="preserve">
+    <value>Ответ онлайн-сервиса превышает допустимый размер.</value>
+  </data>
+  <data name="RedactPasswordsNote" xml:space="preserve">
+    <value>-RedactPasswords: открытые пароли заменяются на &lt;redacted&gt; в файлах результатов, журнале учёта, журнале выполнения и списке ошибок (в консоли они по-прежнему отображаются).</value>
+  </data>
+  <data name="TestResultPasswordRedacted" xml:space="preserve">
+    <value>Пароль распаковки: &lt;redacted&gt; (-RedactPasswords)</value>
+  </data>
 </root>

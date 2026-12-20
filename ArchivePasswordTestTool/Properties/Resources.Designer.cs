@@ -2183,5 +2183,45 @@ namespace ArchivePasswordTestTool.Properties
                 return EmbeddedResourceManager.GetString("SlowFullDecodeWarning", resourceCulture);
             }
         }
+        /// <summary>查找对应 resx 键 OnlineOptInNotice 的本地化字符串。</summary>
+        public static string OnlineOptInNotice
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("OnlineOptInNotice", resourceCulture);
+            }
+        }
+        /// <summary>查找对应 resx 键 OnlineInvalidUrl 的本地化字符串。</summary>
+        public static string OnlineInvalidUrl
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("OnlineInvalidUrl", resourceCulture);
+            }
+        }
+        /// <summary>查找对应 resx 键 OnlineResponseTooLarge 的本地化字符串。</summary>
+        public static string OnlineResponseTooLarge
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("OnlineResponseTooLarge", resourceCulture);
+            }
+        }
+        /// <summary>查找对应 resx 键 RedactPasswordsNote 的本地化字符串。</summary>
+        public static string RedactPasswordsNote
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("RedactPasswordsNote", resourceCulture);
+            }
+        }
+        /// <summary>查找对应 resx 键 TestResultPasswordRedacted 的本地化字符串。</summary>
+        public static string TestResultPasswordRedacted
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("TestResultPasswordRedacted", resourceCulture);
+            }
+        }
     }
 }

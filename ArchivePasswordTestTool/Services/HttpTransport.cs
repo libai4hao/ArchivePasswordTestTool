@@ -59,12 +59,16 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>创建标准 TLS 客户端（带 SNI，完整证书校验），作为空 SNI 失败时的回退</summary>
-        public static HttpClient CreateStandardClient(TimeSpan timeout, TimeSpan? connectTimeout = null)
+        /// <param name="followRedirects">
+        /// 是否让传输层自动跟随 3xx。承载敏感数据（如在线回传的明文密码）的客户端必须传 <see langword="false"/>：
+        /// 自动跟随等于允许对端把请求（对 307/308 连请求体）重定向到任意主机。
+        /// </param>
+        public static HttpClient CreateStandardClient(TimeSpan timeout, TimeSpan? connectTimeout = null, bool followRedirects = true)
         {
             var handler = new SocketsHttpHandler
             {
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
-                AllowAutoRedirect = true,
+                AllowAutoRedirect = followRedirects,
                 ConnectTimeout = connectTimeout ?? timeout,
             };
 

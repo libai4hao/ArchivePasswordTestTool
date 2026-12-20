@@ -226,7 +226,8 @@ namespace ArchivePasswordTestTool
                     Name = Path.GetFileName(outcome.ArchivePath),
                     Status = status,
                     Probe = ToProbe(outcome.Probe),
-                    Password = outcome.Password,
+                    // -RedactPasswords：账本里的命中密码同样脱敏（续跑整包跳过时打印的也是占位符）
+                    Password = SecretRedaction.Apply(outcome.Password, options.RedactPasswords),
                     Stage = outcome.Stage,
                     Attempts = outcome.Tested,
                     ElapsedSeconds = Round(outcome.Elapsed.TotalSeconds),

@@ -38,7 +38,7 @@ Program.Main
 | hashcat | 仅支持 ≥ 8.1.0；8 模式导出（11600/12500/23700/23800/13000/13600/17200/17210）；退出码 4/255/其他 = Failed 回退 CPU；仅调用方取消的 Aborted = Timeout 不回退 |
 | 完整性 | 截断检测按签名偏移计算（支持前置杂数据/SFX）；只读判读对瞬时 IO 做 `TransientRetry`，格式探测失败必须抛给外层重试而不是吞成「不适用」 |
 | 结果与运维 | `-Json` 账本、`-Log` TSV、`-Check` 自检、`-StrictExitCodes`、`-Scan` 只读扫描、`-Resume` 阶段级续跑 |
-| 在线共享 | PoW（Argon2d + Blake2b，约 33s / 4GiB）防伪；默认开启、`-NoQuery`/`-NoReport` 可关闭；`Proof/*` 协议保持不变 |
+| 在线共享 | PoW（Argon2d + Blake2b，约 33s / 4GiB）防伪；显式 opt-in：`-OnlineLookup` 查询、`-ShareFoundPassword` 回传，默认关闭且未授权零外发，`-NoQuery`/`-NoReport` 仍可显式关闭；不跟随重定向、响应上限 64 KiB；`Proof/*` 协议保持不变 |
 | 版本与上游 | 版本唯一真相源是 annotated git tag（`x.y.z-Release`）；fork 不 merge 上游，按层移植并记录在 `UPSTREAM-PORT.md` |
 | 测试 | xUnit；测试项目 106 个 `.cs`（85 个 `*Tests.cs` + 基础设施，702 个 `[Fact]/[Theory]` 展开为 957 个用例）；共享夹具用 `TestDataCollection`；重型基准/真机 hashcat 用环境变量门控 |
 | 多语言 | 改资源必须同步 en / zh-CN / ja / fr / ru 5 套 + 手写 `Resources.Designer.cs`；中文区域统一回退 zh-CN |

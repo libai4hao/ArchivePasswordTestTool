@@ -14,10 +14,11 @@ namespace ArchivePasswordTestTool
     /// </para>
     /// <para>
     /// 字段用制表符分隔而不是 JSON：日志的消费方式通常是 <c>Select-String</c> / <c>awk</c>，
-    /// 一眼能扫；需要结构化时用账本。密码以明文记录（与结果文件、失败清单一致）。
+    /// 一眼能扫；需要结构化时用账本。密码默认以明文记录（与结果文件、失败清单一致），
+/// 传 -RedactPasswords 后记为 &lt;redacted&gt;。
     /// </para>
     /// </summary>
-    internal sealed class RunLogWriter(string path)
+    internal sealed class RunLogWriter(string path, bool redactPasswords = false)
     {
         private bool warned;
 
@@ -47,7 +48,7 @@ namespace ArchivePasswordTestTool
                 outcome.Tested.ToString(CultureInfo.InvariantCulture),
                 outcome.Elapsed.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture),
                 Clean(outcome.Stage),
-                Clean(outcome.Password ?? string.Empty),
+                Clean(SecretRedaction.Apply(outcome.Password, redactPasswords) ?? string.Empty),
                 Clean(outcome.Error ?? outcome.Extract?.Error ?? string.Empty)));
         }
 

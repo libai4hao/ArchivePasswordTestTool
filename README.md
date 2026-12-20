@@ -42,9 +42,11 @@ ArchivePasswordTestTool.exe -D <字典> -FileList <清单.txt>
 | `-F` | 要测试的压缩包路径或文件夹，可重复；分卷包请传入第一个分卷 | 无 |
 | `-FileList` | 压缩包清单文件：一行一个路径，`#` 开头为注释，相对路径相对清单所在目录解析；可与 `-F` 同时使用 | 无 |
 | `-lib` | 指定 7z.dll 路径 | 自动查找已安装 7-Zip → 内嵌版 |
-| `-Api` | 覆盖在线密码共享服务地址 | `OnlineService.DefaultServiceUrl` |
-| `-NoQuery` | 关闭"测试前按哈希请求在线共享密码" | 开启 |
-| `-NoReport` | 关闭"找到密码后自动回传" | 开启 |
+| `-Api` | 覆盖在线密码共享服务地址（仅接受 `http://` / `https://`） | `OnlineService.DefaultServiceUrl` |
+| `-OnlineLookup` | 显式开启「测试前查询在线共享密码」（只发送材料 id，不发送密码与归档内容） | 关闭 |
+| `-ShareFoundPassword` | 显式开启「找到密码后回传」（会发送验证材料与**明文密码**；附带内存硬 PoW，约 33 s / 4 GiB） | 关闭 |
+| `-NoQuery` / `-NoReport` | 显式关闭对应在线功能，优先于上面的开启开关（保留旧用法兼容） | — |
+| `-RedactPasswords` | 落盘脱敏：结果文件、账本、运行日志、失败清单里的明文密码一律写 `<redacted>`（控制台仍显示密码） | 关闭（保持旧版明文落盘） |
 | `-NoGpu` / `-NoHashcat` | 禁用 GPU/hashcat 加速（优先级高于 `-UseHashcat`） | 自动探测 |
 | `-UseHashcat` | 显式启用 hashcat：字典型阶段跳过快筛直接 GPU（失败回退 CPU）；无可用安装时允许自动下载 | 关闭 |
 
@@ -127,7 +129,7 @@ ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 | `-FailureLog <路径>` | 失败清单 JSONL 路径 | `<压缩包目录>/aptt-failures.jsonl` |
 | `-NoFailureLog` | 不写失败清单 | 写入 |
 
-**默认档按格式取**：ZipCrypto ZIP 与 ZIP AES（字典 < 50 万行）为 `standard`，ZIP AES（≥ 50 万行）与 7z / RAR 为 `quick`。各阶段有时间上限，超时记 `Timeout` 并继续下一阶段；GPU 阶段剩余预算 < 30 秒不启用。失败清单含明文密码字段，注意保管。详见[使用手册](docs/USER_GUIDE.md#6-密码猜不中时会发生什么回退阶梯)。
+**默认档按格式取**：ZipCrypto ZIP 与 ZIP AES（字典 < 50 万行）为 `standard`，ZIP AES（≥ 50 万行）与 7z / RAR 为 `quick`。各阶段有时间上限，超时记 `Timeout` 并继续下一阶段；GPU 阶段剩余预算 < 30 秒不启用。失败清单、账本与运行日志默认含明文密码字段，注意保管；加 `-RedactPasswords` 后一律写 `<redacted>`（控制台仍显示）。详见[使用手册](docs/USER_GUIDE.md#6-密码猜不中时会发生什么回退阶梯)。
 
 ## 自动化：账本、退出码、自检
 
@@ -217,10 +219,15 @@ ArchivePasswordTestTool.exe -D dict.txt -F secret-header.7z -NoGpu
 hashcat 不随本程序分发；请从官方渠道获取（hashcat.net / GitHub），部分杀软会对压缩包破解工具误报，请自行确认来源。GPU 不可用、版本过旧、导出不支持或运行报错时，程序会打印原因并自动回退 CPU，结果与 CPU 模式一致。详见 [使用手册 §8](docs/USER_GUIDE.md#8-gpu-加速hashcat-后端)。
 ## 在线密码共享
 
-数据模型：**一份验证材料对应一个密码**。程序从压缩包头与一小段密文（≤1 MiB）算出材料 id，
-立即向在线服务查询该 id 的共享密码，命中则优先测试；找到密码后自动回传（附带内存硬工作量证明，
-本机实测约 33 s / 4 GiB 内存，只在确实要提交时算一次）供他人共享。两个功能默认开启、尽力而为
-（网络失败只提示不阻断），可用 `-NoQuery` / `-NoReport` 分别关闭。
+数据模型：**一份验证材料对应一个密码**。程序从压缩包头与一小段密文（≤1 MiB）算出材料 id。
+在线功能全部是**显式 opt-in**（默认关闭，任务开始前会提示一次连接地址与出网数据）：
+
+- `-OnlineLookup`：查询该 id 的共享密码，命中则优先测试（只外发材料 id）；
+- `-ShareFoundPassword`：找到密码后回传（外发验证材料与**明文密码**；附带内存硬工作量证明，本机实测约 33 s / 4 GiB 内存，只在确实要提交时算一次）供他人共享。
+
+两个功能均尽力而为（网络失败只提示不阻断）。**未给开关时零外发请求**，只配 `-Api` 也一样；`-NoQuery` / `-NoReport` 仍可显式关闭且优先于开启开关。非 http(s) 的 `-Api` 地址直接拒绝；在线客户端不跟随重定向、响应体上限 64 KiB。
+
+> **从旧版迁移**：旧版默认开启查询与回传；升级后请按需显式加 `-OnlineLookup` / `-ShareFoundPassword`。落盘脱敏请加 `-RedactPasswords`。
 
 与旧版不同，请求里**没有整包哈希**——不必把几十 GB 的包读一遍，服务端也从材料自己重算 id，
 拿到别人的 id 无法投毒。协议见 [docs/ONLINE-SHARE-PROOF.md](docs/ONLINE-SHARE-PROOF.md)。

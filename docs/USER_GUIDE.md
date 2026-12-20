@@ -31,9 +31,11 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `-Log <路径>` | 运行日志（TSV、逐包一行、跨运行追加） | 不写 |
 | `-Config <路径>` | JSON 配置文件（见 [§15](#15-配置文件与运行日志)）；命令行参数优先 | 无 |
 | `-lib` | 指定 `7z.dll` 路径 | 已安装 7-Zip → 程序目录/内嵌版 |
-| `-Api` | 覆盖在线密码共享服务地址（非 HTTPS 且非本机地址时会先提示明文传输风险） | 内置服务地址 |
-| `-NoQuery` | 关闭「测试前按哈希查询在线共享密码」 | 开启 |
-| `-NoReport` | 关闭「找到密码后自动回传」 | 开启 |
+| `-Api` | 覆盖在线密码共享服务地址（仅接受 `http://` / `https://`；非 HTTPS 且非本机地址时会先提示明文传输风险） | 内置服务地址 |
+| `-OnlineLookup` | 显式开启「测试前查询在线共享密码」（只外发材料 id） | 关闭 |
+| `-ShareFoundPassword` | 显式开启「找到密码后回传」（外发验证材料与明文密码） | 关闭 |
+| `-NoQuery` / `-NoReport` | 显式关闭对应在线功能，优先于开启开关（兼容旧用法） | — |
+| `-RedactPasswords` | 落盘脱敏：结果文件、账本、运行日志、失败清单里的明文密码写 `<redacted>`（控制台仍显示） | 关闭 |
 | `-NoGpu` | 禁用 GPU/hashcat 加速（优先级最高；等同 `-NoHashcat`） | 自动探测 |
 | `-NoHashcat` | 禁用 hashcat 后端（与 `-NoGpu` 同义，优先级高于 `-UseHashcat`） | 关闭 |
 | `-UseHashcat` | 显式要求 hashcat GPU 后端：字典型阶段跳过快筛直接 GPU（失败回退 CPU）；无可用安装时允许自动下载 hashcat；与 `APTT_GPU=0` 同时给出时以本参数为准；同时给 `-NoGpu`/`-NoHashcat` 时仍禁用 | 关闭 |
@@ -188,13 +190,13 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
   在交互确认处按 Ctrl+C 中断 → 130。
 - **`-Expect`/`-ExpectFile` 例外**：找到的密码与期望不一致时记 `PasswordMismatch` 并置退出码 **1**（仍会报出实际找到的密码）。
 - **`-StrictExitCodes`（可选）**：`0` 全部命中 / `1` 部分命中 / `2` 全部未命中（含全部跳过）/ `3` 参数、运行或期望校验错误。未加密的包计为 `skipped`，不参与命中统计。默认模式的语义**不变**——计划任务用它判断「任务是否执行完毕」，不能静默改。
-- **`-Json <路径>`**：账本每完成一个包整体重写一次（中断最多丢当前包）；`targets[].status` 取 `found / not-found / skipped / password-mismatch / error`，`counts` 按同一口径汇总，另含 `probe`（格式/加密/header/成员数/分卷/体积）与 `stages` 阶段明细。`-Resume` 用的两个字段见 [§15.5](#155--resume-断点续跑)。
+- **`-Json <路径>`**：账本每完成一个包整体重写一次（中断最多丢当前包）；`targets[].status` 取 `found / not-found / skipped / password-mismatch / error`，`counts` 按同一口径汇总，另含 `probe`（格式/加密/header/成员数/分卷/体积）与 `stages` 阶段明细。`-Resume` 用的两个字段见 [§15.5](#155--resume-断点续跑)。`-RedactPasswords` 时账本中的命中密码写 `<redacted>`（`-Resume` 整包跳过时控制台也显示占位符）。
 
 ### 失败清单
 
 未找到/超时/校验不一致/解压失败/包错误的包会追加一条 JSONL 到 `<压缩包目录>/aptt-failures.jsonl`（目录不可写时退到系统临时目录）。字段含 `time/name/path/kind/status/attempts/stage/elapsed/size/reason/password`。
 
-> **明文密码提示**：`password` 字段在「找到但校验不一致/解压失败」时含明文密码，请妥善保管该文件，勿随包分享。`-NoFailureLog` 可关闭。
+> **明文密码提示**：`password` 字段在「找到但校验不一致/解压失败」时含明文密码，请妥善保管该文件，勿随包分享。`-NoFailureLog` 可关闭；`-RedactPasswords` 可把结果文件、账本、运行日志与失败清单里的明文密码统一替换为 `<redacted>`（控制台仍显示密码）。
 
 ## 7. 处理速度与限制
 
@@ -351,10 +353,16 @@ ArchivePasswordTestTool.exe -D dict.txt -F a.7z -F D:\archives -F b.zip
 
 ## 11. 在线密码共享
 
-默认开启：从压缩包结构里算出验证材料 id 后向服务查询共享密码（命中则优先测试），
-找到密码后自动回传（回传前要算一次内存硬工作量证明，约 33 s / 4 GiB 内存，
-本机实测；只有确实要提交时才发生）。网络失败只提示、不阻断。
-`-NoQuery` / `-NoReport` 可分别关闭。未配置服务地址时自动跳过。
+默认关闭（显式 opt-in）：在线功能只在给出对应开关时才发起网络请求，未给开关时**零外发**（只配 `-Api` 也一样）：
+
+- `-OnlineLookup`：从压缩包结构里算出验证材料 id 后向服务查询共享密码（命中则优先测试）；只外发材料 id；
+- `-ShareFoundPassword`：找到密码后回传（外发验证材料与明文密码；回传前要算一次内存硬工作量证明，约 33 s / 4 GiB 内存，本机实测；只在确实要提交时才发生）。
+
+任务开始前对显式开启的功能提示一次连接地址与出网数据。两个功能均尽力而为，网络失败只提示、不阻断。
+`-NoQuery` / `-NoReport` 仍可分别显式关闭且优先于开启开关；未配置服务地址（仍是占位地址）时自动跳过。
+`-Api` 只接受 http(s) 地址，非法地址直接拒绝并提示；客户端不跟随重定向，响应体上限 64 KiB。
+
+> **旧版迁移**：旧版默认开启查询与回传；升级后请按需显式加 `-OnlineLookup` / `-ShareFoundPassword`。
 
 ## 12. 环境变量
 
@@ -466,7 +474,7 @@ UTF-8、无 BOM、制表符分隔、**跨运行追加**（不覆盖历史）：
 ```
 
 字段：时间 / 状态（与账本同一口径）/ 文件名 / 尝试数 / 耗时（秒）/ 阶段 / 密码 / 原因。
-密码明文记录（与结果文件、失败清单一致），注意保管。写失败只在首次提示，不中断测密。
+密码默认明文记录（与结果文件、失败清单一致，加 `-RedactPasswords` 后为 `<redacted>`），注意保管。写失败只在首次提示，不中断测密。
 
 列数是固定 8 段（脚本按列取值，不随版本增减）：`-Resume` 跳过的目标也照常记一行，
 其中「尝试数」是**该目标的累计值**（含上一轮），因此这类行与「这一轮真跑过」在日志里无法区分——

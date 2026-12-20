@@ -19,6 +19,33 @@ namespace ArchivePasswordTestTool
         /// <summary>0 = 还没提示过明文传输风险，1 = 已提示（只提示一次，避免每包刷屏）</summary>
         private static int insecureTransportWarned;
 
+        /// <summary>0 = 还没提示过「显式开启在线共享」，1 = 已提示（每进程只提示一次）</summary>
+        private static int optInNoticeShown;
+
+        /// <summary>
+        /// 显式开启在线共享时在任务开始前提示一次：说明连到哪个地址、哪些开关会让什么数据出网。
+        /// 未配置真实地址（仍是占位地址）时不打扰用户。
+        /// </summary>
+        public static void AnnounceOptIn(string url, bool query, bool report)
+        {
+            if (!query && !report)
+            {
+                return;
+            }
+
+            if (!IsConfigured(url))
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref optInNoticeShown, 1, 0) != 0)
+            {
+                return;
+            }
+
+            Ui.WriteNote(string.Format(Resources.OnlineOptInNotice, url));
+        }
+
         /// <summary>
         /// 在线服务是否已配置真实地址：默认值是占位地址（本机保留端口），
         /// 视为"未部署服务"。调用方用它决定是否值得为哈希去读整个压缩包。
@@ -49,10 +76,23 @@ namespace ArchivePasswordTestTool
 
         /// <summary>
         /// 向服务器查询 id 对应的共享密码：
-        /// 无记录返回 null；网络/服务端错误打印黄色提示后返回 null，绝不阻断本地测试流程
+        /// 无记录返回 null；网络/服务端错误打印黄色提示后返回 null，绝不阻断本地测试流程。
+        /// <paramref name="authorized"/> 必须由调用方按显式 opt-in（<c>-OnlineLookup</c>）传入 true；
+        /// 未授权时直接返回，保证任何路径都不会在用户未同意时发起网络请求。
         /// </summary>
-        public static string? RequestOnlinePassword(string url, ProofMaterial material)
+        public static string? RequestOnlinePassword(string url, ProofMaterial material, bool authorized)
         {
+            if (!authorized)
+            {
+                return null;
+            }
+
+            if (!OnlineService.IsSupportedUrl(url))
+            {
+                AnsiConsole.MarkupLine($"[yellow]{Ui.Escape(string.Format(Resources.OnlineInvalidUrl, url))}[/]");
+                return null;
+            }
+
             if (!IsConfigured(url))
             {
                 // 默认地址是占位：明确提示未配置并跳过，避免对占位地址做无谓的网络等待
@@ -84,9 +124,24 @@ namespace ArchivePasswordTestTool
             }
         }
 
-        /// <summary>回传找到的 材料+密码（尽力而为）：网络/服务端错误只打印黄色提示</summary>
-        public static void ReportFoundPassword(string url, ProofMaterial material, string password, bool found)
+        /// <summary>
+        /// 回传找到的 材料+密码（尽力而为）：网络/服务端错误只打印黄色提示。
+        /// <paramref name="authorized"/> 必须由调用方按显式 opt-in（<c>-ShareFoundPassword</c>）传入 true；
+        /// 回传会外发明文密码，未授权时直接返回，绝不发送。
+        /// </summary>
+        public static void ReportFoundPassword(string url, ProofMaterial material, string password, bool found, bool authorized)
         {
+            if (!authorized)
+            {
+                return;
+            }
+
+            if (!OnlineService.IsSupportedUrl(url))
+            {
+                Ui.WriteWarning(string.Format(Resources.OnlineInvalidUrl, url));
+                return;
+            }
+
             if (!IsConfigured(url))
             {
                 return;
