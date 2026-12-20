@@ -202,11 +202,6 @@ namespace ArchivePasswordTestTool
         /// <summary>目录扫描的筛选规则（-Exclude / -Ext 合并结果）</summary>
         public ArchiveSelection Selection => new(ExcludePatterns, Extensions ?? ArchiveSelection.DefaultExtensions);
 
-        /// <summary>大小写不敏感的开关检测</summary>
-        private static bool HasFlag(string[] args, string name)
-        {
-            return args.Any(arg => arg.Equals("-" + name, StringComparison.OrdinalIgnoreCase));
-        }
 
         /// <summary>
         /// 解析工具参数：-lib（缺省回填已安装 7-Zip 或 CWD\7z.dll）、-D、-F。
@@ -218,19 +213,19 @@ namespace ArchivePasswordTestTool
         public static Options Parse(string[] args)
         {
             // ① 解析 7z.dll：已安装 → CWD\7z.dll → -lib；全部缺失即时报错等待确认退出
-            string dllPath = ResolveSevenZipDll(args);
+            string dllPath = OptionParsers.ResolveSevenZipDll(args);
 
             // -Config 必须先加载：它是其余开关的默认值来源；CLI 显式给出时永远压过配置
-            string? configPath = ResolveConfigPath(args);
+            string? configPath = OptionParsers.ResolveConfigPath(args);
             LoadedConfig? config = configPath is null ? null : ConfigFile.Load(configPath);
             ConfigFileDocument? configDoc = config?.Document;
 
             // -Json 必须带可写文件路径：目录或空值在参数阶段报错，避免跑完一轮才发现
             // 账本根本没落盘（那正是无人值守最需要它的场景）
-            string? jsonPath = ParseJsonPath(args, config?.Resolve(configDoc!.Json));
+            string? jsonPath = OptionParsers.ParseJsonPath(args, config?.Resolve(configDoc!.Json));
 
             // -Resume 的依据就是账本：缺 -Json 时启动即报错，而不是跑到一半才发现无处可续
-            if (HasFlag(args, "Resume") && jsonPath is null)
+            if (OptionParsers.HasFlag(args, "Resume") && jsonPath is null)
             {
                 throw new ArgumentException(Resources.ResumeRequiresJson);
             }
@@ -238,7 +233,7 @@ namespace ArchivePasswordTestTool
             // -ExpectFile 在校验路径前先取出：两条分支（交互/带参）共用，带参分支会校验存在性
             string? expectFile = Arguments.GetParameter<string>(args, "ExpectFile");
 
-            bool scan = HasFlag(args, "Scan");
+            bool scan = OptionParsers.HasFlag(args, "Scan");
             DictionaryOrder dictionaryOrder = DictionaryPlanner.ParseOrder(
                 Arguments.GetParameter<string>(args, "DictOrder") ?? configDoc?.DictOrder);
             string dictHistoryPath = config?.Resolve(configDoc!.DictHistory) ?? DictionaryPlanner.DefaultHistoryPath;
@@ -254,7 +249,7 @@ namespace ArchivePasswordTestTool
             {
                 // 指定了生成式候选参数时 -D 可缺省（掩码/区间/增量/内置库等无需字典文件）；
                 // 否则维持旧语义：缺 -D 或路径不存在即 exit 1
-                bool hasGenerated = DetectGenerated(args);
+                bool hasGenerated = OptionParsers.DetectGenerated(args);
                 var dictRaw = Arguments.GetParameters(args, "D")
                     .Select(Arguments.NormalizePath)
                     .Where(path => path.Length > 0)
@@ -292,7 +287,7 @@ namespace ArchivePasswordTestTool
                     ? []
                     : DictionaryPlanner.Resolve(dictRaw, dictionaryOrder, history);
 
-                archiveInputs = ParseArchiveInputs(args, config);
+                archiveInputs = OptionParsers.ParseArchiveInputs(args, config);
 
                 // -ExpectFile 指向不存在的文件时若静默跳过校验，「校验通过」就变成假象
                 // （与 -D/-F 同样在参数阶段报错；运行期 Runner 仍保留一次存在性判断，
@@ -319,46 +314,47 @@ namespace ArchivePasswordTestTool
                 }
             }
 
-            // -Exclude / -Ext：CLI 优先，其次配置文件；两者都只作用于目录扫描
-            var excludeRaw = Arguments.GetParameters(args, "Exclude");
-            if (excludeRaw.Count == 0 && configDoc?.Exclude is { Count: > 0 } configExclude)
+            // 优先级表集中在 OptionPolicies：CLI 开关 > 环境变量 / 配置文件 > 默认值
+            var excludeRaw = OptionPolicies.ResolveExcludePatterns(
+                Arguments.GetParameters(args, "Exclude"),
+                configDoc?.Exclude);
+            IReadOnlyList<string>? extensions = OptionPolicies.ResolveExtensions(
+                Arguments.GetParameters(args, "Ext"),
+                configDoc?.Ext);
+            GpuPolicy gpuPolicy = OptionPolicies.ResolveGpu(
+                OptionParsers.HasFlag(args, "NoGpu"),
+                OptionParsers.HasFlag(args, "NoHashcat"),
+                OptionParsers.HasFlag(args, "UseHashcat"),
+                Environment.GetEnvironmentVariable("APTT_GPU") == "0");
+            OnlinePolicy onlinePolicy = OptionPolicies.ResolveOnline(
+                OptionParsers.HasFlag(args, "OnlineLookup"),
+                OptionParsers.HasFlag(args, "NoQuery"),
+                OptionParsers.HasFlag(args, "ShareFoundPassword"),
+                OptionParsers.HasFlag(args, "NoReport"));
+
+            return new Options
             {
-                excludeRaw = configExclude;
-            }
-
-            var extRaw = Arguments.GetParameters(args, "Ext");
-            IReadOnlyList<string>? extensions = extRaw.Count > 0
-                ? ArchiveSelection.ParseExtensions(extRaw)
-                : configDoc?.Ext is { Length: > 0 } configExt
-                    ? ArchiveSelection.ParseExtensions([configExt])
-                    : null;
-
-            bool noGpuFlag = HasFlag(args, "NoGpu") || HasFlag(args, "NoHashcat");
-                bool useHashcatFlag = HasFlag(args, "UseHashcat") && !noGpuFlag;
-                bool envDisabled = Environment.GetEnvironmentVariable("APTT_GPU") == "0";
-
-                return new Options
-                {
                 SevenZipDllPath = dllPath,
                 DictionaryPaths = dictionaryPaths,
                 ArchiveInputs = archiveInputs,
                 OnlineServiceUrl = Arguments.GetParameter(args, "Api", OnlineService.DefaultServiceUrl).Replace("\"", "").Trim().TrimEnd('/'),
-                QueryOnline = HasFlag(args, "OnlineLookup") && !HasFlag(args, "NoQuery"),
-                ReportOnline = HasFlag(args, "ShareFoundPassword") && !HasFlag(args, "NoReport"),
-                RedactPasswords = HasFlag(args, "RedactPasswords"),
-                SeparateArchive = HasFlag(args, "SeparateArchive"),
-                FallbackFullDecode = HasFlag(args, "FallbackFullDecode"),
-                NoHashcat = HasFlag(args, "NoHashcat"),
-                UseHashcat = useHashcatFlag,
-                NoGpu = noGpuFlag || (!useHashcatFlag && envDisabled),
-                ExtractEnabled = !HasFlag(args, "NoExtract")
-                    && Environment.GetEnvironmentVariable("APTT_EXTRACT") != "0",
+                QueryOnline = onlinePolicy.QueryOnline,
+                ReportOnline = onlinePolicy.ReportOnline,
+                RedactPasswords = OptionParsers.HasFlag(args, "RedactPasswords"),
+                SeparateArchive = OptionParsers.HasFlag(args, "SeparateArchive"),
+                FallbackFullDecode = OptionParsers.HasFlag(args, "FallbackFullDecode"),
+                NoHashcat = gpuPolicy.NoHashcat,
+                UseHashcat = gpuPolicy.UseHashcat,
+                NoGpu = gpuPolicy.NoGpu,
+                ExtractEnabled = OptionPolicies.ResolveExtractEnabled(
+                    OptionParsers.HasFlag(args, "NoExtract"),
+                    Environment.GetEnvironmentVariable("APTT_EXTRACT")),
                 ExtractRoot = Arguments.GetParameter<string>(args, "X"),
-                ExtractOverwrite = HasFlag(args, "Overwrite"),
-                StrictMembers = HasFlag(args, "StrictMembers"),
-                ExtractMaxFiles = ParseOptionalInt(args, "ExtractMaxFiles"),
-                ExtractMaxTotalMB = ParseOptionalInt(args, "ExtractMaxTotalMB"),
-                ExtractMaxFileMB = ParseOptionalInt(args, "ExtractMaxFileMB"),
+                ExtractOverwrite = OptionParsers.HasFlag(args, "Overwrite"),
+                StrictMembers = OptionParsers.HasFlag(args, "StrictMembers"),
+                ExtractMaxFiles = OptionParsers.ParseOptionalInt(args, "ExtractMaxFiles"),
+                ExtractMaxTotalMB = OptionParsers.ParseOptionalInt(args, "ExtractMaxTotalMB"),
+                ExtractMaxFileMB = OptionParsers.ParseOptionalInt(args, "ExtractMaxFileMB"),
                 LiteralPasswords = Arguments.GetParameters(args, "p"),
                 Mask = Arguments.GetParameter<string>(args, "Mask"),
                 CustomCharsets =
@@ -368,23 +364,25 @@ namespace ArchivePasswordTestTool
                     Arguments.GetParameter<string>(args, "Charset3"),
                     Arguments.GetParameter<string>(args, "Charset4"),
                 ],
-                Range = ParseRange(args),
-                IncrementalMaxLen = ParseOptionalInt(args, "Incremental"),
+                Range = OptionParsers.ParseRange(args),
+                IncrementalMaxLen = OptionParsers.ParseOptionalInt(args, "Incremental"),
                 IncrementalCharset = Arguments.GetParameter<string>(args, "Charset"),
                 IncrementalMinLen = Arguments.GetParameter(args, "MinLen", 1),
                 Rules = Arguments.GetParameters(args, "Rules"),
                 Builtins = Arguments.GetParameters(args, "Builtin"),
-                Effort = ParseEffortOption(args, configDoc?.Effort),
-                NoFallback = HasFlag(args, "NoFallback"),
-                BudgetSeconds = ParseOptionalDouble(args, "Budget"),
+                Effort = OptionParsers.ParseEffortOption(args, configDoc?.Effort),
+                NoFallback = OptionParsers.HasFlag(args, "NoFallback"),
+                BudgetSeconds = OptionParsers.ParseOptionalDouble(args, "Budget"),
                 Expect = Arguments.GetParameter<string>(args, "Expect"),
                 ExpectFile = expectFile,
                 FailureLogPath = Arguments.GetParameter<string>(args, "FailureLog")
                     ?? config?.Resolve(configDoc!.FailureLog),
-                NoFailureLog = HasFlag(args, "NoFailureLog"),
+                NoFailureLog = OptionParsers.HasFlag(args, "NoFailureLog"),
                 JsonPath = jsonPath,
-                StrictExitCodes = HasFlag(args, "StrictExitCodes") || configDoc?.StrictExitCodes == true,
-                Resume = HasFlag(args, "Resume"),
+                StrictExitCodes = OptionPolicies.ResolveStrictExitCodes(
+                    OptionParsers.HasFlag(args, "StrictExitCodes"),
+                    configDoc?.StrictExitCodes == true),
+                Resume = OptionParsers.HasFlag(args, "Resume"),
                 Scan = scan,
                 DictionaryOrder = dictionaryOrder,
                 DictHistoryPath = dictHistoryPath,
@@ -395,155 +393,9 @@ namespace ArchivePasswordTestTool
             };
         }
 
-        /// <summary>
-        /// -Config 路径：给了旗标就必须有值（缺值按「文件不存在」报错，
-        /// 而不是静默忽略整份配置——那会让用户以为配置生效了）。
-        /// </summary>
-        private static string? ResolveConfigPath(string[] args)
-        {
-            if (!HasFlag(args, "Config"))
-            {
-                return null;
-            }
-
-            string path = Arguments.NormalizePath(Arguments.GetParameter(args, "Config", string.Empty));
-            if (path.Length == 0)
-            {
-                throw new ArgumentException(string.Format(Resources.ConfigNotFound, path));
-            }
-
-            return Path.GetFullPath(path);
-        }
-
-        /// <summary>
-        /// 压缩包输入：-F 的显式路径 + -FileList 清单条目（清单可省 -F）。
-        /// 输入不存在即在参数阶段报错——批量任务里静默少跑一批包是最难发现的故障。
-        /// </summary>
-        private static List<string> ParseArchiveInputs(string[] args, LoadedConfig? config)
-        {
-            var inputs = Arguments.GetParameters(args, "F")
-                .Select(Arguments.NormalizePath)
-                .Where(path => path.Length > 0)
-                .ToList();
-
-            if (inputs.Any(path => !File.Exists(path) && !Directory.Exists(path)))
-            {
-                throw new FileNotFoundException(Resources.ArchiveFileNotFound);
-            }
-
-            string? fileList = Arguments.GetParameter<string>(args, "FileList")
-                ?? config?.Resolve(config.Document.FileList);
-
-            if (fileList is not null)
-            {
-                inputs.AddRange(ArchiveFileList.Read(fileList));
-            }
-
-            if (inputs.Count == 0)
-            {
-                throw new FileNotFoundException(Resources.ArchiveFileNotFound);
-            }
-
-            return inputs;
-        }
-
-        /// <summary>
-        /// -Json 路径校验：给了旗标就必须有可用的文件路径。
-        /// 空值、指向已存在目录都在参数阶段报错——账本是无人值守场景的产物，
-        /// 「跑完才发现没写出去」比启动即失败代价高得多。
-        /// <paramref name="configPath"/> 是 -Config 里 json 键的值（CLI 未给 -Json 时生效）。
-        /// </summary>
-        internal static string? ParseJsonPath(string[] args, string? configPath = null)
-        {
-            if (!HasFlag(args, "Json") && configPath is null)
-            {
-                return null;
-            }
-
-            // 旗标缺值时 GetParameter 返回空串：这里统一按「需要路径」报错，而不是静默忽略
-            string raw = HasFlag(args, "Json")
-                ? Arguments.GetParameter(args, "Json", string.Empty)
-                : configPath!;
-            string path = Arguments.NormalizePath(raw);
-            if (path.Length == 0)
-            {
-                throw new ArgumentException(Resources.JsonPathRequired);
-            }
-
-            if (Directory.Exists(path))
-            {
-                throw new ArgumentException(string.Format(Resources.JsonPathIsDirectory, path));
-            }
-
-            return path;
-        }
-
-        /// <summary>-Effort 优先，其次 APTT_EFFORT，再次配置文件；都缺省返回 null（按格式取默认档）</summary>
-        private static Effort? ParseEffortOption(string[] args, string? configEffort)
-        {
-            string? raw = Arguments.GetParameter<string>(args, "Effort")
-                ?? Environment.GetEnvironmentVariable("APTT_EFFORT")
-                ?? configEffort;
-            return string.IsNullOrWhiteSpace(raw) ? null : Ladder.ParseEffort(raw);
-        }
-
-        /// <summary>可空浮点参数：缺省 null，给出但非法则抛出（exit 1）</summary>
-        private static double? ParseOptionalDouble(string[] args, string flag)
-        {
-            string? raw = Arguments.GetParameter<string>(args, flag);
-            return raw is null ? null : double.Parse(raw, System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        /// <summary>
-        /// 是否出现任一生成式候选参数开关（用于放行缺省 -D）。
-        /// -Rules 刻意不在其中：它必须配 -D 才算完整（校验见 Parse）。
-        /// </summary>
-        private static bool DetectGenerated(string[] args)
-        {
-            string[] flags = ["p", "Mask", "Range", "Incremental", "Builtin"];
-            return args.Any(arg => flags.Any(flag => arg.Equals("-" + flag, StringComparison.OrdinalIgnoreCase)));
-        }
-
-        /// <summary>可空整数参数：缺省返回 null，给出但非法则抛出（exit 1）</summary>
-        private static int? ParseOptionalInt(string[] args, string flag)
-        {
-            string? raw = Arguments.GetParameter<string>(args, flag);
-            return raw is null ? null : int.Parse(raw);
-        }
-
-        /// <summary>
-        /// -Range START END [WIDTH] [STEP]：读取旗标后最多 4 个非旗标 token。
-        /// 负数 START（如 -5）不被误判为旗标（仅 '-' 后接字母才视为旗标）。
-        /// </summary>
-        private static RangeSpec? ParseRange(string[] args)
-        {
-            int idx = Array.FindIndex(args, a => a.Equals("-Range", StringComparison.OrdinalIgnoreCase));
-            if (idx < 0)
-            {
-                return null;
-            }
-
-            var tokens = new List<string>();
-            for (int i = idx + 1; i < args.Length && tokens.Count < 4; i++)
-            {
-                if (args[i].Length > 1 && args[i][0] == '-' && char.IsLetter(args[i][1]))
-                {
-                    break;
-                }
-                tokens.Add(args[i]);
-            }
-
-            if (tokens.Count < 2)
-            {
-                throw new ArgumentException("-Range needs START END");
-            }
-
-            long start = long.Parse(tokens[0]);
-            long end = long.Parse(tokens[1]);
-            int? width = tokens.Count >= 3 ? int.Parse(tokens[2]) : null;
-            int step = tokens.Count >= 4 ? int.Parse(tokens[3]) : 1;
-            return new RangeSpec(start, end, width, step);
-        }
+        /// <summary>-Json 路径校验（兼容入口；实现见 <see cref="OptionParsers.ParseJsonPath"/>）。</summary>
+        internal static string? ParseJsonPath(string[] args, string? configPath = null) =>
+            OptionParsers.ParseJsonPath(args, configPath);
 
         /// <summary>
         /// 解压目录名：取压缩包名去掉末尾扩展名；分卷先剥序号后缀（<c>.000</c>/<c>.001</c>/<c>.0001</c>/<c>.part1.rar</c>）
@@ -618,73 +470,5 @@ namespace ArchivePasswordTestTool
             return sources;
         }
 
-        /// <summary>
-        /// 解析 7z.dll 路径，优先级：已安装 7-Zip → 显式 -lib / 程序目录 7z.dll → 内嵌版。
-        /// <para>
-        /// 已安装的 7-Zip 排最前：不写盘，且用户自己更新过就跟着用新版。
-        /// 内嵌版是“没装 7-Zip”的兜底（构建期内嵌，运行时解压到 %LOCALAPPDATA% 缓存），
-        /// 使「下载单个 exe 即可用」成立。
-        /// </para>
-        /// <para>
-        /// 显式 -lib 指向的文件不存在时**直接报错**，不会静默改用内嵌版——
-        /// 那样会掩盖用户的配置错误。
-        /// </para>
-        /// 全部落空：报错 + 官方下载引导 + 等待确认再退出（避免 GUI 双击启动时
-        /// 错误信息随控制台立即关闭而不可见；重定向输入时不等待、不阻塞）。
-        /// </summary>
-        private static string ResolveSevenZipDll(string[] args)
-        {
-            // 诊断开关：跳过"已安装 7-Zip"，强制走内嵌版。
-            // 用途 ① 验证内置 dll 本身可用；② 机器上装的 7-Zip 损坏/版本过旧时临时绕开。
-            bool forceEmbedded = Environment.GetEnvironmentVariable("APTT_FORCE_EMBEDDED_7Z") == "1";
-
-            // ① 系统已安装的 7-Zip
-            string? installed = forceEmbedded ? null : SevenZip.LocateInstalledLibrary();
-            if (installed is not null)
-            {
-                // 先真正加载一次再采信：只装了 32 位 7-Zip 的机器上，
-                // Program Files (x86) 那个 dll 在 x64 进程里必然加载失败，
-                // 不能因此让整个程序启动不起来 —— 继续走后面的内嵌版
-                if (SevenZip.CanLoad(installed))
-                {
-                    AnsiConsole.MarkupLine(string.Format(Resources.UsingInstalledSevenZip, Ui.Escape(installed)));
-                    return installed;
-                }
-
-                AnsiConsole.MarkupLine(string.Format(Resources.InstalledSevenZipUnusable, Ui.Escape(installed)));
-            }
-
-            // ② 显式 -lib，或程序目录下的 7z.dll（便携场景）
-            string defaultPath = Path.Combine(Environment.CurrentDirectory, "7z.dll");
-            bool libSpecified = Arguments.StartupParametersCheck(args, "lib");
-            string explicitPath = Arguments.GetParameter(args, "lib", defaultPath).Replace("\"", "");
-
-            if (File.Exists(explicitPath))
-            {
-                AnsiConsole.MarkupLine(string.Format(Resources.UsingSpecifiedSevenZipDll, Ui.Escape(explicitPath)));
-                return explicitPath;
-            }
-
-            if (libSpecified)
-            {
-                // 用户明确指定了路径却不存在：报错而不是偷偷改用内嵌版
-                throw new FileNotFoundException(string.Format(Resources.SevenZipDllNotFound, explicitPath));
-            }
-
-            // ③ 构建期内嵌的 7z.dll（解压到 %LOCALAPPDATA%\\ArchivePasswordTestTool\\native）
-            string? embedded = EmbeddedSevenZip.TryExtractDll();
-            if (embedded is not null)
-            {
-                AnsiConsole.MarkupLine(string.Format(Resources.UsingEmbeddedSevenZip, Ui.Escape(embedded)));
-                return embedded;
-            }
-
-            // ④ 全部落空：官方下载引导 + 等待确认退出
-            InstallerGuide.ShowMissingDllAndOfferInstall(Resources.SevenZipDllPathRequired);
-            Environment.Exit(1);
-
-            // 进程已在上一行终止；此处只为满足编译期的返回值检查
-            return string.Empty;
-        }
     }
 }
