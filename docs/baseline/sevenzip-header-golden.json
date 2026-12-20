@@ -1,0 +1,95 @@
+{
+  "fixtures": [
+    {
+      "fixture": "Secret.7z",
+      "signatureOffset": 0,
+      "headerLength": 162,
+      "headerSha256": "12a27a51596ceb9644add168ebb892fb89ff92e4128c75704498b7ea859d4940",
+      "sampleOffset": 0,
+      "sampleSize": 51216,
+      "hasSample": true,
+      "storeLayout": null
+    },
+    {
+      "fixture": "SecretHeader.7z",
+      "signatureOffset": 0,
+      "headerLength": 226,
+      "headerSha256": "8641b00567cbed2e3e2532903ff30d374f400b2cc352327203a8dbed57d7f83b",
+      "sampleOffset": -1,
+      "sampleSize": 0,
+      "hasSample": false,
+      "storeLayout": null
+    },
+    {
+      "fixture": "SecretSfx.exe",
+      "signatureOffset": 360448,
+      "headerLength": 162,
+      "headerSha256": "7e9c8fbddd59409ae0120db0d0b5a99bb4bba6a785dbe2346079a84e4bdf4dff",
+      "sampleOffset": 0,
+      "sampleSize": 51216,
+      "hasSample": true,
+      "storeLayout": null
+    },
+    {
+      "fixture": "SecretSfxHeader.exe",
+      "signatureOffset": 360448,
+      "headerLength": 226,
+      "headerSha256": "0c0e8bc9085b29918e1b38eb687df7a6892ad007022a752e4d6dcb5b9a5b1e99",
+      "sampleOffset": -1,
+      "sampleSize": 0,
+      "hasSample": false,
+      "storeLayout": null
+    },
+    {
+      "fixture": "MultiSolid.7z",
+      "signatureOffset": 0,
+      "headerLength": 234,
+      "headerSha256": "eed89997bcd0c4bad670e4238e09ecfba4aad44f975a210f1c779b5c4e864f6d",
+      "sampleOffset": 0,
+      "sampleSize": 26128,
+      "hasSample": true,
+      "storeLayout": null
+    },
+    {
+      "fixture": "MultiNonSolid.7z",
+      "signatureOffset": 0,
+      "headerLength": 298,
+      "headerSha256": "223393d280494d496bb59f72958a5011190c735f276e3d9c6fff93fcadb145b0",
+      "sampleOffset": 0,
+      "sampleSize": 8208,
+      "hasSample": true,
+      "storeLayout": null
+    },
+    {
+      "fixture": "MultiPlain.7z",
+      "signatureOffset": 0,
+      "headerLength": 234,
+      "headerSha256": "bfea416a36a81322e93dd283996898c3e0c9aa15d77482a05fb6e5afcb8de7db",
+      "sampleOffset": 0,
+      "sampleSize": 26128,
+      "hasSample": true,
+      "storeLayout": null
+    },
+    {
+      "fixture": "MultiHeader.7z",
+      "signatureOffset": 0,
+      "headerLength": 256,
+      "headerSha256": "dec96cdbe0fbaaa6ca39dcebc5915bada40e95f902b7f21ee4d7e2182bba45d6",
+      "sampleOffset": -1,
+      "sampleSize": 0,
+      "hasSample": false,
+      "storeLayout": null
+    }
+  ],
+  "storeSample": {
+    "entryName": "Sample.mp4",
+    "aesPropertiesLength": 18,
+      "aesPropertiesFirstByteHex": "53",
+    "packedOffset": 32,
+    "packedSize": 4096,
+    "contentMethodHex": "00",
+    "contentPropertiesHex": null,
+    "contentSize": 4096,
+    "isCopyContent": true
+  }
+}

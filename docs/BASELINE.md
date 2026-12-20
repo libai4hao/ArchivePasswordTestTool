@@ -7,8 +7,8 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 本机全量测试（Debug） | 1102 总数 / 1083 通过 / 19 跳过 / 0 失败（M3–M5 后） |
-| 本机全量测试（Release） | 1102 总数 / 1083 通过 / 19 跳过 / 0 失败（M3–M5 后） |
+| 本机全量测试（Debug） | 1104 总数 / 1085 通过 / 19 跳过 / 0 失败（M3–M5 + SevenZipHeaderReader golden/拆分后） |
+| 本机全量测试（Release） | 1104 总数 / 1085 通过 / 19 跳过 / 0 失败（M3–M5 + SevenZipHeaderReader golden/拆分后） |
 | Release 构建 | 0 警告 0 错误 |
 | Native AOT publish + UPX | 5,077,504 字节，`-Check` 退出码 0（M0 首轮实测） |
 | 远端 CI | run `50658048364`、`50660077378` 失败于历史 junk 前缀偶发用例；补诊断后 `50661074803`、`50661959006` 及 3 个临时分支并行运行共 5 次全部通过，无 Node.js 20 弃用警告 |
@@ -17,7 +17,7 @@
 测试分组（按文件/特性归类，便于按需挑选）：
 
 - **快速单元**：`ArgumentsTests`、`OptionsGenerationTests`、`CandidateSourceTests`、`DictionaryPlannerTests`、`LadderTests`、`ResumeTests`、`ResumeIdentityTests`、`MemoryHardPowTests`（非重型部分）等无外部夹具用例。
-- **集成/归档 fixtures**：所有标注 `[Collection(TestDataCollection.Name)]` 的测试类，覆盖 `EndToEndTests`、`ArchiveTruncationTests`、`RarTruncationTests`、`ZipTruncationTests`、`FormatDetectionTests`、`FastFilterTests`、`ExtractionTests`、`ScanTests`、`ResumeEndToEndTests`、`OnlineServiceTests`、`RedactionEndToEndTests`、`ProofMaterialTests`、`SevenZipStoreProbeTests` 等。
+- **集成/归档 fixtures**：所有标注 `[Collection(TestDataCollection.Name)]` 的测试类，覆盖 `EndToEndTests`、`ArchiveTruncationTests`、`RarTruncationTests`、`ZipTruncationTests`、`FormatDetectionTests`、`FastFilterTests`、`ExtractionTests`、`ScanTests`、`ResumeEndToEndTests`、`OnlineServiceTests`、`RedactionEndToEndTests`、`ProofMaterialTests`、`SevenZipStoreProbeTests`、`SevenZipHeaderGoldenTests` 等。
 - **Windows 特定**：`ExtractionSecurityTests`（junction/symlink 重解析点）、`CetCompatTests`、`InteropAotCompatibilityTests`、`SourceEncodingTests`、`LocalizationTests`、`ConsoleInitializationTests`。
 - **Hashcat/GPU 真机**：带 `[RequiresFact(ExternalTool.Hashcat)]` 的 `HashcatRunnerTests`、`HashcatCalibrationTests`、`HashcatBackendTests` 等；需设置 `APTT_HASHCAT=1`。重型 PoW 基准带 `[HeavyFact]`，需设置 `APTT_HEAVY_TESTS=1`。
 - **多进程与故障**：`MultiProcessFailureTests`、`MultiProcessBatchSizeTests`、`TransientRetryTests`、`FailureLogTests`、`UpgradeTests`、`OnlineTransportTests`。
@@ -48,6 +48,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 - 清单：`docs/baseline/golden-fixtures.sha256.txt`（48 项，`TestData` 顶层夹具文件 + `MultiPayload/*`，排除运行时生成的 `aptt-failures.jsonl`）。
 - 采集脚本：`build/capture-m0-baseline.ps1`；每次运行先校验 `TestData/Secret.7z` 存在，再计算 SHA-256。
 - **稳定性边界**：`TestData` 不入库，由 `TestDataFixture` 现场生成。7z/ZIP/SFX 夹具由 7z CLI 带随机盐生成，`NotAnArchive.exe`/SFX stub 取自本机 `notepad.exe`，`Payload.bin` 与 `MultiPayload` 使用 `Random.Shared`，因此**重建 TestData 后哈希会变化**；RAR 样本的盐/IV 固定，但内容依赖随机 `Payload.bin`。所以该清单是当前快照的参考记录，适合排查夹具差异，不作为跨机器/跨重建的硬门禁。后续若需严格 golden 回归，应另行固定确定性 payload 或提交小型 golden corpus。
+- **解析器 golden corpus**：`docs/baseline/sevenzip-header-golden.json` 固定 8 个稳定夹具（`Secret.7z`、`SecretHeader.7z`、`SecretSfx.exe`、`SecretSfxHeader.exe`、`MultiSolid.7z`、`MultiNonSolid.7z`、`MultiPlain.7z`、`MultiHeader.7z`）的签名偏移、proof 头长度/SHA-256、sample 区间与 `TryRead` 拒绝结果，并附真实 7z 生成的 store 样本的 `SevenZipStoreLayout` 字段契约（AES salt/IV 随机，只锁属性长度与首字节）；由 `SevenZipHeaderGoldenTests` 在每次测试时逐字段校验。
 
 ## 4. CLI 行为快照
 

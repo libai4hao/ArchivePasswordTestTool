@@ -61,7 +61,7 @@ Program.Main
 | `Hashcat/` | 根：`HashcatMode`、`HashcatExport`、`HashcatSession`（结果模型）、`HashcatAdvisor`、`HashcatDeviceProbe`；`Export/`（`HashcatExporter` + 7z/RAR4/RAR5/ZIP 导出器）；`Install/`（`HashcatInstaller`、`HashcatInstallLocator`、`ArchiveExtractor`）；`Prepare/`（`HashcatPreparation`、`HashcatDictionaryFile`）；`Run/`（`HashcatRunner`、`HashcatBackend`、`HashcatDownloadConsent`） |
 | `Candidates/` | 候选源契约与实现（Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、`MaskSpec`、游标（Materialized/Streaming）、内嵌词表资产 `Data/` |
 | `FastFilter/` | `FastFilter`、`PasswordProbeFactory`、`ZipCryptoCipher`/`ZipCryptoProbe`、`SevenZipStoreProbe`、`Rar4StoreProbe` |
-| `Formats/` | `SevenZipHeaderReader`（含 `.Hashcat.cs` 导出布局）、`LzmaDecoder`、`LogicalFileStream`、`ZipCentralDirectory`/`ZipEntryReader`、`Rar4HeaderReader`、`Rar5HeaderReader`、`Crc32`、`ContentSignature` |
+| `Formats/` | `SevenZipHeaderReader`（主入口/`.Streams.cs`/`.Files.cs`/`.Reader.cs`/`.Hashcat.cs` 五个 partial）、`LzmaDecoder`、`LogicalFileStream`、`ZipCentralDirectory`/`ZipEntryReader`、`Rar4HeaderReader`/`Rar5HeaderReader`、`Crc32`、`ContentSignature` |
 | `Interop/` | `ArchiveContext`（7z.dll 打开/确认/元信息含 `SignatureOffset`、`FailurePathBytes`、`FailureRequiresFullDecode`）、`ArchiveFormatDetector`（签名扫描 + `DetectArchiveFormatChecked`）、COM 契约、`EmbeddedSevenZip`、`MemberPathGuard`、密钥派生、`Native/DisplayAdapters`、`CpuTopology` |
 | `Proof/` | Argon2d、Blake2b、MemoryHardPow、MerkleCommitment、`PowSeed`、`ProofCanonical`、`ProofFormat`、`ProofMaterial`、`ProofMaterialReader` |
 | `Acceleration/` | 仅保留 `HashExtraction/ZipAesHashReader.cs`（阶梯默认档判定）与 `HashExtraction/VolumeReader.cs`（截断检测） |

@@ -24,8 +24,8 @@ ArchivePasswordTestTool/
 │                    SevenZipStoreProbe / Rar4StoreProbe（7z Copy 与 RAR4 的存储模式探针）
 ├─ Formats/          归档结构解析：ContentSignature（文件格式签名表）、
 │                    ZipCentralDirectory / ZipEntryReader（ZIP 中央目录与条目）、
-│                    SevenZipHeaderReader（7z 头：明文头与 LZMA 编码头、多 folder 与子流映射、
-│                    Copy 判据 / 材料布局；`SevenZipHeaderReader.Hashcat.cs` 提供 hash 导出布局与 TryReadHashLayout）、
+│                    SevenZipHeaderReader（partial：主文件为 7z 头入口/材料布局/Copy 判据，`.Streams.cs` 为流信息与 folder/coder 链，
+│                    `.Files.cs` 为文件信息/名字/摘要，`.Reader.cs` 为顺序读取原语，`.Hashcat.cs` 为 hash 导出布局与 TryReadHashLayout）、
 │                    Crc32（导出层用）、
 │                    LzmaDecoder（只用来展开 7z 的编码头）、LogicalFileStream（分卷拼成逻辑流）、
 │                    Rar4HeaderReader（RAR4 块链与首个加密文件条目）、

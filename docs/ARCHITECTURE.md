@@ -21,7 +21,8 @@ Core（纯策略与契约：阶段过滤、执行规划、失败分类）
 - 多进程边界（M3）：`MultiProcess` 只负责主进程调度/重投/超时；`MultiProcessWorker` 是工作进程入口；`MultiProcessProtocol` 是标记、批/回复 JSON 与错误解析的线格式契约（`MultiProcessProtocolTests` 钉死字段名与标记值）。
 - Hashcat 边界（M3）：`HashcatRunner` 只保留进程编排与参数/结果映射；结果模型在 `Hashcat/HashcatRunModels.cs`，状态 JSON 解析与进度聚合在 `Hashcat/Run/HashcatStatusParser.cs`。
 - 自更新边界（M3）：`Upgrade`（partial）负责检查/提示/后台流程；`UpgradeTransport` 负责 TLS/重定向/下载；`PendingUpdate` 负责待应用文件与自我替换；`UpgradeVersion` 负责版本比较；模型与源生成 JSON 在 `UpgradeModels.cs`。
-- 选项边界（M4）：`OptionParsers` 只做参数读取/路径与 7z.dll 解析；`OptionPolicies` 只做优先级真值表（GPU、在线、解压、排除/扩展名、严格退出码）；`Options` 负责组装结果。`Formats/SevenZipHeaderReader` 因缺少稳定 golden corpus，按评估暂缓拆分。
+- 选项边界（M4）：`OptionParsers` 只做参数读取/路径与 7z.dll 解析；`OptionPolicies` 只做优先级真值表（GPU、在线、解压、排除/扩展名、严格退出码）；`Options` 负责组装结果。
+- 7z 头解析边界：`Formats/SevenZipHeaderReader` 按职责拆为四个 partial 文件——主入口/proof/StoreLayout（`SevenZipHeaderReader.cs`）、流信息与 folder/coder 链（`.Streams.cs`）、文件信息/名字/摘要与属性跳过（`.Files.cs`）、顺序读取原语（`.Reader.cs`）；hash 导出布局仍在 `.Hashcat.cs`。拆分前已用 `docs/baseline/sevenzip-header-golden.json` 与 `SevenZipHeaderGoldenTests` 固定 8 个稳定夹具的 proof 输出、压缩归档拒绝结果与真实 7z store 样本的 `SevenZipStoreLayout` 字段契约。
 
 ## 失败分类契约
 
