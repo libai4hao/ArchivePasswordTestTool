@@ -33,8 +33,17 @@ namespace ArchivePasswordTestTool
         /// <summary>找到密码后是否回传（默认开启，-NoReport 关闭）</summary>
         public bool ReportOnline { get; init; }
 
-        /// <summary>禁用 GPU/hashcat 加速（-NoGpu 或 APTT_GPU=0）</summary>
+        /// <summary>禁用 GPU/hashcat 加速（-NoGpu / -NoHashcat，或未显式 -UseHashcat 时的 APTT_GPU=0）</summary>
         public bool NoGpu { get; init; }
+
+        /// <summary>显式要求使用 hashcat GPU 后端（-UseHashcat；wordlist 阶段改为 GPU 先于快筛）</summary>
+        public bool UseHashcat { get; init; }
+
+        /// <summary>-NoHashcat 单独禁用（与 -NoGpu 同义，优先级高于 -UseHashcat）</summary>
+        public bool NoHashcat { get; init; }
+
+        /// <summary>hashcat 是否被禁用（优先级：-NoGpu/-NoHashcat &gt; -UseHashcat &gt; APTT_GPU=0）</summary>
+        public bool HashcatDisabled => NoGpu || NoHashcat;
 
         /// <summary>
         /// 快筛把字典判完之后是否仍做一次完整解密复核（-FallbackFullDecode）。
@@ -303,8 +312,12 @@ namespace ArchivePasswordTestTool
                     ? ArchiveSelection.ParseExtensions([configExt])
                     : null;
 
-            return new Options
-            {
+            bool noGpuFlag = HasFlag(args, "NoGpu") || HasFlag(args, "NoHashcat");
+                bool useHashcatFlag = HasFlag(args, "UseHashcat") && !noGpuFlag;
+                bool envDisabled = Environment.GetEnvironmentVariable("APTT_GPU") == "0";
+
+                return new Options
+                {
                 SevenZipDllPath = dllPath,
                 DictionaryPaths = dictionaryPaths,
                 ArchiveInputs = archiveInputs,
@@ -313,8 +326,9 @@ namespace ArchivePasswordTestTool
                 ReportOnline = !HasFlag(args, "NoReport"),
                 SeparateArchive = HasFlag(args, "SeparateArchive"),
                 FallbackFullDecode = HasFlag(args, "FallbackFullDecode"),
-                NoGpu = HasFlag(args, "NoGpu")
-                    || Environment.GetEnvironmentVariable("APTT_GPU") == "0",
+                NoHashcat = HasFlag(args, "NoHashcat"),
+                UseHashcat = useHashcatFlag,
+                NoGpu = noGpuFlag || (!useHashcatFlag && envDisabled),
                 ExtractEnabled = !HasFlag(args, "NoExtract")
                     && Environment.GetEnvironmentVariable("APTT_EXTRACT") != "0",
                 ExtractRoot = Arguments.GetParameter<string>(args, "X"),

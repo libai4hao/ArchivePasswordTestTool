@@ -1,3 +1,4 @@
+using ArchivePasswordTestTool.Hashcat;
 using ArchivePasswordTestTool.Properties;
 using Spectre.Console;
 using System.Globalization;
@@ -14,7 +15,7 @@ namespace ArchivePasswordTestTool
         bool DllLoadable,
         bool EmbeddedAvailable,
         string EmbeddedCachePath,
-        HashcatProbeResult Hashcat,
+        HashcatLocateResult Hashcat,
         int ProcessorCount,
         int ParallelismCap,
         string UiLanguage);
@@ -76,7 +77,7 @@ namespace ArchivePasswordTestTool
                 loadable,
                 EmbeddedSevenZip.IsAvailable,
                 EmbeddedSevenZip.CacheDirectory,
-                HashcatLocator.ProbeOnce(),
+                HashcatInstallLocator.Locate(),
                 Environment.ProcessorCount,
                 ParallelismLimit.Apply(Environment.ProcessorCount),
                 CultureInfo.CurrentUICulture.Name is { Length: > 0 } name ? name : "invariant");
@@ -106,14 +107,14 @@ namespace ArchivePasswordTestTool
                     : Resources.CheckSevenZipMissing);
             }
 
-            if (environment.Hashcat is { Available: true, Installation: { } installation })
+            if (environment.Hashcat is { Success: true, ExecutablePath: { } exePath, Version: { } version })
             {
                 lines.Add(string.Format(
-                    Resources.CheckHashcat, installation.ExePath, installation.Version, installation.DisplayName));
+                    Resources.CheckHashcat, exePath, version, environment.Hashcat.FromCache ? "cache" : "manual"));
             }
             else
             {
-                lines.Add(string.Format(Resources.CheckHashcatUnavailable, SingleLine(environment.Hashcat.Reason)));
+                lines.Add(string.Format(Resources.CheckHashcatUnavailable, SingleLine(environment.Hashcat.Error ?? Resources.HashcatNotInstalled)));
             }
 
             lines.Add(string.Format(Resources.CheckCpu, environment.ProcessorCount, environment.ParallelismCap));

@@ -1,4 +1,5 @@
 using ArchivePasswordTestTool.Candidates;
+using ArchivePasswordTestTool.Hashcat;
 using ArchivePasswordTestTool.Proof;
 using ArchivePasswordTestTool.Properties;
 using System.Diagnostics;
@@ -86,6 +87,12 @@ namespace ArchivePasswordTestTool
         /// </summary>
         private IPasswordProbe? fastProbe;
         private bool fastFilterNoted;
+
+        // ---- hashcat 后端（2.12）：导出只做一次，各阶段复用；下载需显式同意 ----
+        private HashcatExport? hashcatExport;
+        private bool hashcatExportResolved;
+        private bool hashcatUnavailableNoted;
+        private bool gpuOfferAsked;
 
         private const long UiRefreshIntervalMilliseconds = 50;
         private long lastUiRefreshTicks;
@@ -442,7 +449,9 @@ namespace ArchivePasswordTestTool
 
         /// <summary>
         /// 执行一个阶段：选模式（GPU/多进程/线程）→ 跑 → 归一为 StageOutcome。
-        /// GPU 失败（非到点）回退 CPU 时新建游标重跑；到点（退出码 4）记 Timeout 不回退。
+        /// GPU 仅对「原样字典」与「掩码」阶段启用；默认快筛优先，-UseHashcat 时字典阶段 GPU 先于快筛。
+        /// GPU 仅「到点」（调用方 CancellationToken 触发）记 Timeout；退出码 4（显存/运行错误）与
+        /// 不可用/复核失败一律回退 CPU；是否下载 hashcat 只由本方法按规则决定（重定向/CI 绝不下载）。
         /// </summary>
         private StageOutcome ExecuteStage(LadderStage stage, ArchiveInfo info, ArchiveContext context, StageLimits limits, double? remaining)
         {
@@ -451,11 +460,26 @@ namespace ArchivePasswordTestTool
             long countForPlan = total ?? long.MaxValue;
             long testedOffset = 0;
 
+            bool wordlistStage = stage.FastFilterEligible && stage.Mask is null;
+            bool maskStage = stage.Mask is not null;
+            bool explicitGpu = options.UseHashcat && !options.HashcatDisabled;
+
+            bool gpuBudgetOk = remaining is null || remaining >= 30;
+            bool gpuThresholdMet = wordlistStage
+                ? dictionary is { Sources.Count: 1 } && Planner.GpuWouldBeUsed(info, dictionary.WordCount)
+                : maskStage && stage.Total is long keyspace && Planner.GpuWouldBeUsed(info, keyspace);
+            bool gpuCandidate = !options.HashcatDisabled
+                && gpuBudgetOk
+                && (wordlistStage || maskStage)
+                && (explicitGpu || gpuThresholdMet);
+
             // 快筛：只替换「原样字典」这一级（FastFilterEligible）。
             // 命中者一律交 7-Zip 权威确认，签名匹配本身从不作为「找到密码」的依据；
             // 全被签名否决时默认就此认定字典里没有（与上游同口径，理由是完整复核要付
             // 整个字典的解密代价），要彻底复核时加 -FallbackFullDecode。
-            if (fastProbe is not null && stage.FastFilterEligible)
+            // -UseHashcat 时 GPU 先于快筛：这一级不走快筛，直接交给 hashcat。
+            bool skipFastFilter = explicitGpu && gpuCandidate && wordlistStage;
+            if (fastProbe is not null && stage.FastFilterEligible && !skipFastFilter)
             {
                 (string? fastFound, long fastTested) = RunFastFilter(stage, info, fastProbe, total);
                 if (fastFound is not null)
@@ -481,32 +505,51 @@ namespace ArchivePasswordTestTool
                 cts.CancelAfter(tl);
             }
 
-            // 剩余预算 < 30s 不启 GPU（预热会吃光预算）
-            bool gpuAllowed = !options.NoGpu && (remaining is null || remaining >= 30);
-            bool gpuEligible = gpuAllowed && Planner.GpuWouldBeUsed(info, countForPlan);
-            GpuHashJob job = default!;
-            HashcatInstallation installation = default!;
-            string gpuReason = string.Empty;
+            HashcatExport? export = null;
             bool gpuReady = false;
+            bool allowDownload = false;
+            string gpuReason = string.Empty;
 
-            if (gpuEligible)
+            if (gpuCandidate)
             {
-                gpuReady = GpuPasswordTester.TryPrepare(options, archivePath, info, out job, out installation, out gpuReason);
+                export = ResolveHashcatExport(info);
+                if (!export.IsSupported)
+                {
+                    if (!hashcatUnavailableNoted)
+                    {
+                        Ui.WriteNote(string.Format(Resources.HashcatExplicitUnavailable, export.Detail ?? export.Reason.ToString()));
+                        hashcatUnavailableNoted = true;
+                    }
+                }
+                else
+                {
+                    allowDownload = DecideGpuDownload(explicitGpu, out gpuReason);
+                    gpuReady = HashcatInstallLocator.Locate().Success || allowDownload;
+                    if (!gpuReady && string.IsNullOrEmpty(gpuReason))
+                    {
+                        gpuReason = Resources.HashcatNotInstalled;
+                    }
+                }
             }
+
             // 格式可加速但字典低于阈值：整包只提示一次，避免用户误以为 GPU 坏了
             // （掩码阶段不比「字典行数」，不打印这句话，否则会把键空间说成字典）
-            if (!options.NoGpu && stage.Mask is null && GpuPasswordTester.IsCandidateFormat(info)
-                && countForPlan < Planner.GpuMinPasswordsFor(info) && !gpuBelowThresholdNoted)
+            if (!options.HashcatDisabled && wordlistStage && !explicitGpu
+                && IsHashcatFormat(info) && dictionary is not null
+                && dictionary.WordCount < Planner.GpuMinPasswordsFor(info) && !gpuBelowThresholdNoted)
             {
-                Ui.WriteNote(string.Format(Resources.GpuBelowThreshold, countForPlan, Planner.GpuMinPasswordsFor(info)));
+                Ui.WriteNote(string.Format(Resources.GpuBelowThreshold, dictionary.WordCount, Planner.GpuMinPasswordsFor(info)));
                 gpuBelowThresholdNoted = true;
             }
-            if (!gpuReady && !options.NoGpu && GpuPasswordTester.IsCandidateFormat(info) && !string.IsNullOrEmpty(gpuReason))
+
+            if (!gpuReady && gpuCandidate && !string.IsNullOrEmpty(gpuReason) && !hashcatUnavailableNoted)
             {
                 Ui.WriteNote(gpuReason);
+                hashcatUnavailableNoted = true;
             }
 
-            var (mode, workerCount, threadParallelism, _) = planner.Plan(options.SevenZipDllPath, info, archivePath, countForPlan, gpuReady);
+            var (mode, workerCount, threadParallelism, _) = planner.Plan(
+                options.SevenZipDllPath, info, archivePath, countForPlan, gpuReady, explicitGpu);
 
             using ICandidateCursor cursor = stage.Factory();
             string? found = null;
@@ -515,24 +558,23 @@ namespace ArchivePasswordTestTool
             bool failed = false;
             string engine = "threads";
 
-            if (mode == ExecutionMode.Gpu)
+            if (mode == ExecutionMode.Gpu && export is not null)
             {
-                int? runtime = limits.TimeLimit is TimeSpan t ? (int)Math.Max(1, Math.Ceiling(t.TotalSeconds)) : null;
+                HashcatSessionResult result = stage.Mask is MaskSpec mask
+                    ? RunGpuMask(export, info, mask, context, total, cts.Token, allowDownload)
+                    : RunGpu(export, info, context, total, cts.Token, allowDownload);
 
-                // 掩码阶段整条交给 hashcat -a 3（键空间在 GPU 内部生成），
-                // 其余阶段仍按候选流走 stdin
-                HashcatRunResult result = stage.Mask is MaskSpec mask
-                    ? RunGpuMask(job, installation, info, mask, context, total, runtime)
-                    : RunGpu(job, installation, info, cursor, context, total, runtime);
                 found = result.Password;
-                tested = result.Submitted;
-                timedOut = result.TimedOut;
-                failed = result.Failed;
+                tested = result.Tested;
                 engine = "gpu";
 
-                if (failed)
+                if (result.Attempt == HashcatAttempt.TimedOut)
                 {
-                    Ui.WriteWarning(string.Format(Resources.GpuSessionFailed, result.Error));
+                    timedOut = true;
+                }
+                else if (result.Attempt is HashcatAttempt.Failed or HashcatAttempt.Unavailable)
+                {
+                    Ui.WriteWarning(string.Format(Resources.HashcatFailedFallback, result.Error ?? Resources.HashcatFailedGeneric));
                     using ICandidateCursor cpuCursor = stage.Factory();
                     var cpuPlan = planner.Plan(options.SevenZipDllPath, info, archivePath, countForPlan, gpuReady: false);
                     if (cpuPlan.Mode == ExecutionMode.MultiProcess)
@@ -545,7 +587,6 @@ namespace ArchivePasswordTestTool
                         (found, tested, timedOut) = RunThreaded(info, cpuCursor, total, cpuPlan.ThreadParallelism, cts.Token);
                         engine = "threads";
                     }
-                    failed = false;
                 }
             }
             else if (mode == ExecutionMode.MultiProcess)
@@ -567,6 +608,114 @@ namespace ArchivePasswordTestTool
             return new StageOutcome(stage.Name, status, tested + testedOffset, watch.Elapsed, found, engine);
         }
 
+        /// <summary>归档能否走 hashcat 导出（8 模式格式集；是否真有可验证流由导出器判定）</summary>
+        private static bool IsHashcatFormat(ArchiveInfo info) =>
+            info.Type == SevenZipGuids.CLSID_CFormat7z
+            || info.Type == SevenZipGuids.CLSID_CFormatZip
+            || info.Type == SevenZipGuids.CLSID_CFormatRar
+            || info.Type == SevenZipGuids.CLSID_CFormatRar5;
+
+        /// <summary>
+        /// 是否允许本次运行下载 hashcat，以及决定是否弹一次下载提议。
+        /// 规则：-UseHashcat 显式允许；已定位到可用 hashcat 不弹新提议；仅「尚无可用 hashcat
+        /// （NotInstalled）+ 交互终端 + 有硬件显卡 + 进程内尚未回答过」才弹一次（默认 N）；
+        /// 输入/输出重定向与 CI 绝不下载。旧手动版本过旧/缺模式不自动提议（可见报错后回退 CPU）。
+        /// </summary>
+        private bool DecideGpuDownload(bool explicitGpu, out string reason)
+        {
+            reason = string.Empty;
+            HashcatLocateResult located = HashcatInstallLocator.Locate();
+            if (located.Success)
+            {
+                return false;
+            }
+
+            if (explicitGpu)
+            {
+                // 显式 -UseHashcat：允许走安装器（下载失败时由后端返回可见原因）
+                return true;
+            }
+
+            if (located.Status == HashcatLocateStatus.NotInstalled
+                && !gpuOfferAsked
+                && !HashcatDownloadConsent.Answered
+                && IsInteractiveTerminal())
+            {
+                gpuOfferAsked = true;
+                HashcatDeviceInfo device = SafeDetectDevice();
+                if (device.HasHardwareAdapter)
+                {
+                    Ui.WriteNote(string.Format(Resources.HashcatOfferDetail, device.Name));
+                    bool approved = InteractivePrompts.ConfirmSingleKey(Resources.HashcatOfferPrompt, defaultYes: false);
+                    HashcatDownloadConsent.Record(approved);
+                }
+            }
+
+            if (HashcatDownloadConsent.Approved)
+            {
+                return true;
+            }
+
+            reason = located.Error ?? Resources.HashcatNotInstalled;
+            return false;
+        }
+
+        private static bool IsInteractiveTerminal() =>
+            !Console.IsInputRedirected
+            && !Console.IsOutputRedirected
+            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"));
+
+        private static HashcatDeviceInfo SafeDetectDevice()
+        {
+            try
+            {
+                return HashcatDeviceProbe.Detect();
+            }
+            catch (Exception)
+            {
+                return HashcatDeviceInfo.None;
+            }
+        }
+
+        private HashcatExport ResolveHashcatExport(ArchiveInfo info)
+        {
+            if (!hashcatExportResolved)
+            {
+                hashcatExportResolved = true;
+                try
+                {
+                    hashcatExport = HashcatExporter.TryExport(VolumeSet.CollectPaths(archivePath), info);
+                }
+                catch (Exception ex)
+                {
+                    hashcatExport = HashcatExport.Unsupported(HashcatUnsupportedReason.StructureUnreadable, ex.Message);
+                }
+            }
+
+            return hashcatExport!;
+        }
+
+        /// <summary>命中候选的权威复核：普通加密直接复用上下文；header 加密必须按候选重开上下文。</summary>
+        private Func<string, bool> CreateConfirm(ArchiveInfo info, ArchiveContext context)
+        {
+            return candidate =>
+            {
+                if (!info.IsHeaderEncryption)
+                {
+                    return context.TestPassword(candidate);
+                }
+
+                try
+                {
+                    using var fresh = new ArchiveContext(options.SevenZipDllPath, archivePath, candidate, info);
+                    return fresh.TestPassword(candidate);
+                }
+                catch (ArchivePasswordException)
+                {
+                    return false;
+                }
+            };
+        }
         /// <summary>
         /// 快筛整个「原样字典」阶段：逐候选只做格式签名判定（ZipCrypto 档是解 12 字节头 +
         /// 16 字节明文比对魔数），通过的候选再逐个交 7-Zip 完整解包确认。
@@ -795,12 +944,15 @@ namespace ArchivePasswordTestTool
             return proofMaterial;
         }
 
-        /// <summary>GPU 模式：hashcat 派生密钥，7z.dll 最终确认。返回结果含 TimedOut（退出码 4）。</summary>
-        private HashcatRunResult RunGpu(
-            GpuHashJob job, HashcatInstallation installation, ArchiveInfo info,
-            ICandidateCursor cursor, ArchiveContext context, long? total, int? runtimeSeconds)
+        /// <summary>GPU 字典模式：hashcat 派生密钥，7z.dll 最终确认。</summary>
+        private HashcatSessionResult RunGpu(
+            HashcatExport export, ArchiveInfo info, ArchiveContext context, long? total,
+            CancellationToken token, bool allowDownload)
         {
-            HashcatRunResult result = default!;
+            HashcatSessionResult result = new() { Attempt = HashcatAttempt.Unavailable, Error = Resources.HashcatUnavailableGeneric };
+            string dictionaryPath = Path.GetFullPath(dictionary!.Sources[0].Path);
+            Func<string, bool> confirm = CreateConfirm(info, context);
+
             CreateProgress().Start(ctx =>
             {
                 var bar = ctx.AddTask(Resources.TestingPasswordProgress, maxValue: total ?? 1);
@@ -809,53 +961,24 @@ namespace ArchivePasswordTestTool
                     bar.IsIndeterminate = true;
                 }
 
-                result = GpuPasswordTester.Run(job, installation, archivePath, info, cursor,
-                    options.SevenZipDllPath, context,
-                    submitted =>
-                    {
-                        if (TryAcquireUiRefresh() && total is long t)
-                        {
-                            bar.Value = Math.Min(submitted, t);
-                            ConsoleTitle.ShowProgress(Resources.TestingPasswordProgress, bar.Value, bar.MaxValue);
-                        }
-                    },
-                    runtimeSeconds);
-
-                if (!result.Failed && string.IsNullOrEmpty(result.Password) && total is long tt && result.Submitted >= tt)
-                {
-                    bar.Value = bar.MaxValue;
-                }
-            });
-            return result;
-        }
-
-        /// <summary>GPU 掩码模式：hashcat -a 3 生成候选，7z.dll 最终确认。</summary>
-        private HashcatRunResult RunGpuMask(
-            GpuHashJob job, HashcatInstallation installation, ArchiveInfo info, MaskSpec mask,
-            ArchiveContext context, long? total, int? runtimeSeconds)
-        {
-            HashcatRunResult result = default!;
-            CreateProgress().Start(ctx =>
-            {
-                var bar = ctx.AddTask(Resources.TestingPasswordProgress, maxValue: total ?? 1);
-                if (total is null)
-                {
-                    bar.IsIndeterminate = true;
-                }
-
-                result = GpuPasswordTester.RunMask(job, installation, archivePath, info, mask, total,
-                    options.SevenZipDllPath, context,
+                result = HashcatBackend.RunDictionary(
+                    options.SevenZipDllPath,
+                    export,
+                    dictionaryPath,
+                    confirm,
+                    allowDownload,
+                    Ui.WriteNote,
                     guessed =>
                     {
                         if (TryAcquireUiRefresh() && total is long t)
                         {
-                            bar.Value = Math.Min(guessed, t);
+                            bar.Value = Math.Min(guessed.Done, t);
                             ConsoleTitle.ShowProgress(Resources.TestingPasswordProgress, bar.Value, bar.MaxValue);
                         }
                     },
-                    runtimeSeconds);
+                    token);
 
-                if (!result.Failed && string.IsNullOrEmpty(result.Password) && total is long tt)
+                if ((result.Attempt is HashcatAttempt.Cracked or HashcatAttempt.Exhausted) && total is long tt)
                 {
                     bar.Value = bar.MaxValue;
                 }
@@ -863,6 +986,48 @@ namespace ArchivePasswordTestTool
             return result;
         }
 
+        /// <summary>GPU 掩码模式：hashcat -a 3 生成候选（透传 -Charset1..4 → -1..-4），7z.dll 最终确认。</summary>
+        private HashcatSessionResult RunGpuMask(
+            HashcatExport export, ArchiveInfo info, MaskSpec mask, ArchiveContext context, long? total,
+            CancellationToken token, bool allowDownload)
+        {
+            HashcatSessionResult result = new() { Attempt = HashcatAttempt.Unavailable, Error = Resources.HashcatUnavailableGeneric };
+            Func<string, bool> confirm = CreateConfirm(info, context);
+
+            CreateProgress().Start(ctx =>
+            {
+                var bar = ctx.AddTask(Resources.TestingPasswordProgress, maxValue: total ?? 1);
+                if (total is null)
+                {
+                    bar.IsIndeterminate = true;
+                }
+
+                result = HashcatBackend.RunMask(
+                    options.SevenZipDllPath,
+                    export,
+                    mask.Mask,
+                    mask.CustomSets,
+                    total ?? 0,
+                    confirm,
+                    allowDownload,
+                    Ui.WriteNote,
+                    guessed =>
+                    {
+                        if (TryAcquireUiRefresh() && total is long t)
+                        {
+                            bar.Value = Math.Min(guessed.Done, t);
+                            ConsoleTitle.ShowProgress(Resources.TestingPasswordProgress, bar.Value, bar.MaxValue);
+                        }
+                    },
+                    token);
+
+                if ((result.Attempt is HashcatAttempt.Cracked or HashcatAttempt.Exhausted) && total is long tt)
+                {
+                    bar.Value = bar.MaxValue;
+                }
+            });
+            return result;
+        }
         /// <summary>多进程模式：主进程分发，worker 测密。外部 token 到点停止派发（软超时）。</summary>
         private (string? Found, long Tested, bool TimedOut) RunMultiProcess(
             ICandidateCursor cursor, long? total, int workerCount, CancellationToken token)

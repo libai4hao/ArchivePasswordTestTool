@@ -3,6 +3,23 @@ using ArchivePasswordTestTool.Properties;
 namespace ArchivePasswordTestTool.Hashcat
 {
     /// <summary>
+    /// 交互式下载 hashcat 的同意状态（进程级）：一次运行最多询问一次，拒绝后不再打扰。
+    /// 重定向/CI 绝不询问、更不会下载——由调用方在询问前检查终端条件。
+    /// </summary>
+    internal static class HashcatDownloadConsent
+    {
+        private static int answer; // 0 = 未询问，1 = 同意，2 = 拒绝
+
+        public static bool Answered => Volatile.Read(ref answer) != 0;
+
+        public static bool Approved => Volatile.Read(ref answer) == 1;
+
+        public static void Record(bool approved) => Volatile.Write(ref answer, approved ? 1 : 2);
+
+        internal static void ResetForTests() => Volatile.Write(ref answer, 0);
+    }
+
+    /// <summary>
     /// fork 自有的 hashcat 编排门面：把「定位/是否允许下载」与「运行」拆开。
     /// <para>
     /// 上游 <c>HashcatSession.Run</c> 一进门就无条件调用 <c>HashcatInstaller.EnsureInstalled</c>（会联网下载），

@@ -1,3 +1,4 @@
+using ArchivePasswordTestTool.Hashcat;
 using ArchivePasswordTestTool.Properties;
 
 namespace ArchivePasswordTestTool.Tests;
@@ -8,17 +9,20 @@ namespace ArchivePasswordTestTool.Tests;
 /// </summary>
 public sealed class SelfCheckTests
 {
-    private static HashcatProbeResult Gpu(bool available, string reason = "GPU tools missing.") =>
+    private static HashcatLocateResult Gpu(bool available, string reason = "GPU tools missing.") =>
         available
-            ? new HashcatProbeResult(true, new HashcatInstallation(
-                "C:\\tools\\hashcat\\hashcat.exe", "C:\\tools\\hashcat", "v7.1.2", "1", "RTX 3060", "NVIDIA"), string.Empty)
-            : new HashcatProbeResult(false, null, reason);
+            ? new HashcatLocateResult(
+                HashcatLocateStatus.Found,
+                "C:\\tools\\hashcat\\hashcat.exe",
+                "8.1.0",
+                FromCache: false)
+            : new HashcatLocateResult(HashcatLocateStatus.NotInstalled, Error: reason);
 
     private static CheckEnvironment Environment(
         string? dll = "C:\\Program Files\\7-Zip\\7z.dll",
         bool loadable = true,
         bool embedded = true,
-        HashcatProbeResult? hashcat = null) =>
+        HashcatLocateResult? hashcat = null) =>
         new(
             "2.6.9-Release",
             dll,
@@ -38,7 +42,7 @@ public sealed class SelfCheckTests
         Assert.Equal(Resources.CheckHeader, lines[0]);
         Assert.Equal(string.Format(Resources.CheckVersion, "2.6.9-Release"), lines[1]);
         Assert.Equal(string.Format(Resources.CheckSevenZipUsable, "C:\\Program Files\\7-Zip\\7z.dll"), lines[2]);
-        Assert.Contains(string.Format(Resources.CheckHashcat, "C:\\tools\\hashcat\\hashcat.exe", "v7.1.2", "RTX 3060"), lines);
+        Assert.Contains(string.Format(Resources.CheckHashcat, "C:\\tools\\hashcat\\hashcat.exe", "8.1.0", "manual"), lines);
         Assert.Contains(string.Format(Resources.CheckCpu, 16, 8), lines);
         Assert.Contains(string.Format(Resources.CheckLanguage, "zh-CN"), lines);
         Assert.Equal(Resources.CheckDone, lines[^1]);

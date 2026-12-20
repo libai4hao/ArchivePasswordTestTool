@@ -1,4 +1,5 @@
 using ArchivePasswordTestTool.Candidates;
+using ArchivePasswordTestTool.Hashcat;
 
 namespace ArchivePasswordTestTool.Tests;
 
@@ -55,17 +56,20 @@ public sealed class GpuMaskTests
             "\"status\":3,\"target\":\"$7z$...\",\"progress\":[735091890625,735091890625]," +
             "\"recovered_hashes\":[0,1],\"devices\":[{\"device_id\":1,\"speed\":12398}]}";
 
-        Assert.True(HashcatSession.TryReadGuessed(line, out long guessed));
-        Assert.Equal(735091890625L, guessed);
+        Assert.True(HashcatRunner.TryParseStatusJson(line, out HashcatStatusSnapshot snapshot));
+        Assert.NotNull(snapshot.Progress);
+        Assert.Equal(735091890625L, snapshot.Progress![0]);
+        Assert.Equal(735091890625L, snapshot.Progress[1]);
     }
 
     [Fact]
     public void NonStatusLinesAreIgnored()
     {
-        Assert.False(HashcatSession.TryReadGuessed("hashcat (v8.0.0) starting in backend mode...", out _));
-        Assert.False(HashcatSession.TryReadGuessed("{}", out _));
-        Assert.False(HashcatSession.TryReadGuessed("{\"status\":3}", out _));
-        Assert.False(HashcatSession.TryReadGuessed("{\"progress\":[]}", out _));
+        Assert.False(HashcatRunner.TryParseStatusJson("hashcat (v8.0.0) starting in backend mode...", out _));
+        Assert.True(HashcatRunner.TryParseStatusJson("{}", out HashcatStatusSnapshot empty));
+        Assert.Null(empty.Progress);
+        Assert.True(HashcatRunner.TryParseStatusJson("{\"status\":3}", out _));
+        Assert.True(HashcatRunner.TryParseStatusJson("{\"progress\":[]}", out _));
     }
 
     [Fact]

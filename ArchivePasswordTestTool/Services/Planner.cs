@@ -32,15 +32,17 @@ namespace ArchivePasswordTestTool
             ArchiveInfo archiveInfo,
             string archivePath,
             long dictionaryCount,
-            bool gpuReady = false)
+            bool gpuReady = false,
+            bool forceGpu = false)
         {
             // 线程数默认按**物理核数**给（全量解密是内存/AES 吞吐密集型，按逻辑核开会超订、
             // 实测反而更慢，见 CpuTopology），再由 APTT_PARALLELISM 收紧（解析口径统一在 ParallelismLimit）
             int threadParallelism = ParallelismLimit.Apply(Math.Max(1, CpuTopology.PhysicalCoreCount));
 
-            // GPU 启动（OpenCL 初始化 + 内核编译）有固定成本，小字典交给 CPU 更快
+            // GPU 启动（OpenCL 初始化 + 内核编译）有固定成本，小字典交给 CPU 更快；
+            // 显式 -UseHashcat 时由调用方 forceGpu 绕过阈值（用户明确要求走 GPU）
             int gpuMinPasswords = GpuMinPasswordsFor(archiveInfo);
-            if (gpuReady && dictionaryCount >= gpuMinPasswords)
+            if (gpuReady && (forceGpu || dictionaryCount >= gpuMinPasswords))
             {
                 return (ExecutionMode.Gpu, 0, threadParallelism, 1);
             }
