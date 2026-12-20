@@ -267,4 +267,58 @@ public sealed class FormatDetectionTests(TestDataFixture fx, ITestOutputHelper o
         Assert.Equal(SevenZipGuids.CLSID_CFormatRar5, format);
         Assert.True(offset > 0, $"RAR SFX 的签名偏移应大于 0，实际 {offset}");
     }
+
+    /// <summary>
+    /// 扫描区间最后一个字节恰好是某个签名首字节（0x37=7z、0x50=ZIP、0x52=RAR）时不能越界：
+    /// 旧实现会在 Slice(absolute, needle.Length) 抛 ArgumentOutOfRangeException，
+    /// 被外层吞成「无法识别」，导致随机尾字节归档偶发被跳过。
+    /// </summary>
+    [Theory]
+    [InlineData(0x37)]
+    [InlineData(0x50)]
+    [InlineData(0x52)]
+    public void SignaturePrefixByteAtTailDoesNotThrow(byte prefix)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"ApttFmtTail{Guid.NewGuid():N}.bin");
+        try
+        {
+            var bytes = new byte[64];
+            bytes[^1] = prefix;
+            File.WriteAllBytes(path, bytes);
+
+            Assert.Equal(Guid.Empty, DetectArchiveFormatChecked(path).Format);
+            Assert.Equal(Guid.Empty, DetectArchiveFormat(path).Format);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// 真实形态回归：杂数据前缀 + RAR，且文件最后一个字节是 7z 签名首字节 0x37。
+    /// 扫描第一个候选 7z 时旧实现会扫到文件尾越界，RAR 签名（偏移 4096）因此永远没机会被选中。
+    /// </summary>
+    [Fact]
+    public void JunkPrefixedArchiveWithSignaturePrefixAtTailStillDetectsArchive()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"ApttFmtTailArc{Guid.NewGuid():N}.rar");
+        try
+        {
+            byte[] archive = File.ReadAllBytes(fx.Archive("Rar5Single.rar"));
+            byte[] bytes = new byte[4096 + archive.Length + 1];
+            archive.CopyTo(bytes, 4096);
+            bytes[^1] = 0x37;
+            File.WriteAllBytes(path, bytes);
+
+            var (format, offset) = DetectArchiveFormatChecked(path);
+
+            Assert.Equal(SevenZipGuids.CLSID_CFormatRar5, format);
+            Assert.Equal(4096, offset);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

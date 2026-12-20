@@ -352,33 +352,17 @@ namespace ArchivePasswordTestTool
 
         /// <summary>
         /// 在缓冲区内查找字节模式，返回首次出现的绝对偏移（未找到返回 -1）
+        /// <para>
+        /// 必须把 <c>needle[0]</c> 的搜索限制在「头部还能完整容纳 needle」的范围内：
+        /// 旧实现直接在 <c>haystack[searchFrom..]</c> 上找首字节，若首字节恰好出现在扫描区间
+        /// 最后 needle.Length-1 个字节里，随后的 <c>Slice(absolute, needle.Length)</c> 会越界
+        /// 抛 <see cref="ArgumentOutOfRangeException"/>。随机密文尾部出现 0x37/0x50/0x52 的概率
+        /// 不低，这正是 CI 上 junk 前缀用例偶发「格式不识别」的根因。
+        /// </para>
         /// </summary>
         private static int IndexOfPattern(ReadOnlySpan<byte> haystack, ReadOnlySpan<byte> needle)
         {
-            if (haystack.Length < needle.Length)
-            {
-                return -1;
-            }
-
-            int searchFrom = 0;
-            while (searchFrom <= haystack.Length - needle.Length)
-            {
-                int relative = haystack[searchFrom..].IndexOf(needle[0]);
-                if (relative < 0)
-                {
-                    return -1;
-                }
-
-                int absolute = searchFrom + relative;
-                if (haystack.Slice(absolute, needle.Length).SequenceEqual(needle))
-                {
-                    return absolute;
-                }
-
-                searchFrom = absolute + 1;
-            }
-
-            return -1;
+            return haystack.IndexOf(needle);
         }
     }
 }
