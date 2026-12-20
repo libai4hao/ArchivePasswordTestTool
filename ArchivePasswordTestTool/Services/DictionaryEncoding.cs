@@ -82,7 +82,7 @@ namespace ArchivePasswordTestTool
                 return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
             }
 
-            return GetGbkOrAnsi();
+            return GetGbkOrAnsi(sample);
         }
 
         /// <summary>
@@ -129,26 +129,61 @@ namespace ArchivePasswordTestTool
         /// 非 UTF-8 文本的回退编码：优先 GBK（简中密码本的主流编码），
         /// 该代码页不可用时退回系统 ANSI 代码页。
         /// </summary>
-        private static Encoding GetGbkOrAnsi()
+        private static Encoding GetGbkOrAnsi(ReadOnlySpan<byte> sample)
         {
             EnsureCodePagesRegistered();
 
+            // 按严格解码能否完整通过来选：西欧 ANSI（如 cp1252 的 0xE9）在 GBK 里是非法序列，
+            // 若固定优先 GBK，会把 "café" 解成 "caf?"，在英文系统上产生假阴性。
+            Encoding? gbkStrict = null;
+            try
+            {
+                gbkStrict = Encoding.GetEncoding(GbkCodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+                if (StrictlyDecodable(gbkStrict, sample))
+                {
+                    return Encoding.GetEncoding(GbkCodePage);
+                }
+            }
+            catch (Exception)
+            {
+                // 精简运行时/未注册 CodePages：继续尝试 ANSI
+            }
+
+            try
+            {
+                int ansiCodePage = CultureInfo.CurrentCulture.TextInfo.ANSICodePage;
+                Encoding ansi = Encoding.GetEncoding(ansiCodePage);
+                if (StrictlyDecodable(ansi, sample))
+                {
+                    return ansi;
+                }
+            }
+            catch (Exception)
+            {
+                // 继续兜底
+            }
+
+            // 都严格通过不了（样本尾部截断/含损坏字节）：保留旧的 GBK 优先口径
             try
             {
                 return Encoding.GetEncoding(GbkCodePage);
             }
             catch (Exception)
             {
-                // 精简运行时/未注册 CodePages：退回系统 ANSI 代码页，再不行只能 UTF-8
+                return Encoding.UTF8;
             }
+        }
 
+        private static bool StrictlyDecodable(Encoding encoding, ReadOnlySpan<byte> sample)
+        {
             try
             {
-                return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.ANSICodePage);
+                encoding.GetDecoder().GetCharCount(sample, flush: false);
+                return true;
             }
-            catch (Exception)
+            catch (DecoderFallbackException)
             {
-                return Encoding.UTF8;
+                return false;
             }
         }
 
