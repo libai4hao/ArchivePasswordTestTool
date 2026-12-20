@@ -1,0 +1,1 @@
+{"Time":"<TIMESTAMP>","Name":"broken.7z","Path":"<WORK>/broken.7z","Kind":"archive-error","Status":"Exhausted","Attempts":0,"Stage":"","Elapsed":<SECONDS>,"Size":50378,"Reason":"Archive appears truncated \u2014 expected 51378 bytes, found 50378","Password":null}

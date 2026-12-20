@@ -1,0 +1,75 @@
+{
+  "tool": "ArchivePasswordTestTool",
+  "version": "0.0.0",
+  "schemaVersion": 2,
+  "startedAt": "<TIMESTAMP>",
+  "updatedAt": "<TIMESTAMP>",
+  "elapsedSeconds": <SECONDS>,
+  "effort": "auto",
+  "budgetSeconds": null,
+  "strictExitCodes": false,
+  "dictionaries": [
+    "<WORK>/DictOK.txt"
+  ],
+  "manifest": {
+    "stageCatalogVersion": "stage-catalog-2",
+    "candidatePlanFingerprint": "016af80be9a4e6081bbbed7f22457232",
+    "dictionarySetFingerprint": "71ea3f80470348807404fedf28cc037d",
+    "targetIdentityScheme": "sha256-volset-v1"
+  },
+  "dictionaryFingerprint": "<FINGERPRINT>",
+  "counts": {
+    "found": 1,
+    "notFound": 0,
+    "skipped": 0,
+    "mismatch": 0,
+    "error": 0,
+    "scanned": 0
+  },
+  "targets": [
+    {
+      "path": "<WORK>/Secret.7z",
+      "name": "Secret.7z",
+      "status": "found",
+      "probe": {
+        "format": "7z",
+        "encrypted": true,
+        "headerEncryption": false,
+        "members": 1,
+        "volumes": 1,
+        "sizeBytes": 51378
+      },
+      "password": "Correct123!",
+      "stage": "wordlist",
+      "attempts": 1,
+      "elapsedSeconds": <SECONDS>,
+      "stages": [
+        {
+          "name": "wordlist",
+          "status": "Found",
+          "attempts": 1,
+          "elapsedSeconds": <SECONDS>,
+          "engine": "threads",
+          "stageId": "wordlist",
+          "inputFingerprint": "946e970057b8ea7fb8314dc0e9a7a593"
+        }
+      ],
+      "extract": {
+        "ok": true,
+        "fileCount": 1,
+        "totalBytes": 51200,
+        "skipped": 0,
+        "destination": "out\\Secret",
+        "error": null
+      },
+      "reason": null,
+      "targetIdentity": "<SHA256>",
+      "volumes": [
+        {
+          "name": "Secret.7z",
+          "length": 51378
+        }
+      ]
+    }
+  ]
+}

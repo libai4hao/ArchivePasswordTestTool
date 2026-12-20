@@ -1,0 +1,42 @@
+{
+  "tool": "ArchivePasswordTestTool",
+  "version": "0.0.0",
+  "schemaVersion": 2,
+  "startedAt": "<TIMESTAMP>",
+  "updatedAt": "<TIMESTAMP>",
+  "elapsedSeconds": <SECONDS>,
+  "effort": "auto",
+  "budgetSeconds": null,
+  "strictExitCodes": false,
+  "dictionaries": [],
+  "counts": {
+    "found": 0,
+    "notFound": 0,
+    "skipped": 0,
+    "mismatch": 0,
+    "error": 0,
+    "scanned": 1
+  },
+  "targets": [
+    {
+      "path": "<WORK>/Secret.7z",
+      "name": "Secret.7z",
+      "status": "scanned",
+      "probe": {
+        "format": "7z",
+        "encrypted": true,
+        "headerEncryption": false,
+        "members": 1,
+        "volumes": 1,
+        "sizeBytes": 51378
+      },
+      "password": null,
+      "stage": "",
+      "attempts": 0,
+      "elapsedSeconds": <SECONDS>,
+      "stages": [],
+      "extract": null,
+      "reason": null
+    }
+  ]
+}

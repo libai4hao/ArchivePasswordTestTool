@@ -1,0 +1,22 @@
+ _ _ _ ____ _
+_____ _ _____ _
+ / \ _ __ ___| |__ (_)_ _____| _ \ __ _ ___ _____ _____ _ __ __|
+|_ _|__ ___| ||_ _|__ ___ | |
+ / _ \ | '__/ __| '_ \| \ \ / / _ \ |_) / _` / __/ __\ \ /\ / / _ \| '__/ _` |
+| |/ _ \/ __| __|| |/ _ \ / _ \| |
+ / ___ \| | | (__| | | | |\ V / __/ __/ (_| \__ \__ \\ V V / (_) | | | (_| |
+| | __/\__ \ |_ | | (_) | (_) | |
+ /_/ \_\_| \___|_| |_|_| \_/ \___|_| \__,_|___/___/ \_/\_/ \___/|_| \__,_|
+|_|\___||___/\__||_|\___/ \___/|_|
+─ v0.0.0 · dawn-lc · https://github.com/dawn-lc/ArchivePasswordTestTool ─
+Using installed 7-Zip: <PATH>
+Stage: wordlist
+
+╭─√ Found decompression password: Correct123!─╮
+│ Archive <WORK>\Secret.7z │
+│ Dictionary <WORK>\DictOK.txt │
+│ Tested 1 │
+│ Elapsed <ELAPSED> │
+│ Speed <N> passwords/s │
+╰─╯
+Extracted 1 file(s) to out\Secret

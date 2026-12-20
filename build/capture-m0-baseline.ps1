@@ -1,0 +1,348 @@
+﻿<#
+.SYNOPSIS
+    采集 M0 基线：golden fixtures 的 SHA-256 清单，以及主要 CLI 场景的行为快照。
+
+.DESCRIPTION
+    输出目录默认 docs/baseline：
+      golden-fixtures.sha256.txt        TestData 中夹具文件的 SHA-256 清单
+      cli/<scenario>/exit.txt           进程退出码
+      cli/<scenario>/stdout.txt         归一化后的标准输出（路径/时间/耗时/进度占位）
+      cli/<scenario>/stderr.txt         归一化后的标准错误
+      cli/<scenario>/artifacts.txt      该场景产生的文件树（相对路径 + 字节数）
+      cli/<scenario>/<生成物>            账本/日志/失败清单等文本产物（同样归一化）
+
+    前置条件：
+      · 已用 Release 构建主程序：dotnet build ArchivePasswordTestTool.sln -c Release
+      · 已由测试生成 TestData 夹具（先跑一次 dotnet test）
+
+    快照使用 en-US（DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1）与 -NoQuery /
+    APTT_NO_UPGRADE_CHECK=1，避免语言、在线查询和自动更新检查带来的漂移。
+    7z/ZIP/SFX 等夹具由 7z 每次带随机盐生成，恢复/重建 TestData 后哈希会变化；
+    golden-fixtures.sha256.txt 是当前快照的参考记录，不是稳定的 CI 门禁。
+
+.NOTES
+    兼容 PowerShell 5.1 与 7+；本文件按仓库约定以 UTF-8 with BOM 保存。
+#>
+[CmdletBinding()]
+param(
+    [string]$RepoRoot = '',
+    [string]$Exe = '',
+    [string]$OutDir = ''
+)
+
+$ErrorActionPreference = 'Stop'
+
+# Windows PowerShell 5.1 在 param 默认值中可能取不到 $PSScriptRoot，这里显式兜底
+if ([string]::IsNullOrEmpty($RepoRoot)) {
+    $scriptPath = $PSCommandPath
+    if ([string]::IsNullOrEmpty($scriptPath)) {
+        $scriptPath = $MyInvocation.MyCommand.Path
+    }
+    if ([string]::IsNullOrEmpty($scriptPath)) {
+        throw '无法确定脚本路径，请显式传入 -RepoRoot'
+    }
+    $RepoRoot = Split-Path -Parent (Split-Path -Parent $scriptPath)
+}
+
+if ([string]::IsNullOrEmpty($Exe)) {
+    $Exe = Join-Path $RepoRoot 'ArchivePasswordTestTool\bin\Release\net10.0\ArchivePasswordTestTool.exe'
+}
+if ([string]::IsNullOrEmpty($OutDir)) {
+    $OutDir = Join-Path $RepoRoot 'docs\baseline'
+}
+if (-not (Test-Path -LiteralPath $Exe)) {
+    throw "未找到主程序：$Exe（先执行 dotnet build ArchivePasswordTestTool.sln -c Release）"
+}
+
+$testData = Join-Path $RepoRoot 'TestData'
+if (-not (Test-Path -LiteralPath (Join-Path $testData 'Secret.7z'))) {
+    throw "未找到 TestData 夹具：$testData（先跑一次 dotnet test 生成）"
+}
+
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Write-Utf8File {
+    param([string]$Path, [string]$Text)
+    $parent = Split-Path -Parent $Path
+    if (-not [string]::IsNullOrEmpty($parent) -and -not (Test-Path -LiteralPath $parent)) {
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    }
+    [IO.File]::WriteAllText($Path, $Text, $utf8NoBom)
+}
+
+function Get-TextHash {
+    param([string]$Path)
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Invoke-Tool {
+    param([string]$WorkingDirectory, [string[]]$Arguments)
+
+    $quoted = foreach ($argument in $Arguments) {
+        if ($argument -match '[\s"]') {
+            '"' + ($argument -replace '"', '\"') + '"'
+        }
+        else {
+            $argument
+        }
+    }
+
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $Exe
+    $startInfo.Arguments = ($quoted -join ' ')
+    $startInfo.WorkingDirectory = $WorkingDirectory
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $startInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    [void]$process.Start()
+    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+    $stderrTask = $process.StandardError.ReadToEndAsync()
+    $process.WaitForExit()
+    $stdout = $stdoutTask.GetAwaiter().GetResult()
+    $stderr = $stderrTask.GetAwaiter().GetResult()
+    $exitCode = $process.ExitCode
+    $process.Dispose()
+
+    return [pscustomobject]@{
+        ExitCode = $exitCode
+        Stdout   = $stdout
+        Stderr   = $stderr
+    }
+}
+
+function ConvertTo-CommonNormalizedText {
+    param([string]$Text, [string]$WorkDir, [string]$Repo)
+
+    if ($null -eq $Text) {
+        return ''
+    }
+
+    $result = $Text -replace "`r`n", "`n"
+    $result = $result -replace "`r", "`n"
+
+    # 先替换工作目录与仓库根（同时覆盖 JSON 中反斜杠被转义的形式）
+    $result = $result.Replace($WorkDir, '<WORK>')
+    $result = $result.Replace(($WorkDir -replace '\\', '/'), '<WORK>')
+    $result = $result.Replace(($WorkDir -replace '\\', '\\'), '<WORK>')
+    $result = $result.Replace('<WORK>\\', '<WORK>/')
+    $result = $result.Replace($Repo, '<REPO>')
+    $result = $result.Replace(($Repo -replace '\\', '/'), '<REPO>')
+
+    # 其余绝对路径（例如 7z.dll / hashcat.exe）统一成占位符；排除 URL 中的 s:/
+    $result = [regex]::Replace($result, '(?<![A-Za-z])[A-Za-z]:\\[^\s"''│|]+', '<PATH>')
+    $result = [regex]::Replace($result, '(?<![A-Za-z])[A-Za-z]:/(?!/)[^\s"''│|]+', '<PATH>')
+
+    # 时间与耗时
+    $result = [regex]::Replace($result, '\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z', '<TIMESTAMP>')
+    $result = [regex]::Replace($result, '\d{2}:\d{2}:\d{2}\.\d+', '<ELAPSED>')
+    $result = [regex]::Replace($result, '\b\d+ (passwords/s|个/秒)', '<N> $1')
+
+    # 进度行属于交互渲染噪音，快照中剔除
+    $result = [regex]::Replace($result, '(?m)^\s*Testing password: \d+%\s*$', '')
+
+    return $result
+}
+
+function ConvertTo-NormalizedOutput {
+    param([string]$Text, [string]$WorkDir, [string]$Repo)
+
+    $result = ConvertTo-CommonNormalizedText -Text $Text -WorkDir $WorkDir -Repo $Repo
+
+    # 表格边框宽度随路径长度变化：折叠连续空格与横线，避免无意义 diff
+    $lines = $result -split "`n"
+    $normalized = foreach ($line in $lines) {
+        $current = $line.TrimEnd()
+        $current = $current -replace ' {2,}', ' '
+        $current = $current -replace '─{2,}', '─'
+        $current = $current -replace '═{2,}', '═'
+        $current
+    }
+
+    $joined = ($normalized -join "`n").TrimEnd()
+    if ($joined.Length -gt 0) {
+        $joined += "`n"
+    }
+    return $joined
+}
+
+function ConvertTo-NormalizedJson {
+    param([string]$Text, [string]$WorkDir, [string]$Repo)
+
+    $result = ConvertTo-CommonNormalizedText -Text $Text -WorkDir $WorkDir -Repo $Repo
+    $result = [regex]::Replace($result, '("elapsedSeconds":\s*)-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?', '$1<SECONDS>')
+    $result = [regex]::Replace($result, '("Elapsed":\s*)-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?', '$1<SECONDS>')
+    $result = [regex]::Replace($result, '("targetIdentity":\s*")[^"]*(")', '$1<SHA256>$2')
+    $result = [regex]::Replace($result, '("dictionaryFingerprint":\s*")[^"]*(")', '$1<FINGERPRINT>$2')
+    return $result
+}
+
+function ConvertTo-NormalizedRunLog {
+    param([string]$Text, [string]$WorkDir, [string]$Repo)
+
+    $common = ConvertTo-CommonNormalizedText -Text $Text -WorkDir $WorkDir -Repo $Repo
+    $lines = $common -split "`n"
+    $normalized = foreach ($line in $lines) {
+        if ($line.StartsWith('#')) {
+            $line
+            continue
+        }
+        $fields = $line.Split("`t")
+        if ($fields.Length -ge 5) {
+            $fields[4] = '<SECONDS>'
+            ($fields -join "`t")
+        }
+        else {
+            $line
+        }
+    }
+    return ($normalized -join "`n").TrimEnd() + "`n"
+}
+
+# ---------- 1. golden fixtures SHA-256 ----------
+
+$goldenLines = New-Object System.Collections.Generic.List[string]
+$topLevelFiles = Get-ChildItem -LiteralPath $testData -File |
+    Where-Object { $_.Name -ne 'aptt-failures.jsonl' } |
+    Sort-Object Name
+foreach ($file in $topLevelFiles) {
+    $relative = $file.Name
+    $goldenLines.Add((Get-TextHash -Path $file.FullName) + '  ' + $relative)
+}
+$multiPayload = Join-Path $testData 'MultiPayload'
+if (Test-Path -LiteralPath $multiPayload) {
+    foreach ($file in (Get-ChildItem -LiteralPath $multiPayload -File | Sort-Object Name)) {
+        $relative = 'MultiPayload/' + $file.Name
+        $goldenLines.Add((Get-TextHash -Path $file.FullName) + '  ' + $relative)
+    }
+}
+
+Write-Utf8File -Path (Join-Path $OutDir 'golden-fixtures.sha256.txt') -Text (($goldenLines -join "`n") + "`n")
+
+# ---------- 2. CLI 行为快照 ----------
+
+$env:APTT_NO_UPGRADE_CHECK = '1'
+$env:DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = '1'
+$env:NO_COLOR = '1'
+
+$workRoot = Join-Path ([IO.Path]::GetTempPath()) ('aptt-' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
+New-Item -ItemType Directory -Path $workRoot -Force | Out-Null
+
+$scenarios = @(
+    [pscustomobject]@{
+        Name     = 'check'
+        WorkName = 'chk'
+        Args     = @('-Check')
+        Inputs   = @()
+    },
+    [pscustomobject]@{
+        Name     = 'hit_wordlist'
+        WorkName = 'hit'
+        Args     = @('-D', 'DictOK.txt', '-F', 'Secret.7z', '-NoGpu', '-NoQuery', '-NoFallback', '-NoExtract', '-NoReport')
+        Inputs   = @('Secret.7z', 'DictOK.txt')
+    },
+    [pscustomobject]@{
+        Name     = 'miss_wordlist'
+        WorkName = 'mis'
+        Args     = @('-D', 'Dict7.txt', '-F', 'Secret.7z', '-NoGpu', '-NoQuery', '-NoFallback', '-NoExtract', '-NoReport')
+        Inputs   = @('Secret.7z', 'Dict7.txt')
+    },
+    [pscustomobject]@{
+        Name     = 'truncated_archive'
+        WorkName = 'trn'
+        Args     = @('-D', 'DictOK.txt', '-F', 'broken.7z', '-NoGpu', '-NoQuery', '-NoFallback', '-NoExtract', '-NoReport')
+        Inputs   = @('broken.7z', 'DictOK.txt')
+    },
+    [pscustomobject]@{
+        Name     = 'ledger_extract'
+        WorkName = 'led'
+        Args     = @('-D', 'DictOK.txt', '-F', 'Secret.7z', '-Json', 'ledger.json', '-Log', 'run.log', '-X', 'out', '-NoGpu', '-NoQuery', '-NoFallback', '-NoReport')
+        Inputs   = @('Secret.7z', 'DictOK.txt')
+    },
+    [pscustomobject]@{
+        Name     = 'scan'
+        WorkName = 'scn'
+        Args     = @('-Scan', '-F', 'Secret.7z', '-NoQuery', '-Json', 'scan.json', '-Log', 'scan.log')
+        Inputs   = @('Secret.7z')
+    }
+)
+
+try {
+    foreach ($scenario in $scenarios) {
+        $workDir = Join-Path $workRoot $scenario.WorkName
+        New-Item -ItemType Directory -Path $workDir -Force | Out-Null
+
+        foreach ($input in $scenario.Inputs) {
+            if ($input -eq 'broken.7z') {
+                $target = Join-Path $workDir 'broken.7z'
+                Copy-Item -LiteralPath (Join-Path $testData 'Secret.7z') -Destination $target -Force
+                $stream = [IO.File]::Open($target, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite)
+                try {
+                    $stream.SetLength($stream.Length - 1000)
+                }
+                finally {
+                    $stream.Dispose()
+                }
+            }
+            else {
+                Copy-Item -LiteralPath (Join-Path $testData $input) -Destination (Join-Path $workDir $input) -Force
+            }
+        }
+
+        $run = Invoke-Tool -WorkingDirectory $workDir -Arguments $scenario.Args
+        $outScenario = Join-Path $OutDir ('cli\' + $scenario.Name)
+
+        Write-Utf8File -Path (Join-Path $outScenario 'exit.txt') -Text ([string]$run.ExitCode + "`n")
+        Write-Utf8File -Path (Join-Path $outScenario 'stdout.txt') -Text (ConvertTo-NormalizedOutput -Text $run.Stdout -WorkDir $workDir -Repo $RepoRoot)
+        Write-Utf8File -Path (Join-Path $outScenario 'stderr.txt') -Text (ConvertTo-NormalizedOutput -Text $run.Stderr -WorkDir $workDir -Repo $RepoRoot)
+
+        $inputNames = @($scenario.Inputs)
+        $generated = @(Get-ChildItem -LiteralPath $workDir -Recurse -File |
+            Where-Object { $inputNames -notcontains $_.Name } |
+            Sort-Object FullName)
+
+        $artifactLines = New-Object System.Collections.Generic.List[string]
+        foreach ($file in $generated) {
+            $relative = $file.FullName.Substring($workDir.Length).TrimStart('\').Replace('\', '/')
+
+            $normalizedText = $null
+            if ($file.Name -in @('ledger.json', 'scan.json', 'aptt-failures.jsonl')) {
+                $raw = [IO.File]::ReadAllText($file.FullName, [System.Text.Encoding]::UTF8)
+                $normalizedText = ConvertTo-NormalizedJson -Text $raw -WorkDir $workDir -Repo $RepoRoot
+            }
+            elseif ($file.Name -in @('run.log', 'scan.log')) {
+                $raw = [IO.File]::ReadAllText($file.FullName, [System.Text.Encoding]::UTF8)
+                $normalizedText = ConvertTo-NormalizedRunLog -Text $raw -WorkDir $workDir -Repo $RepoRoot
+            }
+
+            if ($null -ne $normalizedText) {
+                Write-Utf8File -Path (Join-Path $outScenario $file.Name) -Text $normalizedText
+                # 文本产物记录归一化后的字节数，避免时间/耗时位数不同导致 artifacts.txt 漂移
+                $artifactLines.Add($relative + "`t" + $utf8NoBom.GetByteCount($normalizedText))
+            }
+            else {
+                $artifactLines.Add($relative + "`t" + $file.Length)
+            }
+        }
+
+        if ($artifactLines.Count -eq 0) {
+            $artifactLines.Add('(none)')
+        }
+        Write-Utf8File -Path (Join-Path $outScenario 'artifacts.txt') -Text (($artifactLines -join "`n") + "`n")
+    }
+}
+finally {
+    if (Test-Path -LiteralPath $workRoot) {
+        Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Remove-Item Env:\APTT_NO_UPGRADE_CHECK -ErrorAction SilentlyContinue
+    Remove-Item Env:\DOTNET_SYSTEM_GLOBALIZATION_INVARIANT -ErrorAction SilentlyContinue
+    Remove-Item Env:\NO_COLOR -ErrorAction SilentlyContinue
+}
+
+Write-Host ("已采集 golden 夹具 {0} 项，CLI 场景 {1} 个 -> {2}" -f $goldenLines.Count, $scenarios.Count, $OutDir)

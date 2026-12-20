@@ -1,0 +1,80 @@
+# M0 基线（2026-12-21）
+
+> 对应重构评估报告中的 M0「冻结基线与构建环境」可选补充项：重型基准实测、golden fixtures 的 SHA-256 清单、主要 CLI 场景行为快照。
+> 记录环境：Windows 11 · 16 逻辑核 / 32 GB 内存 · .NET SDK 10.0.405 / Runtime 10.0.16 · 代码基线 `master @ b254bc2`（含 M1 三项 P0 修复）。
+
+## 1. 常规基线
+
+| 项目 | 结果 |
+| --- | --- |
+| 本机全量测试（Debug） | 1037 总数 / 1018 通过 / 19 跳过 / 0 失败 |
+| Release 构建 | 0 警告 0 错误 |
+| Native AOT publish + UPX | 5,077,504 字节，`-Check` 退出码 0（M0 首轮实测） |
+| 远端 CI | run `50658048364`、`50660077378` 失败于历史 junk 前缀偶发用例；补诊断后 `50661074803`、`50661959006` 及 3 个临时分支并行运行共 5 次全部通过，无 Node.js 20 弃用警告 |
+| 真机 Hashcat | `APTT_HASHCAT` 12/12 通过（M0 首轮实测） |
+
+测试分组（按文件/特性归类，便于按需挑选）：
+
+- **快速单元**：`ArgumentsTests`、`OptionsGenerationTests`、`CandidateSourceTests`、`DictionaryPlannerTests`、`LadderTests`、`ResumeTests`、`ResumeIdentityTests`、`MemoryHardPowTests`（非重型部分）等无外部夹具用例。
+- **集成/归档 fixtures**：所有标注 `[Collection(TestDataCollection.Name)]` 的测试类，覆盖 `EndToEndTests`、`ArchiveTruncationTests`、`RarTruncationTests`、`ZipTruncationTests`、`FormatDetectionTests`、`FastFilterTests`、`ExtractionTests`、`ScanTests`、`ResumeEndToEndTests`、`OnlineServiceTests`、`RedactionEndToEndTests`、`ProofMaterialTests`、`SevenZipStoreProbeTests` 等。
+- **Windows 特定**：`ExtractionSecurityTests`（junction/symlink 重解析点）、`CetCompatTests`、`InteropAotCompatibilityTests`、`SourceEncodingTests`、`LocalizationTests`、`ConsoleInitializationTests`。
+- **Hashcat/GPU 真机**：带 `[RequiresFact(ExternalTool.Hashcat)]` 的 `HashcatRunnerTests`、`HashcatCalibrationTests`、`HashcatBackendTests` 等；需设置 `APTT_HASHCAT=1`。重型 PoW 基准带 `[HeavyFact]`，需设置 `APTT_HEAVY_TESTS=1`。
+- **多进程与故障**：`MultiProcessFailureTests`、`MultiProcessBatchSizeTests`、`TransientRetryTests`、`FailureLogTests`、`UpgradeTests`、`OnlineTransportTests`。
+
+## 2. 重型基准（`APTT_HEAVY_TESTS=1`）
+
+执行命令：
+
+```powershell
+$env:APTT_HEAVY_TESTS = '1'
+dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -c Debug --no-build `
+  --filter "FullyQualifiedName~MemoryHardPowTests|FullyQualifiedName~PowDemoTests" `
+  --logger "console;verbosity=detailed"
+```
+
+本次结果：**22 总数 / 22 通过 / 0 跳过**，总耗时约 5 分 26 秒（其中 5 条 `[HeavyFact]` 由跳过变为实际执行）。单次实测值受机器负载影响，只作记录，不作墙钟断言。
+
+| 用例 | 实测输出 |
+| --- | --- |
+| `MemoryHardPowTests.ProductionProfile` | blocks=4194304 memory=4096MiB workingSet=4223MiB lanes=4 solve=43055ms verifyCold=30.14ms verifyWarm=30.54ms proof=366956chars binary=275217B |
+| `MemoryHardPowTests.LaneScaling` | lanes=1: 41811ms / 49MiB/s；lanes=2: 16675ms / 123MiB/s；lanes=4: 13509ms / 152MiB/s（固定 2048 MiB） |
+| `MemoryHardPowTests.MemoryScaling` | 2^22（4096MiB）solve=25601ms；2^23（8192MiB）solve=57103ms |
+| `MemoryHardPowTests.GrindCostPerAttempt` | p=124.90us s=37.91us reveal=64 blocks=4194304；预算 1s→f=88.7%/3633MiB，60s→82.8%/3392MiB，3600s→77.5%/3174MiB，86400s→73.6%/3016MiB |
+| `PowDemoTests.Demonstrate` | 参数 4096MiB/4 lane/Merkle 高 22/抽查 64/证明 275,217B；诚实求解 36324ms；验证 27.53ms；篡改拒绝 18.49ms；攻击模拟 75%:5次(0.95x)、50%:74次(1.15x)、25%:3842次(0.91x)；外推 80% 内存≈68.9 秒、75%≈61.9 分钟、70%≈3 天 |
+
+## 3. Golden fixtures SHA-256
+
+- 清单：`docs/baseline/golden-fixtures.sha256.txt`（48 项，`TestData` 顶层夹具文件 + `MultiPayload/*`，排除运行时生成的 `aptt-failures.jsonl`）。
+- 采集脚本：`build/capture-m0-baseline.ps1`；每次运行先校验 `TestData/Secret.7z` 存在，再计算 SHA-256。
+- **稳定性边界**：`TestData` 不入库，由 `TestDataFixture` 现场生成。7z/ZIP/SFX 夹具由 7z CLI 带随机盐生成，`NotAnArchive.exe`/SFX stub 取自本机 `notepad.exe`，`Payload.bin` 与 `MultiPayload` 使用 `Random.Shared`，因此**重建 TestData 后哈希会变化**；RAR 样本的盐/IV 固定，但内容依赖随机 `Payload.bin`。所以该清单是当前快照的参考记录，适合排查夹具差异，不作为跨机器/跨重建的硬门禁。后续若需严格 golden 回归，应另行固定确定性 payload 或提交小型 golden corpus。
+
+## 4. CLI 行为快照
+
+快照位于 `docs/baseline/cli/<scenario>/`，共 6 个主要场景；所有运行统一设置 `APTT_NO_UPGRADE_CHECK=1`、`DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`（英文）、`NO_COLOR=1`，并带 `-NoQuery`、`-NoFallback`，与在线服务/内置字典/更新检查解耦。
+
+| 场景 | 参数（工作目录内夹具） | 退出码 | 关键产物 |
+| --- | --- | --- | --- |
+| `check` | `-Check` | 0 | `stdout.txt`（环境自检） |
+| `hit_wordlist` | `-D DictOK.txt -F Secret.7z -NoGpu -NoQuery -NoFallback -NoExtract -NoReport` | 0 | 命中结果卡片，密码 `Correct123!` |
+| `miss_wordlist` | `-D Dict7.txt -F Secret.7z -NoGpu -NoQuery -NoFallback -NoExtract -NoReport` | 0 | 未命中结果卡片 + `aptt-failures.jsonl` |
+| `truncated_archive` | `-D DictOK.txt -F broken.7z -NoGpu -NoQuery -NoFallback -NoExtract -NoReport`（截掉 1000 字节） | 1 | 截断报错：expected 51378 / found 50378 + `aptt-failures.jsonl` |
+| `ledger_extract` | `-D DictOK.txt -F Secret.7z -Json ledger.json -Log run.log -X out -NoGpu -NoQuery -NoFallback -NoReport` | 0 | `ledger.json`（schemaVersion=2）、`run.log`、`out/Secret/Payload.bin`（目录产物） |
+| `scan` | `-Scan -F Secret.7z -NoQuery -Json scan.json -Log scan.log` | 0 | `scan.json`、`scan.log` |
+
+归一化规则（脚本内置，两次连续采集已验证 31 个文件逐字节一致）：
+
+- 工作目录替换为 `<WORK>`、仓库根替换为 `<REPO>`、其余绝对路径替换为 `<PATH>`；
+- ISO 时间戳替换为 `<TIMESTAMP>`、耗时替换为 `<ELAPSED>` / `<SECONDS>`、速度替换为 `<N> passwords/s`；
+- 账本中的 `targetIdentity` 与旧版 `dictionaryFingerprint` 替换为占位符（分别依赖随机夹具内容与路径/写入时刻）；候选计划指纹、字典内容摘要与阶段输入指纹保留原值，用于观察行为变化；
+- 连续空格折叠为单空格、表格横线折叠，避免路径长度不同导致边框宽度漂移；文本产物的 `artifacts.txt` 记录归一化后的字节数。
+
+刷新方式：
+
+```powershell
+dotnet build ArchivePasswordTestTool.sln -c Release
+dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -c Debug --no-build --filter "FullyQualifiedName~FormatDetectionTests"
+pwsh -File build\capture-m0-baseline.ps1
+git diff -- docs/baseline
+```
+
+> 快照用于观察重构前后的行为漂移，不替代分层测试与 CI；若确属预期的行为变更（如 P0 安全策略调整），应与代码改动一起审阅并提交基线更新。
