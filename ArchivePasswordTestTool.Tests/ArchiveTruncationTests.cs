@@ -127,6 +127,21 @@ public sealed class ArchiveTruncationTests(TestDataFixture fixture) : IDisposabl
         Assert.Equal(result.ExpectedBytes, result.ActualBytes);
     }
 
+    /// <summary>被瞬时占用时，严格探测必须抛给外层重试；占用解除后 Inspect 恢复正常</summary>
+    [Fact]
+    public void TransientLockDuringDetectionIsRetriedByIntegrityCheck()
+    {
+        string path = WithLeadingJunk("Secret.7z", "locked.7z", 4096);
+
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Throws<IOException>(() => ArchiveFormatDetector.DetectArchiveFormatChecked(path));
+            Assert.False(ArchiveTruncation.Inspect(path).Applies);
+        }
+
+        Assert.True(ArchiveTruncation.Inspect(path).Applies);
+    }
+
     /// <summary>前置杂数据 + 尾部被截：仍要按「归档起点 + 起始头声明的总长」抓到</summary>
     [Fact]
     public void JunkPrefixedTruncatedTailIsDetected()

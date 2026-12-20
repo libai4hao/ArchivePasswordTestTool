@@ -80,7 +80,7 @@ namespace ArchivePasswordTestTool
                     return default;
                 }
 
-                (Guid format, long startOffset) = ArchiveFormatDetector.DetectArchiveFormat(volumes[0]);
+                (Guid format, long startOffset) = ArchiveFormatDetector.DetectArchiveFormatChecked(volumes[0]);
                 if (format != SevenZipGuids.CLSID_CFormatZip)
                 {
                     return default;

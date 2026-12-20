@@ -103,7 +103,7 @@ namespace ArchivePasswordTestTool
         {
             startOffset = 0;
 
-            (Guid format, long offset) = ArchiveFormatDetector.DetectArchiveFormat(path);
+            (Guid format, long offset) = ArchiveFormatDetector.DetectArchiveFormatChecked(path);
             if (format != SevenZipGuids.CLSID_CFormat7z || offset < 0)
             {
                 return null;

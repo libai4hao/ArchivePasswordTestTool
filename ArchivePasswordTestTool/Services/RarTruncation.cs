@@ -96,7 +96,7 @@ namespace ArchivePasswordTestTool
                 var reader = new VolumeReader(volumes);
 
                 // 归档起点由格式检测给出：普通包为 0，SFX/前置杂数据为扫描到的位置
-                (Guid format, long startOffset) = ArchiveFormatDetector.DetectArchiveFormat(volumes[0]);
+                (Guid format, long startOffset) = ArchiveFormatDetector.DetectArchiveFormatChecked(volumes[0]);
 
                 if (format == SevenZipGuids.CLSID_CFormatRar5)
                 {

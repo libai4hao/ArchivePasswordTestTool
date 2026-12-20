@@ -53,6 +53,25 @@ namespace ArchivePasswordTestTool
         /// <returns>格式 GUID 与签名偏移；无法识别时 Format 为 Guid.Empty</returns>
         public static (Guid Format, long Offset) DetectArchiveFormat(string filePath)
         {
+            try
+            {
+                return DetectArchiveFormatChecked(filePath);
+            }
+            catch (Exception)
+            {
+                // 读取失败（被占用/权限/瞬时 IO）不是「这不是压缩包」这个结论，
+                // 不能写进缓存：否则一次瞬时失败会把该文件永久记成无法识别
+                return (Guid.Empty, 0);
+            }
+        }
+
+        /// <summary>
+        /// 与 <see cref="DetectArchiveFormat"/> 相同，但瞬时 IO 重试用尽后把异常抛给调用方。
+        /// 完整性判读（截断检测）用它，才能让外层 <see cref="TransientRetry"/> 再接一轮重试；
+        /// 若在这里吞成 <see cref="Guid.Empty"/>，外层会把「暂时读不到」误当成「不是归档」。
+        /// </summary>
+        internal static (Guid Format, long Offset) DetectArchiveFormatChecked(string filePath)
+        {
             string fullPath = Path.GetFullPath(filePath);
 
             // 先取一次元数据快照：读不到（文件不存在/权限）就用 0，缓存仍只在本次快照内生效
@@ -73,19 +92,10 @@ namespace ArchivePasswordTestTool
                 // 元数据取不到不阻断检测本身，交给下面的读取路径去失败
             }
 
-            try
-            {
-                // 瞬时占用要重试：探测结论是完整性检查与模式选择的依据，
-                // 一次 IOException 直接返回「无法识别」会把它降级成「不适用」
-                return TransientRetry.Run(() =>
-                    FormatDetectionCache.GetOrAdd((fullPath, length, writeTicks), static key => Detect(key.Path)));
-            }
-            catch (Exception)
-            {
-                // 读取失败（被占用/权限/瞬时 IO）不是「这不是压缩包」这个结论，
-                // 不能写进缓存：否则一次瞬时失败会把该文件永久记成无法识别
-                return (Guid.Empty, 0);
-            }
+            // 瞬时占用要重试：探测结论是完整性检查与模式选择的依据，
+            // 一次 IOException 直接返回「无法识别」会把它降级成「不适用」
+            return TransientRetry.Run(() =>
+                FormatDetectionCache.GetOrAdd((fullPath, length, writeTicks), static key => Detect(key.Path)));
         }
 
         /// <summary>
