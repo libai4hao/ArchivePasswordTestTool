@@ -38,16 +38,29 @@ git log --oneline refs/remotes/upstream/master -20
 | 批次 | 内容 | 状态 |
 |---|---|---|
 | P0 | 远端/tag 治理与本文档 | 完成 |
-| P1a | hashcat 导出层（8 模式）与解析补齐 | 进行中 |
-| P1b | GitHub 网络层 + 安装器 + 定位/版本 + 准备 + 运行器 + `HashcatBackend` | 进行中 |
-| P1c | 接入阶梯/参数/UI/自检 + 本地化 + 退役旧 `Acceleration` 会话 | 进行中 |
-| P1d | 慢速耗时预估 | 进行中 |
-| P2 | 上游 2.11 修复核销、测试依赖与 workflow actions 升级 | 进行中 |
-| P3 | 文档、发布 2.12.0-Release | 进行中 |
+| P1a | hashcat 导出层（8 模式）与解析补齐 | 完成 |
+| P1b | GitHub 网络层 + 安装器 + 定位/版本 + 准备 + 运行器 + `HashcatBackend` | 完成 |
+| P1c | 接入阶梯/参数/UI/自检 + 本地化 + 退役旧 `Acceleration` 会话 | 完成 |
+| P1d | 慢速耗时预估（`CostEstimate` + `FailurePathBytes/FailureRequiresFullDecode` 预警） | 完成 |
+| P2 | 上游 2.11 修复核销、测试依赖与 workflow actions 升级 | 完成 |
+| P3 | 文档、发布 2.12.0-Release | 完成 |
 
 ## 上游 2.11 修复核销表
 
-见本文件末尾「核销表」小节（实施 P2 时逐项标注「已有 / 已补 / 不适用」与对应测试）。
+| 上游 2.11 修复/能力 | 本仓库状态 | 证据/测试 |
+|---|---|---|
+| hashcat 8 模式导出（7z/RAR4/RAR5/ZipCrypto/WinZipAES/分卷） | 已补 | `Hashcat/Export/*`；`HashcatExportTests` / `Rar4HashExportTests` / `ZipHashExportTests` / `Rar4HeaderEncryptionTests` / `ZipPasswordEncodingTests` |
+| hashcat 自动下载安装（GitHub release + 校验模式） | 已补（仅显式许可/交互同意） | `Hashcat/Install/*`、`Services/GitHub*.cs`、`AssetDownloader`、`RedirectPolicy`；`GitHubAccessTests`、`HashcatInstallTests`（受 `APTT_HASHCAT` 门控） |
+| hashcat 版本定位与 8 模式完整性校验 | 已补（fork 增强：≥8.1.0 门槛 + 可见报错） | `HashcatInstallLocator`；`HashcatInstallLocatorTests`、`HashcatInvariantTests.F6` |
+| hashcat 掩码 `-a 3` + 自定义字符集 | 已补（fork 增强：透传 `-Charset1..4`） | `HashcatPreparation.TryPrepareMask`、`HashcatRunner.BuildArguments`；`HashcatBackendTests.MaskArgumentsUseAttack3AndCustomCharsets` |
+| Advisor 显卡探测与交互提议 | 已补（fork 增强：已装可用不弹、重定向/CI 不下载、仅无安装时一次默认 N） | `HashcatAdvisor` / `HashcatDeviceProbe` / `HashcatAdvisorTests`、`HashcatInvariantTests.F1/F5/F7` |
+| 慢速完整解码耗时预警 | 已补 | `Services/CostEstimate.cs`、`ArchiveInfo.FailurePathBytes/FailureRequiresFullDecode`、`Ui.WarnSlowFullDecodeIfNeeded`；`CostEstimateTests` |
+| 多条目加密判定 / 摘要旁车 / `APTT_WORKERS` 截断 / 格式检测缓存 / 瞬时占用重试 / UI 50ms 节流 | fork 早已有对等实现 | fork 既有 `EndToEndTests`、`InvariantTests`、`ArchiveTruncationTests` 等（全量测试通过） |
+| 截断/分卷回归用例 | 已补分卷流 4 例；RAR/ZIP/7z 截断由 fork 既有 `ArchiveTruncationTests`、`RarTruncationTests`、`ZipTruncationTests` 覆盖 | `MultiVolumeStreamTests`、`ArchiveTruncationTests`、`RarTruncationTests`、`ZipTruncationTests` |
+| 测试依赖升级（Test.Sdk 18.13.0 / xunit 2.9.3 / runner 4.0.2） | 已补 | `ArchivePasswordTestTool.Tests.csproj` |
+| workflow actions 升级（node24，无 Node20 警告） | 已补 | `ci.yml`/`release.yml`：`checkout@v7`、`setup-dotnet@v6`、`cache@v6`、`upload-artifact@v7` |
+| 繁中回退规则（zh 前缀 → zh-CN） | 已补 | `Properties/EmbeddedResourceManager.cs`；`HashcatInvariantTests.ChineseLocaleVariantsFallBackToZhCn` |
+| 上游独有 Hashcat 资源键 19 个 + 硬编码中文消息 | 已补（另新增 17 个后端消息键 + SlowFullDecodeWarning，5 语言） | 5 份 `Resources*.resx` + `Resources.Designer.cs`；`LocalizationTests` |
 
 ## 明确不移植
 

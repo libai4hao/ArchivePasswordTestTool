@@ -70,49 +70,24 @@ export PATH="/c/Program Files (x86)/Microsoft Visual Studio/Installer:$PATH"
 
 仍失败时确认已安装「使用 C++ 的桌面开发」与 Windows SDK（`C:\Program Files (x86)\Windows Kits\10\Lib\...`）。
 
-## 4. 放入 GPU 工具（可选）
+## 4. GPU 工具（可选，hashcat ≥ 8.1.0）
 
-GPU 加速依赖外部的 **hashcat 8.x（推荐）** 与 **7z2hashcat**。
-把工具放在 exe 同目录，或整个解压成一级子目录（例如 `hashcat-8.0.0\`）：
+2.12 起 hashcat 后端内置 8 种模式导出器，**不再需要 7z2hashcat**；运行要求 **hashcat ≥ 8.1.0**。
+三种获取方式：
 
-```text
-ArchivePasswordTestTool.exe
-hashcat.exe                  ← hashcat 8.x
-OpenCL\
-modules\
-bridges\                     ← hashcat 8.0.0 需要
-hashcat.hcstat2
-7z2hashcat64-2.0.exe         ← 仅 7z 加速需要
-```
-
-或：
+1. 交互式运行默认自动路径时，若本机无可用 hashcat、检测到显卡且终端非重定向，会弹一次下载提议（默认 N）；同意后自动下载到 `%LOCALAPPDATA%\ArchivePasswordTestTool\hashcat\<x.y.z>\` 并校验模式。
+2. 显式 `-UseHashcat`：允许自动下载并使用（缓存同上；`APTT_HASHCAT_CACHE` 可覆盖缓存根目录；`APTT_GITHUB_TOKEN`/`GITHUB_TOKEN` 可选）。
+3. 手动摆放：把 hashcat 8.1.0+ 发行包放到程序目录或一级子目录（需含 `hashcat.exe`、`OpenCL\`、`modules\` 且 8 个模式模块齐全）：
 
 ```text
 ArchivePasswordTestTool.exe
-hashcat-8.0.0\
+hashcat-8.1.0\
   hashcat.exe
   OpenCL\ modules\ bridges\ hashcat.hcstat2
-  7z2hashcat64-2.0.exe
 ```
 
-程序只查程序目录及其一级子目录，不搜索 PATH/注册表。
-6.x / 7.x / 8.x 均可；程序会自动适配 8.0.0 的参数变化
-（8.0 移除 `--stdin`、`--quiet` 不再抑制状态屏）。
-
-工具装在别处（比如统一的软件仓库）时，用目录联接把发行包挂到程序目录即可，不必复制：
-
-```bat
-mklink /J hashcat-8.0.0 D:\tools\hashcat-8.0.0
-mklink /J 7z2hashcat64-2.0 D:\tools\7z2hashcat64-2.0
-```
-
-用 `-Check` 可以确认程序是否认到了工具与 GPU（会打印 hashcat 版本与设备名）。
-
-> 推荐 hashcat 8.0.0：6.2.6 / 7.1.2 在 11600（7-Zip）大字典下存在
-> `module_hash_encode` 崩溃/挂起问题；8.0.0 + 程序的 `--status-timer 3600`
-> + `--potfile-disable` 已实测跑完 14,459,679 行。
-> 旧版本目录（如 `hashcat-6.2.6\`）建议删除，避免混淆；根目录工具优先级更高。
-
+程序只查自动缓存根目录、程序目录及其一级子目录，不搜索 PATH/注册表；旧版 6.x/7.x/8.0 会在 `-Check` 与运行时明确报「版本过旧」后回退 CPU。
+用 `-Check` 可确认程序是否认到 hashcat 与版本。
 ## 5. 测试
 
 ```text
@@ -121,8 +96,8 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 
 - 样本由 `TestDataFixture` 幂等生成到 `TestData/`（不入库）；需要 7-Zip CLI 生成样本。
 - RAR 用例不再需要 WinRAR：样本由 `Infrastructure/Rar5ArchiveWriter` 纯托管合成（固定盐/IV，字节可复现），CI 上同样执行。
-- GPU E2E 需要主程序目录有 `hashcat.exe` 与 `7z2hashcat64-2.0.exe`，否则自动跳过。
-- 当前基线：**792 通过 / 5 跳过**（2026-12-11，含 7z/ZIP/RAR 三形态截断检测、前置杂数据与 SFX 的截断判定、ZIP64 结束记录越界、瞬时占用重试语义（`TransientRetry`）、`-SeparateArchive`、自更新退出时机与「发布页地址只采信认证通道 https `html_url`」、`-Json` 账本 / `-StrictExitCodes` / `-Check`、`-DictOrder`（含命中率历史）/ `-D` 目录 / `-Exclude`/`-Ext`/`-FileList` / `-Config` / `-Log` / `-Scan` / `-Resume` 断点续跑（含端到端两次真跑）、7z Copy / RAR4 / ZipCrypto 三档快筛（含多文件 store、部分加密不建探针、RAR4 大样本加速比）、GPU 掩码（`-Mask` 走 `-a 3`，CPU 与 GPU 两条路径都有用例）、PoW 算法层与材料提取、在线共享新契约；5 个跳过的重型基准用 `APTT_HEAVY_TESTS=1` 手动跑）。
+- GPU 标定用例受 `APTT_HASHCAT` 门控（指向 hashcat ≥ 8.1.0 的 exe），CI 无 hashcat 时自动跳过；其余 hashcat 逻辑/导出/定位/参数测试离线运行。
+- 当前基线：**936 通过 / 19 跳过**（2026-12-20，2.12.0-Release：hashcat 8 模式导出与后端、安装定位/版本门槛、CostEstimate 慢速预警、分卷流、2.11 核销；原 792/5 于 2026-12-11），含 含 7z/ZIP/RAR 三形态截断检测、前置杂数据与 SFX 的截断判定、ZIP64 结束记录越界、瞬时占用重试语义（`TransientRetry`）、`-SeparateArchive`、自更新退出时机与「发布页地址只采信认证通道 https `html_url`」、`-Json` 账本 / `-StrictExitCodes` / `-Check`、`-DictOrder`（含命中率历史）/ `-D` 目录 / `-Exclude`/`-Ext`/`-FileList` / `-Config` / `-Log` / `-Scan` / `-Resume` 断点续跑（含端到端两次真跑）、7z Copy / RAR4 / ZipCrypto 三档快筛（含多文件 store、部分加密不建探针、RAR4 大样本加速比）、GPU 掩码（`-Mask` 走 `-a 3`，CPU 与 GPU 两条路径都有用例）、PoW 算法层与材料提取、在线共享新契约；5 个跳过的重型基准用 `APTT_HEAVY_TESTS=1` 手动跑）。
 
 ## 6. 发布检查清单
 
@@ -152,5 +127,5 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 | 产物没有图标 / 构建失败 | resvg 未缓存且无法下载；离线时把 `resvg.exe` 放到 `tools\resvg\` |
 | 没有 UPX 压缩 | `tools\upx\upx.exe` 缺失；按需放入，或忽略（产物约 11 MB） |
 | GPU 面板显示 CPU | 检查工具目录/版本/字典阈值；见 [使用手册](USER_GUIDE.md#8-gpu-加速) |
-| GPU 跑一会回退 CPU | 看程序输出的原因；hashcat 版本过旧或工具缺失，建议 8.0.0 |
+| GPU 跑一会回退 CPU | 看程序输出的原因；hashcat 版本过旧（需 ≥ 8.1.0）、模式不全或工具缺失 |
 

@@ -736,4 +736,7 @@
   <data name="HashcatFailedGeneric" xml:space="preserve">
     <value>hashcat 未能完成。</value>
   </data>
+  <data name="SlowFullDecodeWarning" xml:space="preserve">
+    <value>该归档加密且未压缩（仅存储），文件名也未加密，因此每个错误密码都必须完整解码（每次 {0}）后才能由文件 CRC 判错。按当前字典估算耗时：{1}。这是格式本身的限制，增加并行度也不会更快（瓶颈是内存带宽，不是密钥派生）。建议换用更小的字典。</value>
+  </data>
 </root>

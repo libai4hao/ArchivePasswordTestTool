@@ -28,24 +28,14 @@ namespace ArchivePasswordTestTool.Properties
         private static readonly CultureInfo NeutralCulture = CultureInfo.InvariantCulture;
 
         /// <summary>
-        /// 简体中文别名归一。系统可能报 <c>zh-Hans-CN</c> / <c>zh-CHS</c> / <c>zh-Hans</c>，
-        /// 而资源文件只有 <c>zh-CN</c> 一套——不归一就会静默回退成英文界面。
-        /// 繁体用户也落到简体（比看英文更可用）。
+        /// 中文回退：任何 <c>zh</c> 开头的文化（含 <c>zh-MO</c>、<c>zh-Hans-HK</c> 等新标签）
+        /// 在精确资源缺失时统一落到 <c>zh-CN</c>，避免静默回退成英文界面。
+        /// 将来若新增 <c>zh-Hant</c> 资源，精确名会先命中，本规则自然失效。
         /// </summary>
-        private static readonly Dictionary<string, string> CultureAliases = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["zh"] = "zh-CN",
-            ["zh-Hans"] = "zh-CN",
-            ["zh-Hans-CN"] = "zh-CN",
-            ["zh-CHS"] = "zh-CN",
-            ["zh-SG"] = "zh-CN",
-            ["zh-Hant"] = "zh-CN",
-            ["zh-Hant-TW"] = "zh-CN",
-            ["zh-Hant-HK"] = "zh-CN",
-            ["zh-TW"] = "zh-CN",
-            ["zh-HK"] = "zh-CN",
-            ["zh-CHT"] = "zh-CN",
-        };
+        private static string? ChineseFallback(CultureInfo culture) =>
+            culture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase)
+                ? "zh-CN"
+                : null;
 
         /// <summary>已加载的资源集缓存（键为 culture 名，中性为空串）。线程安全</summary>
         private static readonly ConcurrentDictionary<string, ResourceSet?> Cache = new(StringComparer.Ordinal);
@@ -101,10 +91,7 @@ namespace ArchivePasswordTestTool.Properties
             {
                 Add(culture.Name);
 
-                if (CultureAliases.TryGetValue(culture.Name, out var alias))
-                {
-                    Add(alias);
-                }
+                Add(ChineseFallback(culture));
 
                 // zh-Hans-CN -> zh-Hans -> zh：逐级归一，再走别名表
                 for (CultureInfo? parent = culture.Parent;
@@ -113,10 +100,7 @@ namespace ArchivePasswordTestTool.Properties
                 {
                     Add(parent.Name);
 
-                    if (CultureAliases.TryGetValue(parent.Name, out var parentAlias))
-                    {
-                        Add(parentAlias);
-                    }
+                    Add(ChineseFallback(parent));
                 }
             }
 

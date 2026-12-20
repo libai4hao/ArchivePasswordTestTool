@@ -1,4 +1,6 @@
+using System.Globalization;
 using ArchivePasswordTestTool.Hashcat;
+using ArchivePasswordTestTool.Properties;
 using ArchivePasswordTestTool.Tests.Infrastructure;
 
 namespace ArchivePasswordTestTool.Tests;
@@ -118,6 +120,14 @@ public sealed class HashcatInvariantTests : IDisposable
         Assert.Contains("IsInteractiveTerminal()", source, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ChineseLocaleVariantsFallBackToZhCn()
+    {
+        string? zhCn = EmbeddedResourceManager.GetString("HashcatNotInstalled", CultureInfo.GetCultureInfo("zh-CN"));
+        Assert.False(string.IsNullOrEmpty(zhCn));
+        Assert.Equal(zhCn, EmbeddedResourceManager.GetString("HashcatNotInstalled", CultureInfo.GetCultureInfo("zh-MO")));
+        Assert.Equal(zhCn, EmbeddedResourceManager.GetString("HashcatNotInstalled", CultureInfo.GetCultureInfo("zh-Hans-HK")));
+    }
     private static string ReadSource(params string[] segments)
     {
         return File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "ArchivePasswordTestTool", Path.Combine(segments)));

@@ -34,7 +34,9 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `-Api` | 覆盖在线密码共享服务地址（非 HTTPS 且非本机地址时会先提示明文传输风险） | 内置服务地址 |
 | `-NoQuery` | 关闭「测试前按哈希查询在线共享密码」 | 开启 |
 | `-NoReport` | 关闭「找到密码后自动回传」 | 开启 |
-| `-NoGpu` | 禁用 GPU/hashcat 加速（等同 `APTT_GPU=0`） | 自动探测 |
+| `-NoGpu` | 禁用 GPU/hashcat 加速（优先级最高；等同 `-NoHashcat`） | 自动探测 |
+| `-NoHashcat` | 禁用 hashcat 后端（与 `-NoGpu` 同义，优先级高于 `-UseHashcat`） | 关闭 |
+| `-UseHashcat` | 显式要求 hashcat GPU 后端：字典型阶段先 GPU 后快筛；无缓存时允许自动下载 hashcat；与 `APTT_GPU=0` 同时给出时以本参数为准；同时给 `-NoGpu`/`-NoHashcat` 时仍禁用 | 关闭 |
 | `-Json <路径>` | 结构化账本（JSON），每完成一个包整体重写；与 `[results].txt` 并存 | 不写 |
 | `-Resume` | 按账本续跑：已找到的目标整包跳过，已跑完的阶段不重跑（需配 `-Json`，见 [§15.5](#155--resume-断点续跑)） | 关闭 |
 | `-Check` | 只检查运行环境（7z.dll / hashcat / CPU / 语言），不测试任何包、不写结果文件与账本；输出以 `[check]` 开头 | 无 |
@@ -173,7 +175,7 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
 
 ### 超时与退出码
 
-- 每阶段有时间上限；超时记 `Timeout` 并继续下一阶段。GPU 阶段剩余预算 < 30 秒不启用；hashcat 自身 `--runtime` 到点退出码 4 记 `Timeout`，**不重跑**。
+- 每阶段有时间上限；超时记 `Timeout` 并继续下一阶段。GPU 阶段剩余预算 < 30 秒不启用。hashcat 不再传 `--runtime`：阶段限时由程序自己的 `CancellationToken` 到点取消并终止进程，记 `Timeout`，**不重跑**；hashcat 退出码 4（常见原因：显存不足）按运行失败处理并回退 CPU。
 - 退出码口径不变：找到密码 → 0；未找到（含超时耗尽）→ 0；格式不识别/缺参/归档不完整 → 1；
   在交互确认处按 Ctrl+C 中断 → 130。
 - **`-Expect`/`-ExpectFile` 例外**：找到的密码与期望不一致时记 `PasswordMismatch` 并置退出码 **1**（仍会报出实际找到的密码）。
@@ -230,66 +232,56 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
 4. 生成式候选（`-Mask`/`-Range`/`-Incremental`）按最可能的形态直接构造，比堆字典更省时间。
 5. 时间敏感用 `-Budget` 设定上限，避免无界等待。
 
-## 8. GPU 加速
+## 8. GPU 加速（hashcat 后端）
 
-GPU 加速通过外部 **hashcat（推荐 8.0.0）** 完成，程序本身不内置密码学内核。
-把 hashcat 发行包放到**程序目录**：直接放 exe 同目录，或整个解压成一级子目录
-（例如 `hashcat-8.0.0\`）。使用 7z 加速时，再把 `7z2hashcat64-2.0.exe` 放到同一位置。
+2.12 起 GPU 加速改用 fork 自有的 hashcat 后端（内置 8 种模式导出器，不再依赖 7z2hashcat）。
+需要外部 **hashcat ≥ 8.1.0**（`--status-json` 依赖）；程序本身不内置密码学内核。
 
-```text
-ArchivePasswordTestTool.exe
-hashcat.exe                  ← 8.x 推荐
-OpenCL\  modules\  bridges\  hashcat.hcstat2
-7z2hashcat64-2.0.exe         ← 仅 7z 需要
-```
+### 获取与查找顺序
 
-程序只查程序目录及其一级子目录，不搜索 PATH/注册表。
-6.x / 7.x / 8.x 均可（门禁是主版本 ≥ 6，实测覆盖 6.2.6 / 7.1.2 / 8.0.0），程序会自动适配 8.0.0 的参数变化。
+1. **自动缓存**：`%LOCALAPPDATA%\ArchivePasswordTestTool\hashcat\<x.y.z>\`（可用 `APTT_HASHCAT_CACHE` 覆盖根目录）；
+2. **旧手动目录**：程序目录本身及其一级子目录中的 `hashcat.exe`（需具备 `modules/` 与 `OpenCL/`，且 8 个模式模块齐全）；
+3. 两者都没有时：
 
-### 支持范围
+- `-UseHashcat`：允许自动从 GitHub 下载最新 release 并校验模式（可用 `APTT_GITHUB_TOKEN` / `GITHUB_TOKEN` 提高限额）；
+- 默认自动路径：仅在**交互终端 + 检测到硬件显卡 + 本次运行尚未询问过**时弹一次下载提议（默认 **N**）；重定向输入/输出与 CI 绝不下载；已定位到可用 hashcat 时**不弹**提议；
+- 手动摆放的旧版本（6.x/7.x/8.0）或模式不全：**明确打印原因**后回退 CPU，不静默当成「没有 GPU」。
 
-| 格式 | GPU | 说明 |
-|------|-----|------|
-| header 加密 7z（`-mhe=on`） | ✅ | 头部压缩方式 0/1/2/7（原始/LZMA1/LZMA2/DEFLATE）均支持 |
-| WinZip AES ZIP | ✅ | AES-128/192/256 |
-| 普通 7z（仅文件数据加密） | ❌ | 需要解压验证，走 CPU |
-| ZipCrypto ZIP | ❌ | 无 KDF，GPU 收益有限 |
-| RAR4 / RAR5 | ❌ | 格式专有，走 CPU |
-| 分卷 7z | ❌ | 7z2hashcat 对分卷 seek 失败，走 CPU |
+### 支持范围（8 种 hashcat 模式）
+
+| 格式 | hashcat 模式 | 说明 |
+|------|-------------|------|
+| header 加密 7z（`-mhe=on`） | `-m 11600` | 数据加密 7z 需另配可验证 folder；无校验流时回退 CPU |
+| RAR4（含普通数据加密、`-hp`） | `-m 23800` / `-m 12500` | 默认快筛覆盖时先走快筛；需要 GPU 时加 `-UseHashcat`（GPU 先于快筛）或 `-FallbackFullDecode` |
+| RAR5 | `-m 13000` | 需要 PswCheck 校验值；缺失时回退 CPU |
+| WinZip AES ZIP | `-m 13600` | AES-128/192/256 |
+| ZipCrypto ZIP | `-m 17200` / `-m 17210` | 默认快筛覆盖；`-UseHashcat` 或 `-FallbackFullDecode` 时走 GPU |
+| ZIP / RAR / 7z 分卷 | 同对应格式 | 按整卷序列读取（首个连续前缀 / RAR `.partN`） |
 
 ### 启用条件与阈值
 
-- hashcat 可用 + GPU 设备可用 + 字典规模达到阈值；
-- 默认阈值：**header 7z ≥ 25,000 行**、**ZIP AES ≥ 500,000 行**；
-- `APTT_GPU_MIN` 可统一覆盖；设为 `0` 可强制小字典也走 GPU（调试用）；
-- 字典低于阈值时程序会打印一行提示，而不是静默显示 CPU。
-
-> 这里的 GPU 阈值是「GPU 回本点」（启动开销 vs 吞吐），与 §6 回退阶梯的 effort 默认档是**两套独立口径**：ZIP AES 的 50 万行在两者都出现，但前者决定「是否启用 GPU」，后者决定「字典未命中后升级到哪一档」，互不替代。阶梯各阶段剩余预算 < 30 秒时不启用 GPU。
-
-hashcat 首次启动需要初始化 OpenCL 并编译内核，通常有 **8–15 秒**固定开销，
-所以小字典走 CPU 往往更快。实测（RX 6650 XT、header 加密 7z）：
-
-| 模式 | 速度 |
-|------|------|
-| CPU（16 线程） | 约 512 个/秒 |
-| GPU（hashcat 8.0.0） | 约 3,900 个/秒（14,459,679 行约 61 分钟） |
+- 仅「原样字典（单个字典文件）」与「掩码」阶段走 hashcat；规则/日期/内置库/增量等生成式阶段仍走 CPU；
+- 默认阈值：**7z/RAR ≥ 25,000 行**、**ZIP ≥ 500,000 行**（`APTT_GPU_MIN` 可统一覆盖，`0` = 强制小字典也走 GPU）；
+- `-UseHashcat` 显式要求时绕过阈值，且字典型阶段 **GPU 先于快筛**；默认自动路径保持**快筛优先**（快筛未命中且未加 `-FallbackFullDecode` 时直接收尾）；
+- 掩码阶段按 keyspace 与同一阈值比较，且透传 `-Charset1..4` → hashcat `-1/-2/-3/-4`；
+- 字典低于阈值时整包只提示一次；剩余预算 < 30 秒不启用 GPU。
 
 ### 结果确认与回退
 
-- hashcat 给出的候选仍逐条交给 **7z.dll 实际验证**，不会直接采信；
-- hashcat 失败、工具缺失、GPU 不可用时会打印原因并回退 CPU；
-- GPU 会话有 **120 秒无进展看门狗**：hashcat 卡死时终止并回退，不会无限挂起；
-- `-NoGpu` / `APTT_GPU=0` 可强制 CPU。
+- hashcat 给出的候选一律交 **7z.dll 实际复核**，复核失败按运行失败回退 CPU；
+- 不可用/失败/退出码 4 均打印可见原因并回退 CPU；仅阶段限时（程序自己的取消令牌到点）记 `Timeout` 不回退；
+- `-NoGpu` / `-NoHashcat` / `APTT_GPU=0` 可强制 CPU（优先级：`-NoGpu`/`-NoHashcat` > `-UseHashcat` > `APTT_GPU=0`）；
+- 账本仍写 `engine="gpu"`，阶段名、退出码、解压默认行为与 `Proof/*` 不变。
 
-### 掩码（`-Mask`）也走 GPU
+### 掩码（`-Mask`）走 GPU
 
-掩码阶段不再由本程序展开后逐条灌给 hashcat，而是整条交给 `hashcat -a 3`：
+掩码阶段整条交给 `hashcat -a 3`，hashcat 在 GPU 内部生成候选：
 
 ```text
 # 8 位纯数字，GPU 内部生成候选
 ArchivePasswordTestTool.exe -Mask "?d?d?d?d?d?d?d?d" -NoFallback -F secret-header.7z
 
-# 自定义字符集对应 ?1..?4
+# 自定义字符集对应 ?1..?4（透传为 hashcat -1..-4）
 ArchivePasswordTestTool.exe -Mask "?u?l?l?l?l?d?d?1" -Charset1 "!" -NoFallback -F secret-header.7z
 ```
 
@@ -317,9 +309,9 @@ set APTT_GPU_MIN=0
 ArchivePasswordTestTool.exe -D small.txt -F secret-header.7z
 ```
 
-> 建议使用 hashcat 8.0.0。6.2.6 / 7.1.2 在 11600（7-Zip）大字典下存在
+> 必须使用 hashcat 8.1.0 及以上（`--status-json` 与 8 模式模块校验依赖）。旧版 6.2.6 / 7.1.2 在 11600（7-Zip）大字典下存在
 > `module_hash_encode` 崩溃/挂起问题；程序已用 `--potfile-disable`、
-> `--status-timer 3600` 和看门狗规避，但升级到 8.x 更稳。
+> `--status-timer 3600` 和看门狗规避；2.12 起低于 8.1.0 会提示版本过旧并回退 CPU。
 
 ## 9. 多字典与批量
 
@@ -363,8 +355,10 @@ ArchivePasswordTestTool.exe -D dict.txt -F a.7z -F D:\archives -F b.zip
 | `APTT_WORKERS` | 7z 测密的工作进程数（默认 = 逻辑核心数；`1` 退回线程模式）；超过 `APTT_PARALLELISM` 时按上限截断 |
 | `APTT_TRACE` | `1` 时输出 COM 回调跟踪日志到 stderr |
 | `APTT_FORCE_EMBEDDED_7Z` | `1` 时跳过系统 7-Zip，强制用内嵌 `7z.dll` |
-| `APTT_GPU` | `0` 禁用 GPU（等同 `-NoGpu`） |
-| `APTT_GPU_MIN` | 统一覆盖 GPU 字典阈值；`0` 强制小字典也走 GPU |
+| `APTT_GPU` | `0` 禁用 GPU（等同 `-NoGpu`；显式 `-UseHashcat` 可覆盖） |
+| `APTT_GPU_MIN` | 统一覆盖 GPU 字典/键空间阈值；`0` 强制小字典也走 GPU |
+| `APTT_HASHCAT_CACHE` | 覆盖 hashcat 自动安装缓存根目录（默认 `%LOCALAPPDATA%\ArchivePasswordTestTool\hashcat`） |
+| `APTT_GITHUB_TOKEN` / `GITHUB_TOKEN` | 自动下载 hashcat 时使用的 GitHub 令牌（提高 API 限额，可选） |
 | `APTT_EFFORT` | 回退阶梯档位 `quick`/`standard`/`deep`（`-Effort` 优先）；缺省按格式取默认档 |
 | `APTT_NO_FAST_FILTER` | `1` 时关闭快速判错，全部候选走完整解密（排查误判用） |
 | `APTT_EXTRACT` | `0` 关闭破解后自动解压（等同 `-NoExtract`） |
@@ -374,10 +368,10 @@ ArchivePasswordTestTool.exe -D dict.txt -F a.7z -F D:\archives -F b.zip
 
 | 现象 | 处理 |
 |------|------|
-| 面板一直显示 CPU | ① hashcat/7z2hashcat 是否在程序目录或一级子目录；② hashcat 是否 ≥6（推荐 8.0.0）；③ 字典是否达到阈值（看提示，或 `APTT_GPU_MIN=0`） |
-| 提示「GPU 工具未找到」 | 把 hashcat 发行包（含 `OpenCL\ modules\ hashcat.hcstat2`）和 `7z2hashcat64-2.0.exe` 放到 exe 同目录 |
-| 提示「格式不支持 GPU」 | 普通 7z、ZipCrypto、RAR、分卷 7z 按设计走 CPU；header 加密 7z 与 AES ZIP 才支持 |
-| GPU 跑一会回退 CPU | 看输出原因；hashcat 版本过旧或工具异常，升级到 8.0.0 |
+| 面板一直显示 CPU | ① hashcat ≥ 8.1.0 是否在缓存目录或程序目录（一级子目录）；② 8 个模式模块与 `OpenCL\` 是否齐全；③ 字典/键空间是否达到阈值（看提示，或 `APTT_GPU_MIN=0` / `-UseHashcat`） |
+| 提示 hashcat 版本过旧/缺少模式 | 升级到 8.1.0+ 完整发行包，或用 `-UseHashcat` 自动下载缓存 |
+| 提示「无法导出」 | 该归档没有可供 hashcat 校验的加密流/校验值（如 RAR5 缺 PswCheck、7z 无 CRC），按设计回退 CPU |
+| GPU 跑一会回退 CPU | 看输出原因；退出码 4（显存不足）/复核失败按设计回退 CPU，仅阶段限时记 Timeout 不回退 |
 | 小字典 GPU 更慢 | 正常：hashcat 固定启动开销 8–15 秒；大字典才划算 |
 | 找不到密码但字典里明明有 | 字典编码自动识别 UTF-8/UTF-16/GBK；确认密码行没有额外空格；分卷请传第一卷 |
 | 提示「分卷不完整，缺少：xxx」 | 分卷序列中间缺文件（如 part2 被移走/删除）。补齐该卷再跑；缺卷时无法判定密码对错，程序直接以退出码 1 报错 |

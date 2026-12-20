@@ -226,6 +226,12 @@ namespace ArchivePasswordTestTool
                 ? PasswordProbeFactory.TryCreate(archivePath, archiveInfo)
                 : null;
 
+            // 慢速完整解码预警（仅存储 + 未加密文件名）：预计 ≥ 1 小时才提示一次
+            if (dictionary is not null)
+            {
+                Ui.WarnSlowFullDecodeIfNeeded(archiveInfo, dictionary.WordCount);
+            }
+
             var outcomes = new List<StageOutcome>();
             var ladderWatch = Stopwatch.StartNew();
             long totalAttempts = 0;

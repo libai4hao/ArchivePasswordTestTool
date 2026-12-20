@@ -7,7 +7,8 @@
 ```text
 ArchivePasswordTestTool/
 ├─ Program.cs        程序入口：启动模式路由 + 版本号（从程序集元数据读取）
-├─ Acceleration/     GPU 加速：hashcat 探测、哈希提取（7z2hashcat / ZIP AES）、会话编排
+├─ Acceleration/     已退役的旧加速实现（仅保留 ZipAesHashReader 给阶梯默认档判定；旧 GPU 流程已由 Hashcat/ 取代）
+├─ Hashcat/          hashcat 后端：Export 8 模式导出、Install 下载/解压/定位、Prepare 输入准备、Run 执行与编排（见 docs/HASHCAT-BACKEND.md）
 ├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance / ExitCodes / ConfigFile）
 ├─ Candidates/     候选生成：ICandidateSource / ICandidateCursor 契约与各种源
 │                    （Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、
@@ -139,13 +140,14 @@ ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBat
 
 ### hashcat 退出码口径
 
-`HashcatSession.Run` 透传 `--runtime <秒>`（阶段预算），`HashcatRunResult` 加 `TimedOut`：
+2.12 起不再使用 `--runtime`，由 `Runner` 的 `CancellationTokenSource.CancelAfter` 触发取消：
 
 | 退出码 | 含义 | 处理 |
 |--------|------|------|
 | 0 | 找到候选 | 逐条过 7z.dll 确认 |
 | 1 | 耗尽 | 阶段 Exhausted |
-| 4 | `--runtime` 到点 | `Failed=false, TimedOut=true`，记 Timeout，**不重跑** |
+| 4 | hashcat 运行错误（显存不足等） | `Failed`，打印原因并回退 CPU |
+| - | 阶段限时（程序取消令牌） | `TimedOut`，记 Timeout，**不回退** |
 | 2/3/5 | 错误 | 失败，回退 CPU |
 
 ### 失败清单（FailureLog）与 AOT 源生成
@@ -266,7 +268,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E22 | `-Log` 是跨运行追加的 TSV 流水（与账本的「快照重写」分工明确），制表符/换行在写入前替换成空格，写失败只提示一次；`-Scan` 走独立分支（不建字典、不进备用屏，输出即交付物），账本 `status=scanned` 单独成类，严格模式扫描错误返回 3 | `RunLogWriter` / `Scanner` / `BatchRunner` | `RunLogTests` / `ScanTests` / `LedgerTests.ScannedOutcomeHasOwnStatusAndCount` |
 | E23 | 只读判读（`ZipTruncation` / `ArchiveTruncation` / `RarTruncation` / 格式探测）对**瞬时占用**（`IOException` / `UnauthorizedAccessException`）统一走 `TransientRetry`：3 次尝试、40/80 ms 退避；**内层 catch 必须加 `when (!TransientRetry.IsTransient(e))`**，否则会把瞬时异常吞成「不适用」，外层重试永远接不到（2.6.11 就是这样写着、实际没生效）。结构解析失败仍按「不适用」 | `TransientRetry` / `ZipTruncation.Inspect` / `ArchiveTruncation.Inspect` / `RarTruncation.Inspect` / `ArchiveFormatDetector` | `TransientRetryTests` / `ZipTruncationTests` / `ArchiveTruncationTests` / `RarTruncationTests` |
 | E24 | ZIP64 里 locator 声明的 EOCD64 偏移超过归档实际长度时**判残缺**（两种偏移写法下都不成立，只能是记录被截）；结构在窗口里对不上则「不属于残缺」但保留 `Applies=true`，不退回不适用。理由：ZIP64 分支返回 `default` 等于把整个 ZIP 完整性检查关掉，而 `Applies` 是「这套检查是否适用」的唯一标记 | `ZipTruncation.TryReadCentralDirectoryRange` | `ZipTruncationTests.Zip64EndRecordBeyondFileIsDetected` |
-| E25 | 掩码阶段（`-Mask` 与内建 `mask-*`）整条交给 `hashcat -a 3`，不经 stdin：键空间 10⁶–10¹¹ 逐条传输会把 GPU 优势吃光。进度取 `--status-json` 的 `progress[0]`（仅 8.x；6/7 无此开关，正常跑完未命中时 `attempts` 记键空间）。`?b` 与 hashcat 有一字节差异（1–255 vs 0–255），由 7z.dll 确认兜住 | `HashcatSession.RunMask` / `MaskSpec` / `LadderStage.Mask` / `Runner.RunGpuMask` | `GpuMaskTests` / `LadderTests.MaskStagesCarryMaskSpec` / `EndToEndTests.GpuGeneratesMaskCandidatesWhenToolsArePresent` |
+| E25 | 掩码阶段（`-Mask` 与内建 `mask-*`）整条交给 `hashcat -a 3`，不经 stdin：键空间 10⁶–10¹¹ 逐条传输会把 GPU 优势吃光。进度取 `--status-json` 的 `progress[0]`（要求 hashcat ≥ 8.1.0）。自定义字符集经 `-Charset1..4` 透传为 `-1..-4`，`?b` 与 hashcat 有一字节差异（1–255 vs 0–255），由 7z.dll 确认兜住 | `HashcatBackend.RunMask` / `HashcatPreparation.TryPrepareMask` / `HashcatRunner.BuildArguments` / `Runner.RunGpuMask` | `HashcatBackendTests` / `HashcatInvariantTests` / `GpuMaskTests` |
 | E26 | 断点续跑只到「目标 × 阶段」，不做逐候选偏移：候选生成不完全可复现（增量源吃运行时参数、日期源吃当前年份），逐候选续跑必须额外维护游标状态，而阶段级的最大漏做面只是重跑一个阶段。跳过前必须过三道门：① 只跳 `found`（密码是事实，与字典无关）；② 只跳 `not-found` 的阶段（`timeout` 是预算截断、`error` 可能崩在阶段中间）；③ 字典指纹（路径+长度+写入时刻的 sha256 前缀）必须一致——同路径换内容时「已耗尽」失效。被跳过的阶段要**并回账本**并累加尝试数，否则下一次续跑链条断掉。账本缺失/损坏降级为新批次而非中止。**已知边界**：目标按绝对路径认，归档被同名文件覆盖不会被识别（归档指纹未做），需换 `-Json` 路径或删条目 | `ResumePlan` / `BatchRunner.RunBatch` / `Runner.RunCore` / `Ledger.Build` | `ResumeTests` / `ResumeEndToEndTests` |
 
 ### 最容易被误解的几条
@@ -295,129 +297,19 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | `MultiProcess` 容错 | `M3`/`M4` + `MultiProcessFailureTests`（漏测必须报错） |
 | `HashcatSession` 退出码 / 看门狗 | S4 E2E（退出码 4 不重跑） |
 
-## GPU 加速（hashcat）
+## GPU 加速（hashcat 后端，2.12+）
 
-### 支持范围与取舍
+详细模块划分、接口契约与不变量见 [HASHCAT-BACKEND.md](HASHCAT-BACKEND.md)。要点：
 
-只覆盖能**低成本验证密码**的格式：
-
-| 格式 | 支持 | 原因 |
-|------|------|------|
-| header 加密 7z（`-mhe=on`） | ✅ | 加密的 header 有 CRC，解密即可验证，不需要解压文件 |
-| WinZip AES ZIP | ✅ | 条目自带 2 字节密码校验值与 10 字节认证码 |
-| 普通 7z | ❌ | 必须解压 LZMA 数据后校验文件 CRC，GPU 无有效路径 |
-| ZIP ZipCrypto | ❌ | 无 KDF，GPU 收益有限 |
-| RAR4 / RAR5 | ❌ | 格式专有，首期不实现 |
-| 分卷 7z | ❌ | 7z2hashcat 2.0 对分卷 seek 失败；整包复制代价过高 |
-
-不支持/工具缺失/会话失败时一律自动回退 CPU；`-NoGpu` 或 `APTT_GPU=0` 可强制 CPU。
-
-### 工具放置
-
-只查**程序目录及其一级子目录**，不搜索 PATH/注册表。hashcat 发行包通常解压成
-`hashcat-6.2.6\`，因此允许直接放在 exe 同目录，或整个子目录放进来：
-
-```text
-ArchivePasswordTestTool.exe
-hashcat.exe                  ← hashcat 6.x 发行包（放在这里）
-OpenCL\  modules\  hashcat.hcstat2  ...
-7z2hashcat64-2.0.exe         ← 仅 7z 需要
-
-# 或者：
-hashcat-6.2.6\
-  hashcat.exe
-  OpenCL\  modules\  hashcat.hcstat2
-  7z2hashcat64-2.0.exe
-```
-
-查找顺序：exe 同目录 → 一级子目录（按名称排序）。hashcat 的工作目录设为
-`hashcat.exe` 实际所在目录，否则找不到同目录的 `OpenCL\` 与 `modules\`。
-7z2hashcat 先找精确的 `7z2hashcat64-2.0.exe`，再接受 `7z2hashcat*.exe`。
-
-### 哈希提取
-
-- **7z**：调用 `7z2hashcat64-2.0.exe --skip-sensitive-data-warning <archive>`。
-  只处理 header 加密 7z（由 `ArchiveInfo.IsHeaderEncryption` 判定）；`$7z$` 的
-  **data_type 是加密头解密后的压缩方法，不是「是否 header 加密」**：
-  0=原始、1=LZMA1、2=LZMA2、7=DEFLATE，hashcat 11600 全部支持。
-  `0x80`（数据截断）与其他未登记类型直接回退 CPU。普通 7z 的哈希对应文件数据，
-  不在首期范围内。
-- **ZIP**：自研 `ZipAesHashReader`：
-  EOCD → 中央目录 → 本地头 → `0x9901` AES extra field；
-  AES-128/192/256 的 salt 分别为 8/12/16 字节，密文长度 = 压缩大小 - salt - 2 - 10。
-  生成 `$zip2$*0*<mode>*0*<salt>*<verify>*<cipherLen>*<cipher>*<auth>*$/zip2$`。
-  ZIP64、ZipCrypto 与密文 > 4 MB 回退 CPU。
-
-哈希格式来自 hashcat 6.2.6 的 `module_11600.c` / `module_13600.c`：
-
-```text
-$7z$<data_type>$<cycles>$<saltLen>$<salt>$<ivLen>$<iv>$<crc>$<dataLen>$<unpackSize>$<data>
-$zip2$*0*<mode>*0*<salt>*<verify>*<cipherLen>*<cipher>*<auth>*$/zip2$
-```
-
-> 案例：`TestData/4.7z` 是 header 加密，但 7z2hashcat 输出 `$7z$1$...`（LZMA1 压缩的头）。
-> 早期实现把 1 误判成「普通 7z」而拒绝，导致该包始终走 CPU；迭代 03 修正为按 data_type 集合校验。
-
-### hashcat 版本
-
-程序接受 6.x / 7.x。实测 **6.2.6 与 7.1.2** 在大字典（14,459,679 行）下都会崩溃，
-栈为 `module_11600.dll module_hash_encode() -> vsnprintf()`：崩溃发生在 **hash 编码**
-（状态显示 / potfile 写入）路径，而不是 GPU 内核。`4.7z` 的 7z 哈希 salt 长度为 0，
-`module_hash_encode` 用 `%s` 输出盐缓冲区，零长度时没有保证的终止符——
-属于 hashcat 模块侧缺陷（type 0 的 `SecretHeader.7z` 也能复现；100k/500k 行正常）。
-
-本工具的规避方式：`--quiet` + `--potfile-disable`（候选由 7z.dll 确认，不需要 potfile），
-并设置 120 秒无进展看门狗——hashcat 卡死时进程不会退出，看门狗会终止它并回退 CPU。
-
-**8.0.0 兼容性**：8.0.0 移除了 `--stdin`（`-a 0` 且不提供 wordlist 时自动读 stdin），
-且 `--quiet` 不再抑制状态屏；状态打印会调用 `module_hash_encode`，因此程序按版本选择参数：
-
-| 版本 | stdin | 状态 |
-|------|-------|------|
-| 6.x / 7.x | `--stdin` | `--quiet` |
-| 8.x | `-a 0`（无 wordlist） | `--quiet --status-timer 3600` |
-
-7.x/8.x 的 `-I` 输出为 `Backend Device ID #01`（两位数字），设备 ID 取前导数字后 `-d 1` 仍然有效。
-
-### 会话与确认
-
-`HashcatSession` 用 `--stdin --keep-guessing --quiet`：
-
-- 字典经 `PasswordDictionary.PopBatch` 按顺序写入 stdin（不生成临时合并词表）；
-- `--outfile --outfile-format 2` 写明文候选，主进程轮询；
-- 候选逐个确认：header 加密用**新建 `ArchiveContext(password)`**（Open 即验密），
-  其余用现有 `ArchiveContext.TestPassword`；
-- ZIP AES 的 2 字节 verifier 有 1/65536 假阳性，`--keep-guessing` 保证继续；
-- 找到确认密码后立即终止 hashcat；失败则 `dictionary.Reset()` 后回退 CPU；
-- 临时 hash/outfile 放在 `%TEMP%\ApttHashcat-<guid>`，`finally` 删除；使用 `--potfile-disable`
-  （候选由 7z.dll 确认，potfile 只会多一次 hash 编码，且 hashcat 11600 的
-  `module_hash_encode` 在零长度 salt 哈希上可能崩溃）。
-
-### 阈值与探测成本
-
-阈值按本机实测折算（RX 6650 XT）。**下表 GPU 列是 hashcat 内核候选率，不是端到端吞吐**——
-端到端另受 stdin 喂词、outfile 轮询与逐条过 7z.dll 限制，实测约 3,900 个/秒（详见上方
-「性能边界与隐式不变量」章），两者不可混用：
-
-| 格式 | CPU | GPU 内核速率 | 固定开销 | 回本点 | 默认阈值 |
-|------|-----|-----|----------|--------|----------|
-| header 7z | ≈1.2k/s | ≈468k/s | ≈13 s | ≈16k 行 | 25,000 |
-| ZIP AES | ≈33k/s | ≈1.34M/s | ≈13 s | ≈440k 行 | 500,000 |
-
-`APTT_GPU_MIN` 可统一覆盖两个阈值。hashcat 首次 `-I` 与内核编译约 10–15 秒，
-小字典走 GPU 反而更慢；Runner 在字典低于阈值时**不会探测 hashcat**，
-避免无意义的十几秒启动开销，并输出一条提示说明当前行数、阈值与
-`APTT_GPU_MIN=0` 的强制方式（此前完全静默，容易被误认为 GPU 功能损坏）。
-
-### 测试
-
-- 无 hashcat/GPU 的 CI：`HashExtractionTests` 覆盖 ZIP 解析与 `$7z$` data_type 校验；
-  `GpuToolLocatorTests` 覆盖同目录/一级子目录查找；GPU E2E 自动跳过。
-- 本地验证：把 hashcat 发行包与 `7z2hashcat64-2.0.exe` 放到主程序输出目录
-  （或其一级子目录），`EndToEndTests` 的 GPU 用例会真实运行；`-NoGpu` 用例固定 CPU 路径。
-- `4.7z` 这类 LZMA1 头部（`$7z$1$`）必须走 GPU：用 ≥25,000 行字典，
-  或 `APTT_GPU_MIN=0` 强制小字典；2,100 行时 CPU 约 512 个/秒，GPU 固定开销反而更慢。
-
+- **不 merge 上游**：本仓库保留自有的候选生成、回退阶梯、账本与运维参数，按层移植上游 2.10/2.11 的 hashcat 能力（同步策略见 [UPSTREAM-PORT.md](UPSTREAM-PORT.md)）。
+- **层结构**：`Hashcat/Export`（8 模式导出：7z 11600、RAR4 12500/23800、RAR5 13000、WinZip AES 13600、ZipCrypto 17200/17210）→ `Hashcat/Prepare`（hash 文件/字典/掩码输入）→ `Hashcat/Run/HashcatRunner`（进程、状态 JSON 解析、退出码语义）→ `Hashcat/Run/HashcatBackend`（定位/下载许可/超时区分/7z.dll 复核）。
+- **安装与定位**：`HashcatInstallLocator` 只读定位（缓存 `%LOCALAPPDATA%\ArchivePasswordTestTool\hashcat\<x.y.z>\` → 程序目录及一级子目录），要求 hashcat ≥ 8.1.0（`--status-json`）且模式模块齐全；`HashcatInstaller` 仅在调用方明确允许（`-UseHashcat` 或交互式同意）时联网下载；重定向/CI 绝不下载。
+- **引擎选择**：默认自动路径「快筛 → GPU → CPU」，仅原样字典（单字典文件）与掩码阶段走 hashcat；`-UseHashcat` 时字典型阶段「GPU → 快筛」跳过快筛；`-NoGpu`/`-NoHashcat`/`APTT_GPU=0` 禁用（优先级 `-NoGpu`/`-NoHashcat` > `-UseHashcat` > `APTT_GPU=0`）。
+- **超时与退出码**：不向 hashcat 传 `--runtime`；阶段限时使用 `CancellationTokenSource.CancelAfter(limits.TimeLimit)`。仅调用方取消触发导致的 Aborted 记 `Timeout`（不回退）；hashcat 退出码 4（显存/运行错误）与 255、复核失败、后端不可用一律 `Failed/Unavailable` 并回退 CPU。
+- **结果确认**：hashcat 命中候选必须经 `ArchiveContext.TestPassword`（header 加密按候选重开上下文）复核，复核通过才记 `Found`。
+- **掩码**：`HashcatInputs` 支持 `Dictionary` 与 `Mask`（`-a 3`），并透传 fork 的 `-Charset1..4` → `-1..-4`。
+- **慢速完整解码预警**：7z Copy / zip Store 且文件名未加密时，`ArchiveInfo.FailurePathBytes/FailureRequiresFullDecode` 由 `CostEstimate` 估算，≥ 1 小时提示一次（仅预警）。
+- **守护测试**：`HashcatInvariantTests` 守护 F1–F7（无下载许可不建缓存、参数优先级、退出码 4 非超时、取消令牌超时、先定位后下载、旧版本可见报错、`-UseHashcat` 先 GPU 后快筛）。
 ## 多进程测密（仅 7z）
 
 ### 为什么需要多进程

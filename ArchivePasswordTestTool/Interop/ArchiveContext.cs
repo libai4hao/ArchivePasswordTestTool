@@ -200,6 +200,9 @@ namespace ArchivePasswordTestTool
             uint minIndex = 0;
             bool foundQuickTarget = false;
             long totalSize = 0;
+            ulong totalEncryptedPacked = 0;
+            bool allEncryptedStored = true;
+            bool quickTargetStored = false;
 
             for (uint i = 0; i < fileCount; i++)
             {
@@ -217,11 +220,19 @@ namespace ArchivePasswordTestTool
                         {
                             archive.GetProperty(i, ItemPropId.PackedSize, ref size);
                             ulong s = size.UInt64;
+                            totalEncryptedPacked += s;
+                            bool stored = IsStoredCoder(ReadMethodName(archive, i));
+                            if (!stored)
+                            {
+                                allEncryptedStored = false;
+                            }
+
                             if (s > 32 && s < minSize)
                             {
                                 minSize = s;
                                 minIndex = i;
                                 foundQuickTarget = true;
+                                quickTargetStored = stored;
                             }
                         }
                         finally
@@ -283,7 +294,42 @@ namespace ArchivePasswordTestTool
                 info.QuickTestFileIndices = [minIndex];
             }
             info.SupportsQuickTest = !allEncrypted && foundQuickTarget;
+
+            // 判错代价诊断（仅用于慢速预警，不参与判定）
+            info.FailurePathBytes = foundQuickTarget ? minSize : totalEncryptedPacked;
+            info.FailureRequiresFullDecode = foundEncrypted && (foundQuickTarget ? quickTargetStored : allEncryptedStored);
         }
+
+        /// <summary>读条目的编码链（如 <c>LZMA2:16 7zAES:19</c> / <c>Copy 7zAES:19</c>）；读不到返回 null</summary>
+        private static string? ReadMethodName(IInArchive archive, uint index)
+        {
+            PropVariant value = new();
+            try
+            {
+                if (archive.GetProperty(index, ItemPropId.Method, ref value) != 0)
+                {
+                    return null;
+                }
+
+                return value.VarType == VarEnum.VT_BSTR
+                    ? Marshal.PtrToStringBSTR(value.pointerValue)
+                    : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            finally
+            {
+                value.Clear();
+            }
+        }
+
+        /// <summary>编码链是否「不压缩」：7z 的 Copy / zip 的 Store。读不到编码名时按 false（宁可不预警）</summary>
+        private static bool IsStoredCoder(string? method) =>
+            method is not null
+            && (method.StartsWith("Copy", StringComparison.Ordinal)
+                || method.StartsWith("Store", StringComparison.Ordinal));
 
         /// <summary>
         /// 测试密码是否正确
@@ -489,6 +535,19 @@ namespace ArchivePasswordTestTool
         /// header 加密包无密码打开时为 0，需用正确密码重开后才有值。
         /// </summary>
         public long TotalSize { get; set; }
+
+        /// <summary>
+        /// 判错路径上单个错误密码需要解码的字节数（仅用于慢速预警，不参与判定）：
+        /// 有快速测试目标时 = 目标压缩后大小；否则 = 全部加密数据的压缩后大小之和。
+        /// </summary>
+        public ulong FailurePathBytes { get; set; }
+
+        /// <summary>
+        /// 每个错误密码是否必须完整解码整份数据（仅用于慢速预警）：
+        /// 7z 的 Copy / zip 的 Store 编码在密文里没有任何可校验结构，只能解到文件尾靠 CRC 判错；
+        /// LZMA/LZMA2 等压缩流有内部结构，首块即失败。
+        /// </summary>
+        public bool FailureRequiresFullDecode { get; set; }
 
     }
 }

@@ -736,4 +736,7 @@ You can also download it manually from the releases page.</value>
   <data name="HashcatFailedGeneric" xml:space="preserve">
     <value>hashcat did not finish.</value>
   </data>
+  <data name="SlowFullDecodeWarning" xml:space="preserve">
+    <value>This archive is encrypted without compression (store) and its file names are not encrypted, so every wrong password must be fully decoded ({0} per attempt) before the file CRC can reject it. Estimated time for the current dictionary: {1}. This is a limitation of the format — more parallelism will not help (the bottleneck is memory bandwidth, not the key derivation). Consider using a smaller dictionary.</value>
+  </data>
 </root>

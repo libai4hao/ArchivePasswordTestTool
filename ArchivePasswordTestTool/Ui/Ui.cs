@@ -265,6 +265,30 @@ namespace ArchivePasswordTestTool
             AnsiConsole.MarkupLine($"[yellow]{Escape(message)}[/]");
         }
 
+        /// <summary>
+        /// 慢速完整解码预警：归档为「仅存储（Copy/Store）+ 文件名未加密」时，
+        /// 每个错误密码都要解完整份数据才能靠 CRC 判错。预计耗时 ≥ 1 小时才提示一次。
+        /// 仅预警，不参与判定逻辑。
+        /// </summary>
+        public static void WarnSlowFullDecodeIfNeeded(ArchiveInfo info, long passwordCount)
+        {
+            if (!info.FailureRequiresFullDecode || info.IsHeaderEncryption || info.FailurePathBytes == 0)
+            {
+                return;
+            }
+
+            TimeSpan estimate = CostEstimate.Estimate(passwordCount, info.FailurePathBytes);
+            if (!CostEstimate.ShouldWarn(estimate))
+            {
+                return;
+            }
+
+            Ui.WriteWarning(string.Format(
+                Resources.SlowFullDecodeWarning,
+                CostEstimate.FormatBytes(info.FailurePathBytes),
+                CostEstimate.FormatDuration(estimate)));
+        }
+
         private static void AddRow(Grid grid, string label, string value)
         {
             grid.AddRow($"[grey]{Escape(label)}[/]", $"[white]{Escape(value)}[/]");

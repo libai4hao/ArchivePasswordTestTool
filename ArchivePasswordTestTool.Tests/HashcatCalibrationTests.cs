@@ -345,7 +345,7 @@ public sealed class HashcatCalibrationTests(TestDataFixture fx, ITestOutputHelpe
                          "--encoding-from", inputs.EncodingFrom ?? "utf-8",
                          "--encoding-to", "utf-8",
                          inputs.HashFilePath,
-                         inputs.DictionaryPath,
+                         inputs.DictionaryPath ?? string.Empty,
                      })
             {
                 process.StartInfo.ArgumentList.Add(argument);

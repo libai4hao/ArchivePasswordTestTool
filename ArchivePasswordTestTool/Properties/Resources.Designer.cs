@@ -2130,5 +2130,13 @@ namespace ArchivePasswordTestTool.Properties
                 return EmbeddedResourceManager.GetString("HashcatFailedGeneric", resourceCulture);
             }
         }
+        /// <summary>查找对应 resx 键 SlowFullDecodeWarning 的本地化字符串。</summary>
+        public static string SlowFullDecodeWarning
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("SlowFullDecodeWarning", resourceCulture);
+            }
+        }
     }
 }

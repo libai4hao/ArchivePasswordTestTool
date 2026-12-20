@@ -736,4 +736,7 @@
   <data name="HashcatFailedGeneric" xml:space="preserve">
     <value>hashcat は完了できませんでした。</value>
   </data>
+  <data name="SlowFullDecodeWarning" xml:space="preserve">
+    <value>このアーカイブは暗号化されていて圧縮されていない（ストア）ため、ファイル名も暗号化されていません。そのため誤ったパスワードはファイル CRC で拒否されるまで毎回完全にデコードする必要があります（1 回あたり {0}）。現在の辞書での推定時間：{1}。これは形式上の制限で、並列数を増やしても速くなりません（ボトルネックはメモリ帯域であり、鍵導出ではありません）。より小さい辞書を使うことを検討してください。</value>
+  </data>
 </root>

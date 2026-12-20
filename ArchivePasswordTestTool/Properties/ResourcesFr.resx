@@ -736,4 +736,7 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   <data name="HashcatFailedGeneric" xml:space="preserve">
     <value>hashcat n&apos;a pas pu se terminer.</value>
   </data>
+  <data name="SlowFullDecodeWarning" xml:space="preserve">
+    <value>Cette archive est chiffrée sans compression (store) et ses noms de fichiers ne sont pas chiffrés ; chaque mauvais mot de passe doit donc être entièrement décodé ({0} par tentative) avant que le CRC du fichier ne le rejette. Durée estimée pour le dictionnaire actuel : {1}. C&apos;est une limitation du format — plus de parallélisme n&apos;aidera pas (le goulot d&apos;étranglement est la bande passante mémoire, pas la dérivation de clé). Envisagez un dictionnaire plus petit.</value>
+  </data>
 </root>
