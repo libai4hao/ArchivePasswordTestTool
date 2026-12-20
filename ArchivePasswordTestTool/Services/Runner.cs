@@ -471,13 +471,13 @@ namespace ArchivePasswordTestTool
             bool explicitGpu = options.UseHashcat && !options.HashcatDisabled;
 
             bool gpuBudgetOk = remaining is null || remaining >= 30;
+            bool singleSourceDictionary = dictionary is { Sources.Count: 1 };
             bool gpuThresholdMet = wordlistStage
-                ? dictionary is { Sources.Count: 1 } && Planner.GpuWouldBeUsed(info, dictionary.WordCount)
+                ? singleSourceDictionary && Planner.GpuWouldBeUsed(info, dictionary!.WordCount)
                 : maskStage && stage.Total is long keyspace && Planner.GpuWouldBeUsed(info, keyspace);
             bool gpuCandidate = !options.HashcatDisabled
                 && gpuBudgetOk
-                && (wordlistStage || maskStage)
-                && (explicitGpu || gpuThresholdMet);
+                && Planner.IsGpuStageEligible(wordlistStage, maskStage, singleSourceDictionary, explicitGpu, gpuThresholdMet);
 
             // 快筛：只替换「原样字典」这一级（FastFilterEligible）。
             // 命中者一律交 7-Zip 权威确认，签名匹配本身从不作为「找到密码」的依据；
@@ -541,7 +541,7 @@ namespace ArchivePasswordTestTool
             // 格式可加速但字典低于阈值：整包只提示一次，避免用户误以为 GPU 坏了
             // （掩码阶段不比「字典行数」，不打印这句话，否则会把键空间说成字典）
             if (!options.HashcatDisabled && wordlistStage && !explicitGpu
-                && IsHashcatFormat(info) && dictionary is not null
+                && singleSourceDictionary && IsHashcatFormat(info) && dictionary is not null
                 && dictionary.WordCount < Planner.GpuMinPasswordsFor(info) && !gpuBelowThresholdNoted)
             {
                 Ui.WriteNote(string.Format(Resources.GpuBelowThreshold, dictionary.WordCount, Planner.GpuMinPasswordsFor(info)));

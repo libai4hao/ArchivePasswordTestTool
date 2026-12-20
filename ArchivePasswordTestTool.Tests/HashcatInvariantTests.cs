@@ -121,6 +121,23 @@ public sealed class HashcatInvariantTests : IDisposable
     }
 
     [Fact]
+    public void F8_MultipleDictionariesNeverUseGpuEvenWithUseHashcat()
+    {
+        // 多字典合并在内存里，hashcat 一次只能吃一个文件：字典型阶段必须限定单来源
+        Assert.False(Planner.IsGpuStageEligible(
+            wordlistStage: true, maskStage: false, singleDictionarySource: false, explicitGpu: true, thresholdMet: true));
+        Assert.True(Planner.IsGpuStageEligible(
+            wordlistStage: true, maskStage: false, singleDictionarySource: true, explicitGpu: true, thresholdMet: false));
+        Assert.True(Planner.IsGpuStageEligible(
+            wordlistStage: false, maskStage: true, singleDictionarySource: false, explicitGpu: true, thresholdMet: false));
+        Assert.False(Planner.IsGpuStageEligible(
+            wordlistStage: true, maskStage: false, singleDictionarySource: true, explicitGpu: false, thresholdMet: false));
+
+        string source = ReadSource("Services", "Runner.cs");
+        Assert.Contains("Planner.IsGpuStageEligible(wordlistStage, maskStage, singleSourceDictionary, explicitGpu, gpuThresholdMet)", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ChineseLocaleVariantsFallBackToZhCn()
     {
         string? zhCn = EmbeddedResourceManager.GetString("HashcatNotInstalled", CultureInfo.GetCultureInfo("zh-CN"));

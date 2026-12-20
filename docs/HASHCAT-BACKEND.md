@@ -10,7 +10,7 @@
 | 解析补齐 | `Formats/SevenZipHeaderReader.Hashcat.cs`、`Formats/Crc32.cs`、`Interop/Native/DisplayAdapters.cs`、`Interop/ArchiveContext.cs`（`SignatureOffset`）、`Services/VolumeSet.cs`（`CollectPaths`） | 为导出提供 folder 级信息、CRC32、显卡探测、签名偏移与分卷列表 |
 | 安装 | `Hashcat/Install/HashcatInstaller.cs`、`ArchiveExtractor.cs`、`HashcatInstallLocator.cs`；`Services/GitHubRelease.cs`、`GitHubAuth.cs`、`AssetDownloader.cs`、`RedirectPolicy.cs`、`HttpTransport.SendFollowingRedirects` | 从 GitHub release 下载（可选）并解压到缓存；`HashcatInstallLocator` 只读定位与版本/模式校验 |
 | 准备 | `Hashcat/Prepare/HashcatPreparation.cs`、`HashcatDictionaryFile` | 写 hash 文件；准备单文件字典（编码归一）或掩码输入（`-a 3` + 自定义字符集） |
-| 运行 | `Hashcat/Run/HashcatRunner.cs` | 进程参数组装、`--status-json` 解析、退出码语义（0 破解 / 1 穷尽 / 2/3 中止 / 4 失败 / 255 失败） |
+| 运行 | `Hashcat/Run/HashcatRunner.cs` | 进程参数组装、`--status-json` 解析、退出码语义（0 破解 / 1 穷尽 / 2-3 中止 / 4、255 及其他失败） |
 | 编排 | `Hashcat/Run/HashcatBackend.cs`、`Hashcat/HashcatSession.cs` | 定位 → 条件下载 → 输入准备 → 运行 → 7z.dll 复核 → 结果模型；`HashcatSession.cs` 只保留结果模型 |
 | 辅助 | `Hashcat/HashcatAdvisor.cs`、`HashcatDeviceProbe.cs`、`Services/CostEstimate.cs` | 显卡探测/建议；慢速完整解码耗时估算 |
 
@@ -31,10 +31,10 @@
 
 ### 2.3 引擎顺序与资格
 
-- 仅「原样字典（单个字典文件）」与「掩码」阶段走 hashcat；生成式阶段（规则/日期/内置库/增量等）走 CPU。
-- 默认自动路径：快筛 → GPU → CPU。信号型快筛未命中且未加 `-FallbackFullDecode` 时直接收尾（该行为保持 2.7.0/上游口径）。
-- `-UseHashcat`：字典型阶段跳过快筛，GPU 先于快筛；绕过阈值。
-- 阈值：`Planner.GpuMinPasswordsFor`（默认 7z/RAR 25,000；ZIP 500,000；`APTT_GPU_MIN` 可覆盖）。
+- 仅「原样字典（单个字典文件）」与「掩码」阶段走 hashcat；多字典合并与生成式阶段（规则/日期/内置库/增量等）走 CPU。
+- 默认自动路径：字典型先快筛（快筛不适用或开了 `-FallbackFullDecode` 且达阈值时转 GPU，GPU 失败回退 CPU；信号型快筛整段否决且未开 `-FallbackFullDecode` 时直接收尾，保持 2.7.0/上游口径）；掩码阶段直接 GPU（达阈值）→ CPU 回退。
+- `-UseHashcat`：字典型阶段（单个字典文件）跳过快筛直接 GPU，GPU 失败回退 CPU；绕过阈值。
+- 阈值：`Planner.GpuMinPasswordsFor`（默认 7z/RAR 25,000；ZIP 500,000；`APTT_GPU_MIN` 可覆盖）。资格判定集中在 `Planner.IsGpuStageEligible`。
 
 ### 2.4 超时与失败
 
@@ -51,7 +51,7 @@
 ### 2.6 掩码与自定义字符集
 
 - `HashcatInputs`：`Attack = Dictionary | Mask`；掩码时 `Mask` 必填，`CustomCharsets[0..3]` 依次映射 hashcat `-1..-4`（非空才传）。
-- 掩码字典不落盘，进度按 `--status-json` 的 `progress[0]`。
+- 掩码阶段不写字典文件，进度按 `--status-json` 的 `progress[0]`。
 
 ## 3. 本地化
 
@@ -59,7 +59,7 @@
 - `HashcatRunner` / `Session` / `Backend` / `Locator` 不再硬编码中文用户文案。
 - 中文回退规则改为 `TwoLetterISOLanguageName == "zh" → zh-CN`，覆盖 `zh-MO`、`zh-Hans-HK` 等新标签。
 
-## 4. 测试与不变量（F1–F7）
+## 4. 测试与不变量（F1–F8）
 
 | 编号 | 不变量 | 守护测试 |
 |---|---|---|
@@ -69,7 +69,8 @@
 | F4 | 阶段超时用取消令牌 | `HashcatInvariantTests.F4_*`、`AbortedWithCallerCancellationIsTimedOut` |
 | F5 | 先定位后下载，仅显式许可才调用安装器 | `HashcatInvariantTests.F5_*` |
 | F6 | 旧版 hashcat 可见报错并回退 | `HashcatInvariantTests.F6_*`、`HashcatInstallLocatorTests.RejectsTooOldCachedInstallWithVisibleReason` |
-| F7 | `-UseHashcat` 时字典阶段 GPU 先于快筛 | `HashcatInvariantTests.F7_*` |
+| F7 | `-UseHashcat` 时字典阶段跳过快筛直接 GPU（失败回退 CPU） | `HashcatInvariantTests.F7_*` |
+| F8 | 多字典合并即使带 `-UseHashcat` 也不走 GPU | `HashcatInvariantTests.F8_*`、`Planner.IsGpuStageEligible` |
 
 离线单测：`HashcatExportTests` / `Rar4HashExportTests` / `ZipHashExportTests` / `Rar4HeaderEncryptionTests` / `ZipPasswordEncodingTests` / `ZipCentralDirectoryTests` / `HashcatAdvisorTests` / `HashcatDictionaryTests` / `HashcatInstallTests`（部分受 `APTT_HASHCAT` 门控）/ `HashcatPreparationTests` / `HashcatRunnerParsingTests` / `HashcatBackendTests` / `HashcatInvariantTests`。
 需要真实 hashcat ≥ 8.1.0 的标定：`HashcatRunnerTests`、`HashcatCalibrationTests`（`APTT_HASHCAT` 门控，CI 自动跳过）。

@@ -36,7 +36,7 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `-NoReport` | 关闭「找到密码后自动回传」 | 开启 |
 | `-NoGpu` | 禁用 GPU/hashcat 加速（优先级最高；等同 `-NoHashcat`） | 自动探测 |
 | `-NoHashcat` | 禁用 hashcat 后端（与 `-NoGpu` 同义，优先级高于 `-UseHashcat`） | 关闭 |
-| `-UseHashcat` | 显式要求 hashcat GPU 后端：字典型阶段先 GPU 后快筛；无缓存时允许自动下载 hashcat；与 `APTT_GPU=0` 同时给出时以本参数为准；同时给 `-NoGpu`/`-NoHashcat` 时仍禁用 | 关闭 |
+| `-UseHashcat` | 显式要求 hashcat GPU 后端：字典型阶段跳过快筛直接 GPU（失败回退 CPU）；无可用安装时允许自动下载 hashcat；与 `APTT_GPU=0` 同时给出时以本参数为准；同时给 `-NoGpu`/`-NoHashcat` 时仍禁用 | 关闭 |
 | `-Json <路径>` | 结构化账本（JSON），每完成一个包整体重写；与 `[results].txt` 并存 | 不写 |
 | `-Resume` | 按账本续跑：已找到的目标整包跳过，已跑完的阶段不重跑（需配 `-Json`，见 [§15.5](#155--resume-断点续跑)） | 关闭 |
 | `-Check` | 只检查运行环境（7z.dll / hashcat / CPU / 语言），不测试任何包、不写结果文件与账本；输出以 `[check]` 开头 | 无 |
@@ -251,18 +251,20 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
 
 | 格式 | hashcat 模式 | 说明 |
 |------|-------------|------|
-| header 加密 7z（`-mhe=on`） | `-m 11600` | 数据加密 7z 需另配可验证 folder；无校验流时回退 CPU |
-| RAR4（含普通数据加密、`-hp`） | `-m 23800` / `-m 12500` | 默认快筛覆盖时先走快筛；需要 GPU 时加 `-UseHashcat`（GPU 先于快筛）或 `-FallbackFullDecode` |
+| header 加密 7z（`-mhe=on`） | `-m 11600` | 数据加密 7z（未加密头）需有可验证 folder；无校验流时回退 CPU |
+| RAR4（`-hp` 头部加密） | `-m 12500` | 头加密流 |
+| RAR4（仅数据加密，未压缩） | `-m 23700` | 存储条目；默认快筛优先，`-UseHashcat` 跳过快筛直接 GPU |
+| RAR4（仅数据加密，压缩） | `-m 23800` | 压缩条目；默认快筛优先，`-UseHashcat` 跳过快筛直接 GPU |
 | RAR5 | `-m 13000` | 需要 PswCheck 校验值；缺失时回退 CPU |
 | WinZip AES ZIP | `-m 13600` | AES-128/192/256 |
-| ZipCrypto ZIP | `-m 17200` / `-m 17210` | 默认快筛覆盖；`-UseHashcat` 或 `-FallbackFullDecode` 时走 GPU |
+| ZipCrypto ZIP | `-m 17200` / `-m 17210` | 压缩 / 存储两变体；默认快筛优先，`-UseHashcat` 跳过快筛直接 GPU |
 | ZIP / RAR / 7z 分卷 | 同对应格式 | 按整卷序列读取（首个连续前缀 / RAR `.partN`） |
 
 ### 启用条件与阈值
 
 - 仅「原样字典（单个字典文件）」与「掩码」阶段走 hashcat；规则/日期/内置库/增量等生成式阶段仍走 CPU；
 - 默认阈值：**7z/RAR ≥ 25,000 行**、**ZIP ≥ 500,000 行**（`APTT_GPU_MIN` 可统一覆盖，`0` = 强制小字典也走 GPU）；
-- `-UseHashcat` 显式要求时绕过阈值，且字典型阶段 **GPU 先于快筛**；默认自动路径保持**快筛优先**（快筛未命中且未加 `-FallbackFullDecode` 时直接收尾）；
+- `-UseHashcat` 显式要求时绕过阈值，且字典型阶段**跳过快筛直接走 GPU**（GPU 失败回退 CPU）；默认自动路径保持**快筛优先**（快筛未命中且未加 `-FallbackFullDecode` 时直接收尾）；多字典合并（`-D` 多个来源）不走 GPU；
 - 掩码阶段按 keyspace 与同一阈值比较，且透传 `-Charset1..4` → hashcat `-1/-2/-3/-4`；
 - 字典低于阈值时整包只提示一次；剩余预算 < 30 秒不启用 GPU。
 
@@ -287,13 +289,12 @@ ArchivePasswordTestTool.exe -Mask "?u?l?l?l?l?d?d?1" -Charset1 "!" -NoFallback -
 
 - 只有 `-Mask` 与内建掩码阶段（`mask-llll`、`mask-dddddd`、`mask-word-dd`）会走这条路；
   `-Range` / `-Incremental` / 字典派生阶段仍是 CPU 展开（它们不是固定掩码）。
-- 生效前提与字典一致：格式受支持（header 加密 7z、AES ZIP）+ hashcat 可用 + 键空间达到阈值；
-  `APTT_GPU_MIN=0` 可强制小键空间也走 GPU（调试用）。
-- 进度来自 hashcat 的 `--status-json`（仅 8.x）：账本 `attempts` 是**已生成候选数**，
-  不是「已用 7z.dll 确认的条数」——后者只有在写结果时逐条确认。6.x / 7.x 没有该开关，
-  进度条退化为不确定状态，正常跑完且未命中时 `attempts` 记为整个键空间。
+- 生效前提与字典一致：格式有对应导出器（上述 8 模式）+ hashcat ≥ 8.1.0 可用 + 键空间达到阈值；
+  `-UseHashcat` 可绕过阈值，`APTT_GPU_MIN=0` 可强制小键空间也走 GPU（调试用）。
+- 进度来自 hashcat 的 `--status-json`（需要 ≥ 8.1.0）：账本 `attempts` 是**已生成候选数**，
+  不是「已用 7z.dll 确认的条数」——后者只在命中时复核一条。正常跑完且未命中时 `attempts` 记为整个键空间。
 - `?b` 的语义有一处已知差异：本程序按 1–255 展开，hashcat 按 0–255 生成。多出的那条
-  （字节 0）会被 7z.dll 判否，不影响结果，只让 `attempts` 略有出入。
+  （字节 0）会被 hashcat 判错，不影响结果，只让 `attempts` 略有出入。
 
 ### 示例
 
@@ -309,9 +310,9 @@ set APTT_GPU_MIN=0
 ArchivePasswordTestTool.exe -D small.txt -F secret-header.7z
 ```
 
-> 必须使用 hashcat 8.1.0 及以上（`--status-json` 与 8 模式模块校验依赖）。旧版 6.2.6 / 7.1.2 在 11600（7-Zip）大字典下存在
-> `module_hash_encode` 崩溃/挂起问题；程序已用 `--potfile-disable`、
-> `--status-timer 3600` 和看门狗规避；2.12 起低于 8.1.0 会提示版本过旧并回退 CPU。
+> 必须使用 hashcat 8.1.0 及以上（`--status-json` 与 8 模式模块校验依赖）。2.12 起低于 8.1.0 会提示版本过旧并回退 CPU。
+> 运行参数使用 `--status-timer 2`、`--status-json`、`--restore-disable`、`--logfile-disable` 与独立临时 potfile，
+> 不写 hashcat 安装目录，也不污染用户主目录。
 
 ## 9. 多字典与批量
 

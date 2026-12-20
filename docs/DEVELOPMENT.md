@@ -7,7 +7,7 @@
 ```text
 ArchivePasswordTestTool/
 ├─ Program.cs        程序入口：启动模式路由 + 版本号（从程序集元数据读取）
-├─ Acceleration/     已退役的旧加速实现（仅保留 ZipAesHashReader 给阶梯默认档判定；旧 GPU 流程已由 Hashcat/ 取代）
+├─ Acceleration/     已退役的旧加速实现（仅保留 ZipAesHashReader 给阶梯默认档判定、VolumeReader 给截断检测；旧 GPU 流程已由 Hashcat/ 取代）
 ├─ Hashcat/          hashcat 后端：Export 8 模式导出、Install 下载/解压/定位、Prepare 输入准备、Run 执行与编排（见 docs/HASHCAT-BACKEND.md）
 ├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance / ExitCodes / ConfigFile）
 ├─ Candidates/     候选生成：ICandidateSource / ICandidateCursor 契约与各种源
@@ -106,7 +106,7 @@ ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBat
 ```
 
 - **源**（`Candidates/`）惰性产出候选：`LiteralSource`、`MaskSource`、`NumericRangeSource`、`IncrementalSource`、`RulesSource`、`DateSource`、`ChainSource`、`WordlistSource`、`WordlistsSource`、`DictionarySnapshotSource`、`BuiltinLibraries`。能廉价算出总量的给 `Total`，否则 null。
-- **游标**两个实现：`MaterializedCursor`（包 `PasswordDictionary`，`Prepend` = `dictionary.Reset`）与 `StreamingCursor`（包任意源，`Prepend` 抛 `NotSupportedException`）。三个消费点（进程内并行 `Pop`、GPU 喂词 `PopBatch`、多进程分发 `Pop`）只依赖游标接口。
+- **游标**两个实现：`MaterializedCursor`（包 `PasswordDictionary`，`Prepend` = `dictionary.Reset`）与 `StreamingCursor`（包任意源，`Prepend` 抛 `NotSupportedException`）。三个消费点（进程内并行 `Pop`、多进程批量分发 `PopBatch`、GPU 直接读单个字典文件）只依赖游标接口。
 - `Total == null` 时进度条转 indeterminate，`Planner` 的 count 取 `long.MaxValue`（不触发 GPU 阈值误判）。
 - **并发约束**：`PasswordDictionary.Pop` 无锁、`PopBatch` 锁内读游标，二者**不可并发混用同一游标**（会重复/越界）。生产中三模式各自只用一种取法、从不混用；`CursorTests` 按真实用法覆盖（并发纯 Pop / 并发纯 PopBatch / 顺序混用）。
 
@@ -134,7 +134,7 @@ ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBat
 ```
 
 - **默认档**（`DefaultEffort`）：ZipCrypto = standard；ZIP AES 字典 < 50 万 = standard，否则 quick；7z/RAR = quick。判 AES 用 `ZipAesHashReader.TryRead`（`ArchiveInfo` 无 AES 标志）。`EffortAesDictThreshold = 500_000` 与 GPU 回本点常量**语义独立、勿共用**。
-- **逐阶段预算**：`remaining = min(阶段限, 全局剩余)`；剩余 < 30s 不启 GPU。GPU 失败新建游标回退 CPU；hashcat 退出码 4 记 `Timeout` **不回退**。
+- **逐阶段预算**：`remaining = min(阶段限, 全局剩余)`；剩余 < 30s 不启 GPU。GPU 返回 `Failed/Unavailable` 时新建游标回退 CPU；仅阶段限时（调用方取消令牌到点）记 `Timeout` 且不回退；hashcat 退出码 4（显存/运行错误）按 `Failed` 回退 CPU。
 - **阶段状态**：`Found / Exhausted / Timeout / Error / Skipped / Interrupted / PasswordMismatch`。`budgetHit || lastTimedOut → Timeout`，否则 `Exhausted`（对齐 archpass）。
 - `wordlist-rules` 用 `include_original=false` 修掉 archpass「规则阶段重测正本」的缺陷。跨阶段全局去重 HashSet 为 v3 可选项，本期未实现（主缺陷已由 include_original 修复）。
 
@@ -144,11 +144,11 @@ ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBat
 
 | 退出码 | 含义 | 处理 |
 |--------|------|------|
-| 0 | 找到候选 | 逐条过 7z.dll 确认 |
-| 1 | 耗尽 | 阶段 Exhausted |
+| 0 | 找到候选 | 交 7z.dll 复核；复核失败按 `Failed` 回退 CPU |
+| 1 | 耗尽 | 阶段 `Exhausted` |
 | 4 | hashcat 运行错误（显存不足等） | `Failed`，打印原因并回退 CPU |
-| - | 阶段限时（程序取消令牌） | `TimedOut`，记 Timeout，**不回退** |
-| 2/3/5 | 错误 | 失败，回退 CPU |
+| 2/3 | 中止（信号 / restore checkpoint） | 调用方取消失败时为 `Timeout` 且**不回退**；否则按 `Failed` 回退 CPU |
+| 255/其他 | hashcat 报错或未预期退出码 | `Failed`，打印原因并回退 CPU |
 
 ### 失败清单（FailureLog）与 AOT 源生成
 
@@ -241,9 +241,9 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | D1 | worker 无回复退出 = 异常（stderr 为空也要报错） | `IsUnexpectedWorkerExit` | `M3` |
 | D2 | 收尾仍有未消费重投 → 必须报错，不得输出「未找到」 | `HasUnconsumedRetries` | `M4` |
 | D3 | ⚠ 全局是 **at-least-once**：崩溃整批重投、GPU 失败新建游标从头重跑 | `WorkerLoop` / `Runner` | 既有 `MultiProcessFailureTests` |
-| D4 | GPU 候选必须经 7z.dll 确认；ZIP AES 有 1/65536 假阳性，靠 `--keep-guessing` 继续 | `HashcatSession.confirm` | 代码 + GPU E2E |
-| D5 | hashcat 退出码 4 = 到点 `Timeout` 不回退；2/3/5 = 失败回退 CPU；0/1 = 耗尽 | `HashcatSession` | S4 E2E |
-| D6 | 120s 无进展看门狗 → 失败并回退 CPU | `HashcatSession` | 代码 |
+| D4 | GPU 候选必须经 7z.dll 确认；ZIP AES 有 1/65536 假阳性，复核失败按 `Failed` 回退 CPU | `HashcatBackend.MapRunResult` / `Runner.CreateConfirm` | `HashcatBackendTests` + 真机标定 |
+| D5 | hashcat 退出码 4/255/其他 = `Failed` 回退 CPU；2/3 中止仅在调用方取消时记 `Timeout`（不回退）；0/1 为跑完 | `HashcatRunner` / `HashcatBackend` | `HashcatInvariantTests.F3` / `HashcatBackendTests` |
+| D6 | 无进展看门狗已移除；阶段限时由调用方 `CancellationToken` 取消（`--runtime` 不再使用），runner 另有 6 小时硬上限兜底 | `HashcatRunner` / `Runner` | `HashcatInvariantTests.F3/F4` |
 | E1 | ⚠ 跨阶段**不去重**：字典词与内置库重叠会各测一次 | `Ladder.Build` | `L1_CrossStageNotDeduped_CORRECTION` |
 | E2 | ⚠ 在线密码在 stage-0 测过后，wordlist 用 `Reset(null)` 仍会再测 | `Runner` / `Reset` | `L2` / `D3_ResetNull…` |
 | E3 | ⚠ `wordlist-rules` 的 `include_original=false` 去掉的是「独立原词 pass」，恒等规则仍会重产原词串；`Total` 是去重前上界 | `RulesSource` | `L3` |
@@ -295,21 +295,21 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | `Ladder` 阶段表 / effort | `LadderTests`、`L1`–`L3`、`-Budget`/`-Expect` E2E |
 | 阈值 / 批大小 / 进程数 | `P1`–`P3`、`M1`、`M2` |
 | `MultiProcess` 容错 | `M3`/`M4` + `MultiProcessFailureTests`（漏测必须报错） |
-| `HashcatSession` 退出码 / 看门狗 | S4 E2E（退出码 4 不重跑） |
+| `HashcatBackend` / `HashcatRunner` 退出码与超时 | `HashcatInvariantTests.F3/F4/F8`、`HashcatBackendTests`、`HashcatRunnerTests`（真机门控） |
 
 ## GPU 加速（hashcat 后端，2.12+）
 
 详细模块划分、接口契约与不变量见 [HASHCAT-BACKEND.md](HASHCAT-BACKEND.md)。要点：
 
 - **不 merge 上游**：本仓库保留自有的候选生成、回退阶梯、账本与运维参数，按层移植上游 2.10/2.11 的 hashcat 能力（同步策略见 [UPSTREAM-PORT.md](UPSTREAM-PORT.md)）。
-- **层结构**：`Hashcat/Export`（8 模式导出：7z 11600、RAR4 12500/23800、RAR5 13000、WinZip AES 13600、ZipCrypto 17200/17210）→ `Hashcat/Prepare`（hash 文件/字典/掩码输入）→ `Hashcat/Run/HashcatRunner`（进程、状态 JSON 解析、退出码语义）→ `Hashcat/Run/HashcatBackend`（定位/下载许可/超时区分/7z.dll 复核）。
+- **层结构**：`Hashcat/Export`（8 模式导出：7z 11600、RAR4 12500/23700/23800、RAR5 13000、WinZip AES 13600、ZipCrypto 17200/17210）→ `Hashcat/Prepare`（hash 文件/字典/掩码输入）→ `Hashcat/Run/HashcatRunner`（进程、状态 JSON 解析、退出码语义）→ `Hashcat/Run/HashcatBackend`（定位/下载许可/超时区分/7z.dll 复核）。
 - **安装与定位**：`HashcatInstallLocator` 只读定位（缓存 `%LOCALAPPDATA%\ArchivePasswordTestTool\hashcat\<x.y.z>\` → 程序目录及一级子目录），要求 hashcat ≥ 8.1.0（`--status-json`）且模式模块齐全；`HashcatInstaller` 仅在调用方明确允许（`-UseHashcat` 或交互式同意）时联网下载；重定向/CI 绝不下载。
-- **引擎选择**：默认自动路径「快筛 → GPU → CPU」，仅原样字典（单字典文件）与掩码阶段走 hashcat；`-UseHashcat` 时字典型阶段「GPU → 快筛」跳过快筛；`-NoGpu`/`-NoHashcat`/`APTT_GPU=0` 禁用（优先级 `-NoGpu`/`-NoHashcat` > `-UseHashcat` > `APTT_GPU=0`）。
+- **引擎选择**：仅单个原样字典文件与掩码阶段走 hashcat（多字典合并走 CPU）；默认自动路径快筛优先，掩码或快筛不适用/已复核后达阈值时走 GPU，失败回退 CPU；`-UseHashcat` 时字典型阶段跳过快筛直接 GPU；`-NoGpu`/`-NoHashcat`/`APTT_GPU=0` 禁用（优先级 `-NoGpu`/`-NoHashcat` > `-UseHashcat` > `APTT_GPU=0`）。
 - **超时与退出码**：不向 hashcat 传 `--runtime`；阶段限时使用 `CancellationTokenSource.CancelAfter(limits.TimeLimit)`。仅调用方取消触发导致的 Aborted 记 `Timeout`（不回退）；hashcat 退出码 4（显存/运行错误）与 255、复核失败、后端不可用一律 `Failed/Unavailable` 并回退 CPU。
 - **结果确认**：hashcat 命中候选必须经 `ArchiveContext.TestPassword`（header 加密按候选重开上下文）复核，复核通过才记 `Found`。
 - **掩码**：`HashcatInputs` 支持 `Dictionary` 与 `Mask`（`-a 3`），并透传 fork 的 `-Charset1..4` → `-1..-4`。
-- **慢速完整解码预警**：7z Copy / zip Store 且文件名未加密时，`ArchiveInfo.FailurePathBytes/FailureRequiresFullDecode` 由 `CostEstimate` 估算，≥ 1 小时提示一次（仅预警）。
-- **守护测试**：`HashcatInvariantTests` 守护 F1–F7（无下载许可不建缓存、参数优先级、退出码 4 非超时、取消令牌超时、先定位后下载、旧版本可见报错、`-UseHashcat` 先 GPU 后快筛）。
+- **慢速完整解码预警**：加密条目走完整解码路径（各加密流均为存储，或快筛命中文件为存储）时，`ArchiveInfo.FailurePathBytes/FailureRequiresFullDecode` 由 `CostEstimate` 估算，≥ 1 小时提示一次（仅预警）。
+- **守护测试**：`HashcatInvariantTests` 守护 F1–F8（无下载许可不建缓存、参数优先级、退出码 4 非超时、取消令牌超时、先定位后下载、旧版本可见报错、`-UseHashcat` 跳过快筛直接 GPU、多字典不走 GPU）。
 ## 多进程测密（仅 7z）
 
 ### 为什么需要多进程

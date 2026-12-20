@@ -313,7 +313,7 @@ namespace ArchivePasswordTestTool.Hashcat
             {
                 if (inputs.Mask is not { Length: > 0 } mask)
                 {
-                    throw new InvalidOperationException("掩码攻击缺少 mask。");
+                    throw new InvalidOperationException("Mask attack requires a mask.");
                 }
 
                 args.Add(inputs.HashFilePath);
@@ -323,7 +323,7 @@ namespace ArchivePasswordTestTool.Hashcat
 
             if (inputs.DictionaryPath is not { Length: > 0 } dictionary)
             {
-                throw new InvalidOperationException("字典攻击缺少字典路径。");
+                throw new InvalidOperationException("Dictionary attack requires a dictionary path.");
             }
 
             if (inputs.EncodingFrom is { Length: > 0 } encodingFrom)
