@@ -133,9 +133,27 @@ public sealed class RarTruncationTests(TestDataFixture fixture) : IDisposable
         // 诊断只含长度/结论/原因，不含路径：CI 偶发「不适用」时一眼看出是格式探测还是块链走丢了
         // （info.Length 是 FileInfo 缓存的截断前长度，实际长度另取一次）
         string diagnostics = $"len={info.Length} actualLen={new FileInfo(path).Length} " +
-            $"applies={result.Applies} truncated={result.IsTruncated} offset={result.Offset} why={diagnosis}";
+            $"applies={result.Applies} truncated={result.IsTruncated} offset={result.Offset} why={diagnosis} " +
+            DescribeFile(path);
         Assert.True(result.Applies, diagnostics);
         Assert.True(result.IsTruncated, diagnostics);
+    }
+
+    private static string DescribeFile(string path)
+    {
+        try
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            int sigAt = bytes.AsSpan().IndexOf(new byte[] { 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00 });
+            var detect = ArchiveFormatDetector.DetectArchiveFormat(path);
+            int headLength = Math.Min(8, bytes.Length);
+            return $"rarSigAt={sigAt} detect={detect.Format}/{detect.Offset} " +
+                $"head={Convert.ToHexString(bytes.AsSpan(0, headLength))}";
+        }
+        catch (Exception exception)
+        {
+            return $"fileStateError={exception.GetType().Name}:{exception.Message}";
+        }
     }
 
     private string WithLeadingJunk(int junkBytes)

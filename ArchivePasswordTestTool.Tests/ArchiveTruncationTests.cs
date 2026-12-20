@@ -186,8 +186,28 @@ public sealed class ArchiveTruncationTests(TestDataFixture fixture) : IDisposabl
 
         Assert.Equal(1, exitCode);
         string expectedLength = (new FileInfo(fixture.Archive("Secret.7z")).Length + 8192).ToString();
-        // 断言失败时把完整输出带出来：CI 偶发失败能直接看到是「未识别格式」「7z 报错」还是数字被换行拆开
-        Assert.True(output.Contains(expectedLength, StringComparison.Ordinal), $"expected length={expectedLength}, exit={exitCode}\n{output}");
+        // 断言失败时把完整输出与磁盘文件状态带出来：区分「未识别格式」「读到的文件内容不对」还是「7z 报错」
+        string fileState = DescribeFile(path, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]);
+        Assert.True(output.Contains(expectedLength, StringComparison.Ordinal),
+            $"expected length={expectedLength}, exit={exitCode}, {fileState}\n{output}");
+    }
+
+    private static string DescribeFile(string path, byte[] signature)
+    {
+        try
+        {
+            long length = new FileInfo(path).Length;
+            byte[] bytes = File.ReadAllBytes(path);
+            int sigAt = bytes.AsSpan().IndexOf(signature);
+            var detect = ArchiveFormatDetector.DetectArchiveFormat(path);
+            int headLength = Math.Min(8, bytes.Length);
+            return $"actualLen={length} sigAt={sigAt} detect={detect.Format}/{detect.Offset} " +
+                $"head={Convert.ToHexString(bytes.AsSpan(0, headLength))}";
+        }
+        catch (Exception exception)
+        {
+            return $"fileStateError={exception.GetType().Name}:{exception.Message}";
+        }
     }
 
     private string WithLeadingJunk(string sourceName, string targetName, int junkBytes)
