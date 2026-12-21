@@ -99,15 +99,13 @@ public sealed class ArchitectureTests
             @"\bSync\.",
             @"\bnew\s+Options\b",
             @"\bRunner\b",
+            @"\bUi\.",
         ];
 
         List<string> violations = [];
         foreach (string file in Directory.EnumerateFiles(coreDir, "*.cs", SearchOption.AllDirectories))
         {
-            string text = File.ReadAllText(file);
-            // 去掉块注释与行注释，避免说明文字触发误报
-            text = Regex.Replace(text, @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
-            text = Regex.Replace(text, @"(?m)//.*$", string.Empty);
+            string text = ReadSourceWithoutComments(file);
             foreach (string pattern in patterns)
             {
                 if (Regex.IsMatch(text, pattern))
@@ -119,6 +117,82 @@ public sealed class ArchitectureTests
 
         Assert.True(violations.Count == 0,
             "Core 源文件使用了禁止的基础设施 API：\n" + string.Join("\n", violations));
+    }
+
+    /// <summary>
+    /// 基础设施模块依赖 Core 契约，不反向依赖 Runner/BatchRunner（ARCHITECTURE.md 依赖方向）。
+    /// 目录级源码扫描，避免为「有没有人逆向引用编排层」靠人工 review。
+    /// </summary>
+    [Fact]
+    public void InfrastructureModulesDoNotReferenceRunner()
+    {
+        string[] infrastructureDirs = ["Hashcat", "Interop", "Formats", "FastFilter", "Proof", "Candidates"];
+        string[] patterns = [@"\bRunner\b", @"\bBatchRunner\b"];
+
+        List<string> violations = ScanDirectories(infrastructureDirs, patterns);
+        Assert.True(violations.Count == 0,
+            "基础设施模块出现对 Runner/BatchRunner 的反向依赖：\n" + string.Join("\n", violations));
+    }
+
+    /// <summary>
+    /// CLI 只负责参数解析、配置与启动路由，不直接实现归档探测/执行规划/测密编排/账本。
+    /// 已知遗留：Options 引用 OnlineService.DefaultServiceUrl（默认服务地址常量），
+    /// 不在本守卫范围，待配置体系收敛时处理。
+    /// </summary>
+    [Fact]
+    public void CliDoesNotReferenceArchiveOrExecutionBusinessTypes()
+    {
+        string[] patterns =
+        [
+            @"\bArchiveContext\b",
+            @"\bArchiveFormatDetector\b",
+            @"\bArchiveChecks\b",
+            @"\bHashcatExporter\b",
+            @"\bHashcatBackend\b",
+            @"\bHashcatRunner\b",
+            @"\bHashcatInstallLocator\b",
+            @"\bPlanner\b",
+            @"\bLedgerWriter\b",
+            @"\bResumePlan\b",
+            @"\bSync\.",
+            @"\bStagePipeline\b",
+        ];
+
+        List<string> violations = ScanDirectories(["Cli"], patterns);
+        Assert.True(violations.Count == 0,
+            "Cli 直接引用了归档/执行业务类型：\n" + string.Join("\n", violations));
+    }
+
+    private static List<string> ScanDirectories(string[] relativeDirs, string[] patterns)
+    {
+        List<string> violations = [];
+        foreach (string relativeDir in relativeDirs)
+        {
+            string dir = Path.Combine(TestPaths.RepoRoot, "ArchivePasswordTestTool", relativeDir);
+            Assert.True(Directory.Exists(dir), $"未找到目录：{dir}");
+
+            foreach (string file in Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories))
+            {
+                string text = ReadSourceWithoutComments(file);
+                foreach (string pattern in patterns)
+                {
+                    if (Regex.IsMatch(text, pattern))
+                    {
+                        violations.Add($"{relativeDir}/{Path.GetFileName(file)} 命中禁止模式 {pattern}");
+                    }
+                }
+            }
+        }
+
+        return violations;
+    }
+
+    /// <summary>去掉块注释与行注释，避免说明文字触发误报</summary>
+    private static string ReadSourceWithoutComments(string file)
+    {
+        string text = File.ReadAllText(file);
+        text = Regex.Replace(text, @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+        return Regex.Replace(text, @"(?m)//.*$", string.Empty);
     }
 
     private static void CheckType(Type type, string location, List<string> violations)
