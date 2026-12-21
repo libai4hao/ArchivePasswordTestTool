@@ -4,7 +4,7 @@
 [`DEVELOPMENT.md`](DEVELOPMENT.md) 的「在线服务契约」「在线共享防伪」两节，代码以
 `ArchivePasswordTestTool/Proof/` 为准。
 
-> 现状：客户端已实现完整协议，服务端**尚未部署**（`OnlineService.DefaultServiceUrl` 是占位地址）。
+> 现状：客户端已实现完整协议，服务端**尚未部署**（`ServiceEndpoints.DefaultOnlineServiceUrl` 是占位地址）。
 > 因此这套协议目前只在测试里对着本地 fake 服务端跑通过。
 
 ## 1. 要解决的问题
@@ -122,7 +122,7 @@ ArchivePasswordTestTool.exe -D dict.txt -F secret.7z -Api http://127.0.0.1:8080/
 本机已实测这条闭环：第一次运行查不到 → 本地破出 → 回传（33 s）→ 落库；
 第二次运行同一个包（字典里没有正确密码）→ 查询命中 → 0.4 s 破出、不回传。
 
-`DefaultServiceUrl` 仍是占位地址——要用就得自己部署（或直接跑这个参考实现）并用 `-Api` 指过去。
+`ServiceEndpoints.DefaultOnlineServiceUrl` 仍是占位地址——要用就得自己部署（或直接跑这个参考实现）并用 `-Api` 指过去。
 
 ## 9. 已验证 / 未验证
 

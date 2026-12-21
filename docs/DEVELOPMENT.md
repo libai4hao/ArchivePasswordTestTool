@@ -11,6 +11,8 @@ ArchivePasswordTestTool/
 │                    ExecutionRouter（GPU 资格/快筛跳过/CPU 回退/下载提议/状态归一路由）、
 │                    FormatCapabilities（四种格式只读能力表：快筛/导出模式/截断/范围/proof/多进程/GPU 阈值/默认 effort）、
 │                    TestFailure（FailureKind）、FailureClassifier；规则见 docs/ARCHITECTURE.md，ArchitectureTests 守卫
+├─ Configuration/    外部配置唯一入口：AppEnvironment（APTT_* 与 CI 环境变量名、动态读取与 PositiveInt / NonNegativeInt / IsSetToOne 类型化）、
+│                    ServiceEndpoints（在线服务默认地址 DefaultOnlineServiceUrl 与 IsOnlineServiceConfigured）
 ├─ Acceleration/     已退役的旧加速实现（仅保留 ZipAesHashReader 给阶梯默认档判定、VolumeReader 给截断检测；旧 GPU 流程已由 Hashcat/ 取代）
 ├─ Hashcat/          hashcat 后端：Export 8 模式导出（HashcatExporter + 7z/RAR4/RAR5/ZIP 导出器）、
 │                    Install 下载/解压/定位（HashcatInstaller / HashcatInstallLocator / ArchiveExtractor）、
@@ -633,8 +635,12 @@ GitHub 会为 Release 资产提供 digest（现网发布都带），缺失只出
 回传响应里的 `id` 是服务端重算的结果：与本地不一致就告警（`OnlineIdMismatch`）——
 那是两端规范化实现漂移的唯一实时信号，否则表现只是"查不中"。
 
-部署实际服务后修改 `OnlineService.DefaultServiceUrl`（默认占位地址指向本机保留端口，
+部署实际服务后修改 `ServiceEndpoints.DefaultOnlineServiceUrl`（默认占位地址指向本机保留端口，
 未修改时提示"未配置"并跳过，保证离线环境不会因超时拖慢启动）。
+
+所有 `APTT_*` 与 `CI` 环境变量读取集中在 `Configuration/AppEnvironment.cs`（变量名与动态读取语义保持不变，
+业务模块不直接调用 `Environment.GetEnvironmentVariable`，由 `ArchitectureTests` 守卫）；优先级判断仍留在
+`OptionPolicies`、`ParallelismLimit` 等纯函数中，由 `OptionPriorityTests` / `InvariantTests` 锁定。
 
 ### 在线共享防伪（PoW）
 
@@ -743,6 +749,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `SourceEncodingTests` | 全仓源码文件为 UTF-8 无 BOM |
 | `ConsoleInitializationTests` | 控制台初始化早于更新检查、备用缓冲区进入后首帧前再修字体、退出双路径还原、字体写入读回校验、两种结构声明都在 |
 | `FormatCapabilitiesTests` | 格式能力表（M8）：四种格式 CLSID 映射与未知格式全不支持、快筛探针类型、hashcat 导出模式与 `HashcatModeCatalog.Exportable` 完全一致、截断/范围/proof/多进程资格、GPU 阈值档与默认 effort 规则 |
+| `ConfigurationTests` | 配置口径（M9）：`AppEnvironment` 变量名与 README 外部契约一致、`PositiveInt`/`NonNegativeInt`/`IsSetToOne` 既有语义（动态读取）、`ServiceEndpoints` 默认占位地址与 `Sync.IsConfigured` 口径 |
 | `FastFilterTests` / `FastFilterEndToEndTests` | 快筛适用边界（AES / 压缩条目 / 未知扩展名 / 非 ASCII 密码一律退回完整解密）、候选上限是保险丝、探针异常退回复核；端到端对照 `APTT_NO_FAST_FILTER`、`-FallbackFullDecode` 与「按签名排除」提示 |
 | `SevenZipStoreProbeTests` / `Rar4FastFilterTests` | 7z 与 RAR4 两档的探针判定与端到端：正确/错误密码、非 Copy 编码与 `-mhe` 一律不适用、多文件 store（含 LZMA 编码头、`-mhc=off` 明文头、首个条目为空流时按下一条目映射）、RAR4 多文件取首个条目、部分加密（明文 + 加密条目，走真实 `ArchiveContext` 断言 `SupportsQuickTest` 且不建探针）、`APTT_NO_FAST_FILTER` 对照、全错字典给出「按签名排除」提示 |
 | `ArchiveTruncationTests` / `ZipTruncationTests` / `RarTruncationTests` | 三形态截断：完整档不误报、分卷求和、缺尾卷报残缺、非对应格式不适用；**前置杂数据与 SFX** 按格式检测给出的起点计算（完整包不误报、被截断仍抓到、端到端 exit 1） |

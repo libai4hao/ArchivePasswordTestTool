@@ -42,7 +42,7 @@ ArchivePasswordTestTool.exe -D <字典> -FileList <清单.txt>
 | `-F` | 要测试的压缩包路径或文件夹，可重复；分卷包请传入第一个分卷 | 无 |
 | `-FileList` | 压缩包清单文件：一行一个路径，`#` 开头为注释，相对路径相对清单所在目录解析；可与 `-F` 同时使用 | 无 |
 | `-lib` | 指定 7z.dll 路径 | 自动查找已安装 7-Zip → 内嵌版 |
-| `-Api` | 覆盖在线密码共享服务地址（仅接受 `http://` / `https://`） | `OnlineService.DefaultServiceUrl` |
+| `-Api` | 覆盖在线密码共享服务地址（仅接受 `http://` / `https://`） | `ServiceEndpoints.DefaultOnlineServiceUrl` |
 | `-OnlineLookup` | 显式开启「测试前查询在线共享密码」（只发送材料 id，不发送密码与归档内容） | 关闭 |
 | `-ShareFoundPassword` | 显式开启「找到密码后回传」（会发送验证材料与**明文密码**；附带内存硬 PoW，约 33 s / 4 GiB） | 关闭 |
 | `-NoQuery` / `-NoReport` | 显式关闭对应在线功能，优先于上面的开启开关（保留旧用法兼容） | — |
