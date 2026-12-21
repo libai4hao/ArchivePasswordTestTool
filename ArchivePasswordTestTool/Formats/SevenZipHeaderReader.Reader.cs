@@ -5,6 +5,53 @@ namespace ArchivePasswordTestTool
         private static bool TryReadExactly(Stream stream, byte[] buffer) =>
             stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false) == buffer.Length;
 
+        /// <summary>签名位置必须非负且签名头完整落在文件内（先减后比，避免 offset + 32 溢出回绕）</summary>
+        private static bool TryValidateSignatureOffset(Stream stream, long signatureOffset) =>
+            signatureOffset >= 0
+            && stream.Length >= SignatureSize
+            && signatureOffset <= stream.Length - SignatureSize;
+
+        /// <summary>
+        /// 计算 nextHeader 的绝对位置与长度：任一步都不做可能溢出的加法/乘法，
+        /// 防止畸形 NextHeaderOffset 回绕后绕过越界检查，甚至把流 Position 设到非法值抛异常。
+        /// </summary>
+        private static bool TryGetHeaderRange(
+            Stream stream,
+            long signatureOffset,
+            ulong nextHeaderOffset,
+            ulong nextHeaderSize,
+            out long headerStart,
+            out int headerLength)
+        {
+            headerStart = 0;
+            headerLength = 0;
+
+            if (!TryValidateSignatureOffset(stream, signatureOffset))
+            {
+                return false;
+            }
+
+            long dataStart = signatureOffset + SignatureSize;
+            if (nextHeaderOffset > (ulong)(long.MaxValue - dataStart))
+            {
+                return false;
+            }
+
+            long start = dataStart + (long)nextHeaderOffset;
+            if (start > stream.Length || nextHeaderSize > (ulong)(stream.Length - start) || nextHeaderSize > int.MaxValue)
+            {
+                return false;
+            }
+
+            headerStart = start;
+            headerLength = (int)nextHeaderSize;
+            return true;
+        }
+
+        /// <summary>范围 [offset, offset + size) 是否完整落在长度 length 内（不会因加法溢出误判）</summary>
+        private static bool IsRangeWithin(long offset, ulong size, long length) =>
+            offset >= 0 && offset <= length && size <= (ulong)(length - offset);
+
         /// <summary>7z 头部字节流上的顺序读取器</summary>
         private ref struct SpanReader
         {

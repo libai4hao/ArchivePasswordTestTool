@@ -30,7 +30,7 @@ namespace ArchivePasswordTestTool
         /// <summary>同 <see cref="TryReadHashLayout(string, long)"/>，但复用调用方已打开的流（分卷时传 <see cref="LogicalFileStream"/>）</summary>
         public static SevenZipHashLayout? TryReadHashLayout(Stream stream, long signatureOffset)
         {
-            if (signatureOffset < 0 || stream.Length < signatureOffset + SignatureSize)
+            if (!TryValidateSignatureOffset(stream, signatureOffset))
             {
                 return null;
             }
@@ -50,13 +50,12 @@ namespace ArchivePasswordTestTool
                 return null;
             }
 
-            long nextHeaderPosition = signatureOffset + SignatureSize + (long)nextHeaderOffset;
-            if (nextHeaderPosition < 0 || nextHeaderPosition + (long)nextHeaderSize > stream.Length)
+            if (!TryGetHeaderRange(stream, signatureOffset, nextHeaderOffset, nextHeaderSize, out long nextHeaderPosition, out int nextHeaderLength))
             {
                 return null;
             }
 
-            byte[] nextHeader = new byte[(int)nextHeaderSize];
+            byte[] nextHeader = new byte[nextHeaderLength];
             stream.Position = nextHeaderPosition;
             if (!TryReadExactly(stream, nextHeader))
             {

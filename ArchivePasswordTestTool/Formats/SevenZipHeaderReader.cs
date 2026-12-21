@@ -140,7 +140,7 @@ namespace ArchivePasswordTestTool
 
         private static SevenZipStoreLayout? TryRead(FileStream stream, long signatureOffset)
         {
-            if (signatureOffset < 0 || stream.Length < signatureOffset + SignatureSize)
+            if (!TryValidateSignatureOffset(stream, signatureOffset))
             {
                 return null;
             }
@@ -166,13 +166,12 @@ namespace ArchivePasswordTestTool
             }
 
             // NextHeaderOffset 相对「签名头之后」，即文件偏移 signatureOffset + 32
-            long headerStart = signatureOffset + SignatureSize + (long)nextHeaderOffset;
-            if (headerStart < 0 || headerStart + (long)nextHeaderSize > stream.Length)
+            if (!TryGetHeaderRange(stream, signatureOffset, nextHeaderOffset, nextHeaderSize, out long headerStart, out int headerLength))
             {
                 return null;
             }
 
-            byte[] header = new byte[(int)nextHeaderSize];
+            byte[] header = new byte[headerLength];
             stream.Position = headerStart;
             if (!TryReadExactly(stream, header))
             {
@@ -219,7 +218,7 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public static SevenZipProofLayout? TryReadProofMaterial(Stream stream, long signatureOffset)
         {
-            if (signatureOffset < 0 || stream.Length < signatureOffset + SignatureSize)
+            if (!TryValidateSignatureOffset(stream, signatureOffset))
             {
                 return null;
             }
@@ -235,20 +234,17 @@ namespace ArchivePasswordTestTool
             ulong nextHeaderSize = BinaryPrimitives.ReadUInt64LittleEndian(signature.AsSpan(20));
 
             // 上限先扣掉 32 字节起始头：超了就不提交，而不是截断（截断会让两侧算出不同 id）
-            if (nextHeaderSize == 0
-                || nextHeaderSize > (ulong)(ProofLimits.HeaderMaxBytes - SignatureSize)
-                || nextHeaderOffset > long.MaxValue)
+            if (nextHeaderSize == 0 || nextHeaderSize > (ulong)(ProofLimits.HeaderMaxBytes - SignatureSize))
             {
                 return null;
             }
 
-            long nextHeaderPosition = signatureOffset + SignatureSize + (long)nextHeaderOffset;
-            if (nextHeaderPosition < 0 || nextHeaderPosition + (long)nextHeaderSize > stream.Length)
+            if (!TryGetHeaderRange(stream, signatureOffset, nextHeaderOffset, nextHeaderSize, out long nextHeaderPosition, out int nextHeaderLength))
             {
                 return null;
             }
 
-            byte[] nextHeader = new byte[(int)nextHeaderSize];
+            byte[] nextHeader = new byte[nextHeaderLength];
             stream.Position = nextHeaderPosition;
             if (!TryReadExactly(stream, nextHeader))
             {
@@ -339,14 +335,14 @@ namespace ArchivePasswordTestTool
                 return null;
             }
 
-            if (!TryLocateEncryptedFolder(streams, out int folderIndex, out long packedOffset, out long packSize))
+            if (!TryLocateEncryptedFolder(streams, out int folderIndex, out long packedOffset, out ulong packSize))
             {
                 return null;
             }
 
             _ = folderIndex;
 
-            if (packSize <= 0 || packedOffset < 0 || packedOffset + packSize > stream.Length)
+            if (packSize == 0 || !IsRangeWithin(packedOffset, packSize, stream.Length))
             {
                 return null;
             }
@@ -355,7 +351,7 @@ namespace ArchivePasswordTestTool
             {
                 Header = headerBase,
                 SampleOffset = packedOffset,
-                SampleSize = packSize,
+                SampleSize = (long)packSize,
             };
         }
 
@@ -370,7 +366,7 @@ namespace ArchivePasswordTestTool
             StreamsInfo streams,
             out int folderIndex,
             out long packedOffset,
-            out long packSize)
+            out ulong packSize)
         {
             folderIndex = -1;
             packedOffset = 0;
@@ -381,18 +377,28 @@ namespace ArchivePasswordTestTool
                 return false;
             }
 
-            long offset = (long)streams.PackPos;
+            ulong offset = streams.PackPos;
             for (int i = 0; i < streams.PackSizes.Count; i++)
             {
                 if (streams.AllFolderAesFirst[i])
                 {
+                    if (offset > (ulong)long.MaxValue)
+                    {
+                        return false;
+                    }
+
                     folderIndex = i;
-                    packedOffset = offset;
-                    packSize = (long)streams.PackSizes[i];
+                    packedOffset = (long)offset;
+                    packSize = streams.PackSizes[i];
                     return true;
                 }
 
-                offset += (long)streams.PackSizes[i];
+                if (streams.PackSizes[i] > ulong.MaxValue - offset)
+                {
+                    return false;
+                }
+
+                offset += streams.PackSizes[i];
             }
 
             return false;
@@ -428,18 +434,16 @@ namespace ArchivePasswordTestTool
             }
 
             ulong packSize = streams.PackSizes[0];
-            long packedOffset = signatureOffset + SignatureSize + (long)streams.PackPos;
 
             if (packSize == 0
                 || packSize > (ulong)ProofLimits.HeaderMaxBytes
                 || headerBase.Length + (long)packSize > ProofLimits.HeaderMaxBytes
-                || packedOffset < 0
-                || packedOffset + (long)packSize > stream.Length)
+                || !TryGetHeaderRange(stream, signatureOffset, streams.PackPos, packSize, out long packedOffset, out int packedLength))
             {
                 return null;
             }
 
-            byte[] packed = new byte[(int)packSize];
+            byte[] packed = new byte[packedLength];
             stream.Position = packedOffset;
             if (!TryReadExactly(stream, packed))
             {
