@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -40,17 +41,25 @@ namespace ArchivePasswordTestTool
         {
             using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.SequentialScan);
             using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            byte[] buffer = new byte[1024 * 1024];
-            long total = 0;
-            int read;
-            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            // 复用共享缓冲区：多卷归档/多字典文件逐个调用时避免每份文件都分配 1 MiB（LOH）
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+            try
             {
-                hash.AppendData(buffer, 0, read);
-                total += read;
-                progress?.Invoke(total);
-            }
+                long total = 0;
+                int read;
+                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    hash.AppendData(buffer, 0, read);
+                    total += read;
+                    progress?.Invoke(total);
+                }
 
-            return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+                return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
         }
 
         /// <summary>
