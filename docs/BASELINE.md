@@ -7,8 +7,8 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 本机全量测试（Debug） | 1135 总数 / 1116 通过 / 19 跳过 / 0 失败（M3–M5 + SevenZipHeaderReader golden/拆分 + 架构守卫扩展（Core `Ui.`、基础设施反向依赖、Cli 业务类型）+ M7 执行层拆分/ExecutionRouterTests 后） |
-| 本机全量测试（Release） | 1135 总数 / 1116 通过 / 19 跳过 / 0 失败（同上） |
+| 本机全量测试（Debug） | 1140 总数 / 1121 通过 / 19 跳过 / 0 失败（M3–M5 + SevenZipHeaderReader golden/拆分 + 架构守卫扩展（Core `Ui.`、基础设施反向依赖、Cli 业务类型）+ M7 执行层拆分/ExecutionRouterTests + M8 格式能力表/FormatCapabilitiesTests 后） |
+| 本机全量测试（Release） | 1140 总数 / 1121 通过 / 19 跳过 / 0 失败（同上） |
 | Release 构建 | 0 警告 0 错误 |
 | Native AOT publish + UPX | 5,077,504 字节，`-Check` 退出码 0（M0 首轮实测） |
 | 远端 CI | run `50658048364`、`50660077378` 失败于历史 junk 前缀偶发用例；补诊断后 `50661074803`、`50661959006` 及 3 个临时分支并行运行共 5 次全部通过，无 Node.js 20 弃用警告 |

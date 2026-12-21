@@ -9,6 +9,7 @@ ArchivePasswordTestTool/
 ├─ Program.cs        程序入口：启动模式路由 + 版本号（从程序集元数据读取）
 ├─ Core/             纯策略与契约（不依赖 UI/进程/网络/文件系统）：StagePipeline（续跑过滤/预算/阶段状态迁移）、
 │                    ExecutionRouter（GPU 资格/快筛跳过/CPU 回退/下载提议/状态归一路由）、
+│                    FormatCapabilities（四种格式只读能力表：快筛/导出模式/截断/范围/proof/多进程/GPU 阈值/默认 effort）、
 │                    TestFailure（FailureKind）、FailureClassifier；规则见 docs/ARCHITECTURE.md，ArchitectureTests 守卫
 ├─ Acceleration/     已退役的旧加速实现（仅保留 ZipAesHashReader 给阶梯默认档判定、VolumeReader 给截断检测；旧 GPU 流程已由 Hashcat/ 取代）
 ├─ Hashcat/          hashcat 后端：Export 8 模式导出（HashcatExporter + 7z/RAR4/RAR5/ZIP 导出器）、
@@ -72,6 +73,17 @@ ArchivePasswordTestTool.Tests/   xUnit 测试（样本自动生成；Architectur
 build/                          构建期工具：BuildTasks.cs / AppIconTask.cs（csproj 里 UsingTask 的源码）、verify-workflows.py、
                                 capture-m0-baseline.ps1、measure-perf-smoke.ps1、benchmark.ps1
 ```
+
+### 新格式接入清单（M8）
+
+新增一种归档格式时按此顺序补齐，格式能力判断一律走 `Core/FormatCapabilities`（未知格式默认全部不支持），不要在各业务模块散写 GUID 比较：
+
+1. `Interop/SevenZipGuids.cs`：登记 `CLSID_CFormat*` 与 `SevenZipFormats.GuidToName` 名称。
+2. `Interop/ArchiveFormatDetector.cs`：补签名/结构校验与检测分派（检测适配器本身仍直接使用 CLSID）。
+3. `Core/FormatCapabilities.cs`：新增 `ArchiveFormat` 枚举值、`FormatCapability` 条目与 `For` 映射；按实际支持情况填写 `FastFilter`、`SupportsHashcatExport`/`HashcatModes`、`SupportsTruncationCheck`、`SupportsRangeExtent`、`SupportsProofMaterial`、`SupportsMultiProcess`、`GpuMinPasswords`、`DefaultEffort`（未支持的能力保持 false/默认值，默认档规则为 `Quick`）。
+4. 按能力表声明补齐对应适配器：快筛探针（`FastFilter/`，并在 `PasswordProbeFactory.TryCreate` 的 `FastFilterKind` 分支登记）、hashcat 导出器（`Hashcat/Export/`，模式需加入 `HashcatModeCatalog.Exportable`）、`ProofMaterialReader` 分支、截断检查（如格式需要，新增/扩展 `*Truncation` 并在 `ArchiveChecks` 接线）、`ArchiveExtent` 终点计算、`Ladder.DefaultEffort` 规则（若需要新规则则扩展 `DefaultEffortRule`）。
+5. 测试：`FormatCapabilitiesTests` 更新四（五）格式能力断言（导出模式必须与 `HashcatModeCatalog.Exportable` 一致），并跑现有四格式回归面（`LadderTests`、`InvariantTests` P1–P3、`HashcatExportTests`、`FastFilter*Tests`、`*TruncationTests`、`ArchiveExtentTests`、`ProofMaterialTests`、`ArchitectureTests`）。
+6. 更新 `docs/PROJECT-OVERVIEW.md`（能力表/文件数/用例数）与本清单涉及的能力说明。
 
 ## 多字典与批量处理
 
@@ -156,7 +168,7 @@ ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBat
 ⑥ mask-dddddd(300s) / mask-word-dd(900s) / incremental-4(900s)  ← deep
 ```
 
-- **默认档**（`DefaultEffort`）：ZipCrypto = standard；ZIP AES 字典 < 50 万 = standard，否则 quick；7z/RAR = quick。判 AES 用 `ZipAesHashReader.TryRead`（`ArchiveInfo` 无 AES 标志）。`EffortAesDictThreshold = 500_000` 与 GPU 回本点常量**语义独立、勿共用**。
+- **默认档**（`DefaultEffort`）：规则由能力表 `FormatCapabilities.DefaultEffort` 给出。`DefaultEffortRule.Zip`：ZipCrypto = standard；ZIP AES 字典 < 50 万 = standard，否则 quick。`DefaultEffortRule.Quick`（7z/RAR）：quick。判 AES 用 `ZipAesHashReader.TryRead`（`ArchiveInfo` 无 AES 标志）。`EffortAesDictThreshold = 500_000` 与 GPU 回本点常量**语义独立、勿共用**。
 - **逐阶段预算**：`remaining = min(阶段限, 全局剩余)`；剩余 < 30s 不启 GPU。GPU 返回 `Failed/Unavailable` 时新建游标回退 CPU；仅阶段限时（调用方取消令牌到点）记 `Timeout` 且不回退；hashcat 退出码 4（显存/运行错误）按 `Failed` 回退 CPU。
 - **阶段状态**：`Found / Exhausted / Timeout / Error / Skipped / Interrupted / PasswordMismatch`。`budgetHit || lastTimedOut → Timeout`，否则 `Exhausted`（对齐 archpass）。
 - `wordlist-rules` 用 `include_original=false` 修掉 archpass「规则阶段重测正本」的缺陷。跨阶段全局去重 HashSet 为 v3 可选项，本期未实现（主缺陷已由 include_original 修复）。
@@ -257,8 +269,8 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | B4 | `Streaming.Prepend` 抛 `NotSupportedException`（在线密码走独立 stage-0） | `StreamingCursor.Prepend` | `C4` |
 | B5 | 生成源在消费边界过滤 `\r`/`\n`；字典源不过滤（兼容旧版） | `StreamingCursor.ProduceAsync` | `C5` |
 | B6 | `Total == null` → 进度 indeterminate、Plan 取 `long.MaxValue` | `StreamingCursor` / `CandidateExecutionService` | `C6` |
-| C1 | GPU 边界 7z ≥ 25,000、ZIP ≥ 500,000（含等号）；`APTT_GPU_MIN` 可覆盖 | `Planner.GpuWouldBeUsed` | `P1`/`P2`/`P3` |
-| C2 | 多进程仅 7z && count ≥ 256 && workers > 1 | `Planner.Plan` | `M2` + 既有 Planner 测试 |
+| C1 | GPU 边界 7z ≥ 25,000、ZIP ≥ 500,000（含等号）；`APTT_GPU_MIN` 可覆盖 | `FormatCapabilities.GpuMinPasswords` → `Planner.GpuWouldBeUsed` | `P1`/`P2`/`P3` + `FormatCapabilitiesTests` |
+| C2 | 多进程仅 7z && count ≥ 256 && workers > 1 | `FormatCapabilities.SevenZip.SupportsMultiProcess` / `Planner.Plan` | `M2` + 既有 Planner 测试 + `FormatCapabilitiesTests` |
 | C3 | 批大小 `clamp(ceil(count/(workers×4)), 8, 64)` | `MultiProcess.ResolveBatchSize` | `M1` |
 | C4 | 进程数：`APTT_WORKERS` 显式优先，但同样被 `APTT_PARALLELISM` 截断；未设置时 `min(cores, APTT_PARALLELISM)` | `ResolveWorkerCount` | `M2` `M6` |
 | D1 | worker 无回复退出 = 异常（stderr 为空也要报错） | `IsUnexpectedWorkerExit` | `M3` |
@@ -398,7 +410,7 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 才能被 CRC 否决。压缩编码（LZMA2 / BZip2 / deflate）与头部加密（`-hp` / `-mhe`）都不满足：
 垃圾数据在首个压缩块或首个加密块就违反结构，7-Zip 打开即退出，快筛只剩派生密钥的开销。
 
-`PasswordProbeFactory.TryCreate` 按「7z → RAR4 → ZipCrypto」顺序尝试，全部不适配就返回 null
+`PasswordProbeFactory.TryCreate` 按能力表 `FormatCapabilities.For(info.Type).FastFilter` 分派到对应探针（7z `SevenZipStore` / RAR4 `Rar4Store` / ZIP `ZipCrypto`），未知或未声明格式返回 null
 （退回完整解密）。各档的准入条件是白名单，任一不满足即不建立探针：
 
 | 档 | 准入条件 |
@@ -730,6 +742,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `VersionMetadataTests` | 版本号恰好三段、元数据注入生效、`Version` 确实来自元数据 |
 | `SourceEncodingTests` | 全仓源码文件为 UTF-8 无 BOM |
 | `ConsoleInitializationTests` | 控制台初始化早于更新检查、备用缓冲区进入后首帧前再修字体、退出双路径还原、字体写入读回校验、两种结构声明都在 |
+| `FormatCapabilitiesTests` | 格式能力表（M8）：四种格式 CLSID 映射与未知格式全不支持、快筛探针类型、hashcat 导出模式与 `HashcatModeCatalog.Exportable` 完全一致、截断/范围/proof/多进程资格、GPU 阈值档与默认 effort 规则 |
 | `FastFilterTests` / `FastFilterEndToEndTests` | 快筛适用边界（AES / 压缩条目 / 未知扩展名 / 非 ASCII 密码一律退回完整解密）、候选上限是保险丝、探针异常退回复核；端到端对照 `APTT_NO_FAST_FILTER`、`-FallbackFullDecode` 与「按签名排除」提示 |
 | `SevenZipStoreProbeTests` / `Rar4FastFilterTests` | 7z 与 RAR4 两档的探针判定与端到端：正确/错误密码、非 Copy 编码与 `-mhe` 一律不适用、多文件 store（含 LZMA 编码头、`-mhc=off` 明文头、首个条目为空流时按下一条目映射）、RAR4 多文件取首个条目、部分加密（明文 + 加密条目，走真实 `ArchiveContext` 断言 `SupportsQuickTest` 且不建探针）、`APTT_NO_FAST_FILTER` 对照、全错字典给出「按签名排除」提示 |
 | `ArchiveTruncationTests` / `ZipTruncationTests` / `RarTruncationTests` | 三形态截断：完整档不误报、分卷求和、缺尾卷报残缺、非对应格式不适用；**前置杂数据与 SFX** 按格式检测给出的起点计算（完整包不误报、被截断仍抓到、端到端 exit 1） |

@@ -34,7 +34,7 @@
 - 仅「原样字典（单个字典文件）」与「掩码」阶段走 hashcat；多字典合并与生成式阶段（规则/日期/内置库/增量等）走 CPU。
 - 默认自动路径：字典型先快筛（快筛不适用或开了 `-FallbackFullDecode` 且达阈值时转 GPU，GPU 失败回退 CPU；信号型快筛整段否决且未开 `-FallbackFullDecode` 时直接收尾，保持 2.7.0/上游口径）；掩码阶段直接 GPU（达阈值）→ CPU 回退。
 - `-UseHashcat`：字典型阶段（单个字典文件）跳过快筛直接 GPU，GPU 失败回退 CPU；绕过阈值。
-- 阈值：`Planner.GpuMinPasswordsFor`（默认 7z/RAR 25,000；ZIP 500,000；`APTT_GPU_MIN` 可覆盖）。资格判定集中在 `Core/ExecutionRouter.IsGpuStageEligible` / `DecideStage`。
+- 阈值：默认值来自格式能力表 `Core/FormatCapabilities`（7z/RAR 25,000；ZIP 500,000），由 `Planner.GpuMinPasswordsFor` 读取并允许 `APTT_GPU_MIN` 覆盖。资格判定集中在 `Core/ExecutionRouter.IsGpuStageEligible` / `DecideStage`；可导出的 hashcat 模式同样登记在能力表，并由 `FormatCapabilitiesTests` 校验与 `HashcatModeCatalog.Exportable` 一致。
 
 ### 2.4 超时与失败
 
