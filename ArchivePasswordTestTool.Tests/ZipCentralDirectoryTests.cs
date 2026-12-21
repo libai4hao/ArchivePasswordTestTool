@@ -151,6 +151,36 @@ public sealed class ZipCentralDirectoryTests
     }
 
     /// <summary>
+    /// 中央目录声明的 packed size 超出文件范围：该条目不可信，解析器不得把它交给导出/探测层。
+    /// </summary>
+    [Fact]
+    public void CentralDirectoryEntryWithOutOfRangePackedSizeIsRejected()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"ApttZipCd{Guid.NewGuid():N}.zip");
+
+        try
+        {
+            ZipCryptoArchiveWriter.CreateStoredCrypto(
+                path, "Sample.mp4", CreateMp4LikePlaintext(), PasswordBytes);
+
+            byte[] bytes = File.ReadAllBytes(path);
+            int central = FindCentralDirectorySignature(bytes);
+            Assert.True(central >= 0, "样本应包含中央目录");
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(central + 20), 0x7FFFFFFF);
+            File.WriteAllBytes(path, bytes);
+
+            using var stream = File.OpenRead(path);
+            List<ZipEntry> entries = ZipCentralDirectory.ReadEntries(stream, signatureOffset: 0);
+
+            Assert.Empty(entries);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
     /// 端到端：data descriptor 的 ZIP 现在能被在线共享的材料提取器接受（此前直接返回 null）。
     /// </summary>
     [Fact]
@@ -208,6 +238,20 @@ public sealed class ZipCentralDirectoryTests
         {
             File.Delete(path);
         }
+    }
+
+    /// <summary>定位中央目录签名（0x02014B50 小端字节序）</summary>
+    private static int FindCentralDirectorySignature(byte[] archive)
+    {
+        for (int i = archive.Length - 22; i >= 0; i--)
+        {
+            if (archive[i] == 0x50 && archive[i + 1] == 0x4B && archive[i + 2] == 0x01 && archive[i + 3] == 0x02)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>去掉从「中央目录签名」到文件末尾的全部内容</summary>

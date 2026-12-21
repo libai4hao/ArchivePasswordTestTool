@@ -273,7 +273,10 @@ namespace ArchivePasswordTestTool
 
             int sizeBytes = cursor - 4;
             long totalSize = 4L + sizeBytes + (long)blockSize;
-            if (totalSize > MaxHeaderSize + 16 || headerStart + totalSize > stream.Length)
+            if (totalSize > MaxHeaderSize + 16
+                || headerStart < 0
+                || totalSize > stream.Length
+                || headerStart > stream.Length - totalSize)
             {
                 return false;
             }
@@ -311,12 +314,20 @@ namespace ArchivePasswordTestTool
             byte[] extra = [];
             if (extraSize > 0)
             {
-                if (extraSize > (ulong)body.Length)
+                if (extraSize > (ulong)(body.Length - bodyCursor))
                 {
                     return false;
                 }
 
                 extra = body[(body.Length - (int)extraSize)..];
+            }
+
+            // dataSize 是 ulong vint：超过 long.MaxValue 或数据区整体越界的头一律拒绝，
+            // 否则向下游暴露负的 DataSize / 越界区间，还会把顺序读取指针带出文件。
+            long headerEnd = headerStart + totalSize;
+            if (dataSize > (ulong)long.MaxValue || dataSize > (ulong)(stream.Length - headerEnd))
+            {
+                return false;
             }
 
             header = new Rar5Header
@@ -342,6 +353,11 @@ namespace ArchivePasswordTestTool
             while (cursor < source.Length)
             {
                 byte current = source[cursor++];
+                if (shift == 63 && (current & 0x7E) != 0)
+                {
+                    return false;
+                }
+
                 value |= (ulong)(current & 0x7F) << shift;
 
                 if ((current & 0x80) == 0)

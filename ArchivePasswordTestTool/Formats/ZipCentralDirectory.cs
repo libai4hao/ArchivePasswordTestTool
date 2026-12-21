@@ -119,7 +119,12 @@ namespace ArchivePasswordTestTool
                 // 中央目录只给本地头的偏移，数据起点还要加上本地头的定长部分与两个变长字段。
                 // 这两个长度必须以本地头为准：中央目录里的 length 是它自己的 name/extra，理论上一致，
                 // 但「以实际读取的字节为准」能让本地头被改写过的归档也得到正确的数据边界
-                if (TryReadLocalDataOffset(stream, signatureOffset + localHeaderOffset, out long dataOffset, out int headerLength))
+                if (localHeaderOffset >= 0
+                    && localHeaderOffset <= stream.Length - signatureOffset
+                    && TryReadLocalDataOffset(stream, signatureOffset + localHeaderOffset, out long dataOffset, out int headerLength)
+                    && packedSize >= 0
+                    && unpackedSize >= 0
+                    && packedSize <= stream.Length - dataOffset)
                 {
                     entries.Add(new ZipEntry
                     {

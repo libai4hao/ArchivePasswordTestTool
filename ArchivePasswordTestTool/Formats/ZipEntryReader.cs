@@ -190,6 +190,12 @@ namespace ArchivePasswordTestTool
 
                 if (!zip64)
                 {
+                    // 压缩数据范围越界的条目不可信：不收录并停止顺序扫描
+                    if ((long)packedSize32 > stream.Length - dataOffset)
+                    {
+                        break;
+                    }
+
                     entries.Add(new ZipEntry
                     {
                         Name = name,

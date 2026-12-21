@@ -141,7 +141,15 @@ namespace ArchivePasswordTestTool
             StreamsInfo info = streams.Value;
             var folders = new List<SevenZipHashFolder>(info.AllFolderCoders.Count);
 
-            long packOffset = signatureOffset + SignatureSize + (long)info.PackPos;
+            // PackPos 是相对「签名头之后」的偏移：相加前先保证不会溢出，且每个 folder 的
+            // 打包范围都必须完整落在文件内，畸形 PackSize 不能导出越界 folder。
+            long dataStart = signatureOffset + SignatureSize;
+            if (info.PackPos > (ulong)(long.MaxValue - dataStart))
+            {
+                return null;
+            }
+
+            long packOffset = dataStart + (long)info.PackPos;
             int packSizeIndex = 0;
 
             for (int i = 0; i < info.AllFolderCoders.Count; i++)
@@ -152,10 +160,28 @@ namespace ArchivePasswordTestTool
                     return null;
                 }
 
-                long packedSize = 0;
+                ulong packedSizeTotal = 0;
                 for (int k = 0; k < packStreams; k++)
                 {
-                    packedSize += (long)info.PackSizes[packSizeIndex + k];
+                    ulong part = info.PackSizes[packSizeIndex + k];
+                    if (part > ulong.MaxValue - packedSizeTotal)
+                    {
+                        return null;
+                    }
+
+                    packedSizeTotal += part;
+                }
+
+                if (packedSizeTotal > long.MaxValue
+                    || !IsRangeWithin(packOffset, packedSizeTotal, stream.Length))
+                {
+                    return null;
+                }
+
+                long packedSize = (long)packedSizeTotal;
+                if (i >= info.AllFolderUnpackSizes.Count)
+                {
+                    return null;
                 }
 
                 uint? crc = i < info.AllFolderFirstSubstreamCrc.Count ? info.AllFolderFirstSubstreamCrc[i] : null;

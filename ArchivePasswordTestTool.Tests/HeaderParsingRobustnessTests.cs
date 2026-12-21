@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text.Json;
+using ArchivePasswordTestTool.Proof;
 
 namespace ArchivePasswordTestTool.Tests;
 
@@ -38,10 +39,10 @@ public sealed class HeaderParsingRobustnessTests
                     using (var stream = new MemoryStream(mutated, writable: false))
                     {
                         SevenZipProofLayout? proof = SevenZipHeaderReader.TryReadProofMaterial(stream, 0);
-                        AssertProofLayoutIsSane(proof);
+                        AssertProofLayoutIsSane(proof, mutated.Length);
 
                         SevenZipHashLayout? hash = SevenZipHeaderReader.TryReadHashLayout(stream, 0);
-                        Assert.True(hash is null || hash.Folders is not null);
+                        AssertHashLayoutIsSane(hash, mutated.Length);
                     }
 
                     // 文件入口（public TryRead(path)）走与流入口不同的 FileStream 分支；
@@ -53,8 +54,7 @@ public sealed class HeaderParsingRobustnessTests
                         SevenZipStoreLayout? store = SevenZipHeaderReader.TryRead(path, 0);
                         if (store is not null)
                         {
-                            Assert.True(store.PackedOffset >= 0);
-                            Assert.True(store.PackedSize >= 0);
+                            AssertStoreLayoutIsSane(store, mutated.Length);
                         }
                     }
                 }
@@ -69,8 +69,8 @@ public sealed class HeaderParsingRobustnessTests
                 }
 
                 using var stream = new MemoryStream(random, writable: false);
-                AssertProofLayoutIsSane(SevenZipHeaderReader.TryReadProofMaterial(stream, 0));
-                _ = SevenZipHeaderReader.TryReadHashLayout(stream, 0);
+                AssertProofLayoutIsSane(SevenZipHeaderReader.TryReadProofMaterial(stream, 0), random.Length);
+                AssertHashLayoutIsSane(SevenZipHeaderReader.TryReadHashLayout(stream, 0), random.Length);
             }
         }
         finally
@@ -126,8 +126,8 @@ public sealed class HeaderParsingRobustnessTests
             }
 
             using var stream = new MemoryStream(data, writable: false);
-            AssertZipEntriesAreSane(ZipCentralDirectory.ReadEntries(stream, 0, maxEntries: 64), 64);
-            AssertZipEntriesAreSane(ZipEntryReader.ReadEntries(stream, 0, maxEntries: 64), 64);
+            AssertZipEntriesAreSane(ZipCentralDirectory.ReadEntries(stream, 0, maxEntries: 64), 64, data.Length);
+            AssertZipEntriesAreSane(ZipEntryReader.ReadEntries(stream, 0, maxEntries: 64), 64, data.Length);
         }
 
         // 显式畸形：EOCD 存在但指向不存在的中央目录 / ZIP64 定位器缺失 / 中央目录长度巨大。
@@ -144,8 +144,8 @@ public sealed class HeaderParsingRobustnessTests
         foreach (byte[] bytes in malformed)
         {
             using var stream = new MemoryStream(bytes, writable: false);
-            AssertZipEntriesAreSane(ZipCentralDirectory.ReadEntries(stream, 0, maxEntries: 64), 64);
-            AssertZipEntriesAreSane(ZipEntryReader.ReadEntries(stream, 0, maxEntries: 64), 64);
+            AssertZipEntriesAreSane(ZipCentralDirectory.ReadEntries(stream, 0, maxEntries: 64), 64, bytes.Length);
+            AssertZipEntriesAreSane(ZipEntryReader.ReadEntries(stream, 0, maxEntries: 64), 64, bytes.Length);
         }
     }
 
@@ -175,16 +175,7 @@ public sealed class HeaderParsingRobustnessTests
                 continue;
             }
 
-            Assert.NotNull(layout.Files);
-            Assert.NotNull(layout.HeaderSalt);
-            Assert.True(layout.HeaderCipherAvailable >= 0);
-            Assert.True(layout.HeaderCipherOffset >= -1);
-            foreach (Rar4FileEntry file in layout.Files)
-            {
-                Assert.NotNull(file.Name);
-                Assert.NotNull(file.Salt);
-                Assert.True(file.DataOffset >= 0);
-            }
+            AssertRar4LayoutIsSane(layout, data.Length);
         }
     }
 
@@ -202,28 +193,21 @@ public sealed class HeaderParsingRobustnessTests
 
             using var stream = new MemoryStream(data, writable: false);
             _ = Rar5HeaderReader.TryReadCryptParameters(stream, 0, out Rar5CryptParameters parameters);
-            if (parameters.Salt is not null)
-            {
-                Assert.InRange(parameters.Salt.Length, 0, Rar5HeaderReader.CryptSaltSize);
-                Assert.True(parameters.Iv is null || parameters.Iv.Length <= Rar5HeaderReader.CryptSaltSize);
-                Assert.True(parameters.PswCheck is null || parameters.PswCheck.Length <= Rar5HeaderReader.CryptPswCheckSize);
-                Assert.InRange(parameters.KdfCount, 0, Rar5HeaderReader.MaxKdfCount);
-            }
+            AssertRar5CryptParametersAreSane(parameters);
 
             bool headerOk = Rar5HeaderReader.TryReadHeader(stream, 0, out Rar5Header header);
             if (headerOk)
             {
-                Assert.NotNull(header.Raw);
-                Assert.NotNull(header.Body);
-                Assert.NotNull(header.Extra);
-                Assert.True(header.TotalSize > 0);
-                Assert.True(header.DataSize >= 0);
+                AssertRar5HeaderIsSane(header, data.Length, headerStart: 0);
 
                 if (i % 3 == 0)
                 {
-                    _ = Rar5HeaderReader.TryParseCryptBody(header.Body, hasIv: false, out _);
-                    _ = Rar5HeaderReader.TryParseCryptBody(header.Body, hasIv: true, out _);
-                    _ = Rar5HeaderReader.TryFindCryptRecord(header.Extra, out _);
+                    _ = Rar5HeaderReader.TryParseCryptBody(header.Body, hasIv: false, out Rar5CryptParameters noIv);
+                    AssertRar5CryptParametersAreSane(noIv);
+                    _ = Rar5HeaderReader.TryParseCryptBody(header.Body, hasIv: true, out Rar5CryptParameters withIv);
+                    AssertRar5CryptParametersAreSane(withIv);
+                    _ = Rar5HeaderReader.TryFindCryptRecord(header.Extra, out Rar5CryptParameters fromExtra);
+                    AssertRar5CryptParametersAreSane(fromExtra);
                 }
             }
 
@@ -235,6 +219,10 @@ public sealed class HeaderParsingRobustnessTests
         // 显式边界：超长 vint / 截断 vint / size 越界的 extra 记录。
         int overflowCursor = 0;
         Assert.False(Rar5HeaderReader.TryReadVint([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], ref overflowCursor, out _));
+
+        // 第 10 字节（shift=63）只有 bit0 能落到 ulong 的最高位；0x02 会静默溢出成 0，必须拒绝
+        int terminatingOverflowCursor = 0;
+        Assert.False(Rar5HeaderReader.TryReadVint([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02], ref terminatingOverflowCursor, out _));
         int truncatedCursor = 0;
         Assert.False(Rar5HeaderReader.TryReadVint([0x80, 0x80], ref truncatedCursor, out _));
         Assert.False(Rar5HeaderReader.TryFindCryptRecord([], out _));
@@ -244,7 +232,7 @@ public sealed class HeaderParsingRobustnessTests
         Assert.False(Rar5HeaderReader.TryParseCryptBody([0x00, 0x00, 0xFF], hasIv: false, out _));
     }
 
-    private static void AssertProofLayoutIsSane(SevenZipProofLayout? proof)
+    private static void AssertProofLayoutIsSane(SevenZipProofLayout? proof, long archiveLength)
     {
         if (proof is null)
         {
@@ -252,12 +240,58 @@ public sealed class HeaderParsingRobustnessTests
         }
 
         Assert.NotNull(proof.Header);
-        Assert.InRange(proof.Header.Length, 1, 1024 * 1024);
-        Assert.True(proof.SampleOffset >= -1);
-        Assert.True(proof.SampleSize >= 0);
+        Assert.InRange(proof.Header.Length, 1, ProofLimits.HeaderMaxBytes);
+        Assert.True(proof.SampleSize >= 0, $"SampleSize 越界：{proof.SampleSize}");
+        if (proof.SampleOffset == -1)
+        {
+            Assert.Equal(0, proof.SampleSize);
+        }
+        else
+        {
+            Assert.True(proof.SampleOffset >= 0, $"SampleOffset 越界：{proof.SampleOffset}");
+            Assert.True(proof.SampleOffset <= archiveLength, $"SampleOffset 越界：{proof.SampleOffset} > {archiveLength}");
+            Assert.True(
+                (ulong)proof.SampleSize <= (ulong)(archiveLength - proof.SampleOffset),
+                $"Sample 范围越界：{proof.SampleOffset} + {proof.SampleSize} > {archiveLength}");
+        }
     }
 
-    private static void AssertZipEntriesAreSane(List<ZipEntry> entries, int maxEntries)
+    private static void AssertHashLayoutIsSane(SevenZipHashLayout? hash, long archiveLength)
+    {
+        if (hash is null)
+        {
+            return;
+        }
+
+        Assert.NotNull(hash.Folders);
+        Assert.True(hash.Folders.Count <= 64, $"folder 数越界：{hash.Folders.Count}");
+        foreach (SevenZipHashFolder folder in hash.Folders)
+        {
+            Assert.NotNull(folder.Coders);
+            Assert.NotNull(folder.CoderUnpackSizes);
+            Assert.InRange(folder.Coders.Length, 1, 4);
+            Assert.Equal(folder.Coders.Length, folder.CoderUnpackSizes.Length);
+            Assert.True(folder.PackedOffset >= 0, $"PackedOffset 越界：{folder.PackedOffset}");
+            Assert.True(folder.PackedSize >= 0, $"PackedSize 越界：{folder.PackedSize}");
+            Assert.True(folder.PackedOffset <= archiveLength, $"PackedOffset 越界：{folder.PackedOffset} > {archiveLength}");
+            Assert.True(
+                (ulong)folder.PackedSize <= (ulong)(archiveLength - folder.PackedOffset),
+                $"folder 打包范围越界：{folder.PackedOffset} + {folder.PackedSize} > {archiveLength}");
+        }
+    }
+
+    private static void AssertStoreLayoutIsSane(SevenZipStoreLayout store, long archiveLength)
+    {
+        Assert.NotNull(store);
+        Assert.True(store.PackedOffset >= 0, $"PackedOffset 越界：{store.PackedOffset}");
+        Assert.True(store.PackedSize >= 0, $"PackedSize 越界：{store.PackedSize}");
+        Assert.True(store.PackedOffset <= archiveLength, $"PackedOffset 越界：{store.PackedOffset} > {archiveLength}");
+        Assert.True(
+            (ulong)store.PackedSize <= (ulong)(archiveLength - store.PackedOffset),
+            $"store 范围越界：{store.PackedOffset} + {store.PackedSize} > {archiveLength}");
+    }
+
+    private static void AssertZipEntriesAreSane(List<ZipEntry> entries, int maxEntries, long archiveLength)
     {
         Assert.NotNull(entries);
         Assert.True(entries.Count <= maxEntries);
@@ -269,7 +303,86 @@ public sealed class HeaderParsingRobustnessTests
             Assert.True(entry.PackedSize >= 0, $"PackedSize 越界：{entry.PackedSize}");
             Assert.True(entry.UnpackedSize >= 0, $"UnpackedSize 越界：{entry.UnpackedSize}");
             Assert.True(entry.HeaderLength >= 30, $"HeaderLength 异常：{entry.HeaderLength}");
+            Assert.True(
+                entry.HeaderOffset <= archiveLength && entry.HeaderLength <= archiveLength - entry.HeaderOffset,
+                $"本地头范围越界：{entry.HeaderOffset} + {entry.HeaderLength} > {archiveLength}");
+            Assert.True(
+                entry.DataOffset == entry.HeaderOffset + entry.HeaderLength,
+                $"DataOffset={entry.DataOffset} 与 HeaderOffset+HeaderLength={entry.HeaderOffset + entry.HeaderLength} 不一致");
+            Assert.True(
+                entry.DataOffset <= archiveLength && entry.PackedSize <= archiveLength - entry.DataOffset,
+                $"条目数据范围越界：{entry.DataOffset} + {entry.PackedSize} > {archiveLength}");
         }
+    }
+
+    private static void AssertRar4LayoutIsSane(Rar4ArchiveLayout layout, long archiveLength)
+    {
+        Assert.NotNull(layout.Files);
+        Assert.NotNull(layout.HeaderSalt);
+        Assert.True(layout.HeaderCipherAvailable >= 0, $"HeaderCipherAvailable 越界：{layout.HeaderCipherAvailable}");
+        Assert.True(layout.HeaderCipherOffset >= -1, $"HeaderCipherOffset 越界：{layout.HeaderCipherOffset}");
+        if (layout.IsHeaderEncrypted)
+        {
+            Assert.Equal(8, layout.HeaderSalt.Length);
+            Assert.True(layout.HeaderCipherOffset >= 0);
+            Assert.True(layout.HeaderCipherOffset <= archiveLength);
+            Assert.True(
+                layout.HeaderCipherAvailable <= archiveLength - layout.HeaderCipherOffset,
+                $"头密文范围越界：{layout.HeaderCipherOffset} + {layout.HeaderCipherAvailable} > {archiveLength}");
+        }
+        else
+        {
+            Assert.Empty(layout.HeaderSalt);
+            Assert.Equal(-1, layout.HeaderCipherOffset);
+            Assert.Equal(0, layout.HeaderCipherAvailable);
+        }
+
+        Assert.True(layout.Files.Count <= 4096);
+        foreach (Rar4FileEntry file in layout.Files)
+        {
+            Assert.NotNull(file.Name);
+            Assert.NotNull(file.Salt);
+            Assert.True(file.Salt.Length is 0 or 8, $"RAR4 salt 长度异常：{file.Salt.Length}");
+            Assert.True(file.DataOffset >= 0, $"DataOffset 越界：{file.DataOffset}");
+            Assert.True(file.DataOffset <= archiveLength, $"DataOffset 越界：{file.DataOffset} > {archiveLength}");
+        }
+    }
+
+    private static void AssertRar5HeaderIsSane(Rar5Header header, long archiveLength, long headerStart)
+    {
+        Assert.NotNull(header.Raw);
+        Assert.NotNull(header.Body);
+        Assert.NotNull(header.Extra);
+        Assert.True(header.TotalSize > 0, $"TotalSize 异常：{header.TotalSize}");
+        Assert.True(header.TotalSize <= 0x10000 + 16, $"TotalSize 超过上限：{header.TotalSize}");
+        Assert.Equal(header.Raw.Length, header.TotalSize);
+        Assert.True(header.Body.Length <= header.Raw.Length);
+        Assert.True(header.Extra.Length <= header.Body.Length);
+        Assert.True(headerStart >= 0 && headerStart <= archiveLength);
+        Assert.True(
+            header.TotalSize <= archiveLength - headerStart,
+            $"RAR5 头范围越界：{headerStart} + {header.TotalSize} > {archiveLength}");
+        Assert.True(header.DataSize >= 0, $"DataSize 越界：{header.DataSize}");
+        long dataStart = headerStart + header.TotalSize;
+        Assert.True(
+            header.DataSize <= archiveLength - dataStart,
+            $"RAR5 数据范围越界：{dataStart} + {header.DataSize} > {archiveLength}");
+    }
+
+    private static void AssertRar5CryptParametersAreSane(Rar5CryptParameters parameters)
+    {
+        Assert.InRange(parameters.KdfCount, 0, 24);
+        if (parameters.Salt is null)
+        {
+            Assert.True(parameters.Iv is null);
+            Assert.True(parameters.PswCheck is null || parameters.PswCheck.Length == 0);
+            return;
+        }
+
+        Assert.Equal(16, parameters.Salt.Length);
+        Assert.NotNull(parameters.Iv);
+        Assert.Equal(16, parameters.Iv.Length);
+        Assert.True(parameters.PswCheck is null || parameters.PswCheck.Length is 0 or 8);
     }
 
     private static byte[] CreateMinimalZip()
