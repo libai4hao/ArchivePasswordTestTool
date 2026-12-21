@@ -168,6 +168,7 @@ namespace ArchivePasswordTestTool
             long tested = 0;
             bool timedOut = false;
             string engine = "threads";
+            MultiProcessStats mpStats = MultiProcessStats.Empty;
 
             if (mode == ExecutionMode.Gpu && export is not null)
             {
@@ -190,30 +191,31 @@ namespace ArchivePasswordTestTool
                     var cpuPlan = planner.Plan(options.SevenZipDllPath, info, archivePath, countForPlan, gpuReady: false);
                     if (ExecutionRouter.ResolveCpuBackend(cpuPlan.Mode == ExecutionMode.MultiProcess) == CpuBackend.WorkerProcesses)
                     {
-                        (found, tested, timedOut) = cpuRunner.RunMultiProcess(cpuCursor, total, cpuPlan.WorkerCount, cts.Token);
+                        (found, tested, timedOut, mpStats) = cpuRunner.RunMultiProcess(cpuCursor, total, cpuPlan.WorkerCount, cts.Token);
                         engine = "multiprocess";
                     }
                     else
                     {
-                        (found, tested, timedOut) = cpuRunner.RunThreaded(info, cpuCursor, total, cpuPlan.ThreadParallelism, cts.Token);
+                        (found, tested, timedOut, _) = cpuRunner.RunThreaded(info, cpuCursor, total, cpuPlan.ThreadParallelism, cts.Token);
                         engine = "threads";
                     }
                 }
             }
             else if (mode == ExecutionMode.MultiProcess)
             {
-                (found, tested, timedOut) = cpuRunner.RunMultiProcess(cursor, total, workerCount, cts.Token);
+                (found, tested, timedOut, mpStats) = cpuRunner.RunMultiProcess(cursor, total, workerCount, cts.Token);
                 engine = "multiprocess";
             }
             else
             {
-                (found, tested, timedOut) = cpuRunner.RunThreaded(info, cursor, total, threadParallelism, cts.Token);
+                (found, tested, timedOut, _) = cpuRunner.RunThreaded(info, cursor, total, threadParallelism, cts.Token);
                 engine = "threads";
             }
 
             watch.Stop();
             StageStatus status = ExecutionRouter.ResolveStageStatus(found is not null, timedOut);
-            return new StageOutcome(stage.Name, status, tested + testedOffset, watch.Elapsed, found, engine, stage.StageId, stage.InputFingerprint);
+            return new StageOutcome(stage.Name, status, tested + testedOffset, watch.Elapsed, found, engine,
+                stage.StageId, stage.InputFingerprint, mpStats.WorkerFailures, mpStats.RequeuedBatches, mpStats.RequeuedPasswords);
         }
     }
 }

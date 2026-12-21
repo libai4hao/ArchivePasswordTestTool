@@ -28,4 +28,18 @@ public sealed class MultiProcessFailureTests
     {
         Assert.Equal(expected, MultiProcess.HasUnconsumedRetries(cancellationRequested, remaining));
     }
+
+    [Fact]
+    public void StatsCounterAggregatesFailuresAndRequeues()
+    {
+        var counter = new MultiProcessStatsCounter();
+        Assert.Equal(MultiProcessStats.Empty, counter.Snapshot());
+
+        counter.RecordFailure();
+        counter.RecordRequeue(64);
+        counter.RecordFailure();
+        counter.RecordRequeue(9);
+
+        Assert.Equal(new MultiProcessStats(2, 2, 73), counter.Snapshot());
+    }
 }

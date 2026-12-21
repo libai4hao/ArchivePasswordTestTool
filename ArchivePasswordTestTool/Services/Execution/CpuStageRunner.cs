@@ -19,15 +19,16 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>多进程模式：主进程分发，worker 测密。外部 token 到点停止派发（软超时）。</summary>
-        public (string? Found, long Tested, bool TimedOut) RunMultiProcess(
+        public (string? Found, long Tested, bool TimedOut, MultiProcessStats Stats) RunMultiProcess(
             ICandidateCursor cursor, long? total, int workerCount, CancellationToken token)
         {
             long tested = 0;
             string? found = null;
+            MultiProcessStats stats = MultiProcessStats.Empty;
 
             progress.Run(total, scope =>
             {
-                MultiProcess.RunWorkers(Environment.ProcessPath!, options.SevenZipDllPath, archivePath, cursor, workerCount,
+                stats = MultiProcess.RunWorkers(Environment.ProcessPath!, options.SevenZipDllPath, archivePath, cursor, workerCount,
                     onTested: acked =>
                     {
                         long current = Interlocked.Add(ref tested, acked);
@@ -42,11 +43,11 @@ namespace ArchivePasswordTestTool
                 }
             });
 
-            return (found, Interlocked.Read(ref tested), token.IsCancellationRequested && found is null);
+            return (found, Interlocked.Read(ref tested), token.IsCancellationRequested && found is null, stats);
         }
 
         /// <summary>进程内并行：固定 worker 拉取游标，token 到点或耗尽即止。</summary>
-        public (string? Found, long Tested, bool TimedOut) RunThreaded(
+        public (string? Found, long Tested, bool TimedOut, MultiProcessStats Stats) RunThreaded(
             ArchiveInfo info, ICandidateCursor cursor, long? total, int parallelism, CancellationToken token)
         {
             bool isFullyEncrypted = info.IsHeaderEncryption;
@@ -112,7 +113,7 @@ namespace ArchivePasswordTestTool
             });
 
             planner.DisposeAll();
-            return (found, Interlocked.Read(ref tested), token.IsCancellationRequested && found is null);
+            return (found, Interlocked.Read(ref tested), token.IsCancellationRequested && found is null, MultiProcessStats.Empty);
         }
     }
 }

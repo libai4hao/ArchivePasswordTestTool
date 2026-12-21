@@ -21,9 +21,10 @@ public sealed class RunLogTests : IDisposable
 
     private static TestOutcome Outcome(
         string name = "Secret.7z", string? password = "pw", string? error = null,
-        StageStatus status = StageStatus.Exhausted, string stage = "wordlist", bool encrypted = true)
+        StageStatus status = StageStatus.Exhausted, string stage = "wordlist", bool encrypted = true,
+        IReadOnlyList<StageOutcome>? stages = null)
         => new(Path.Combine("C:\\archives", name), true, encrypted, password, 42, TimeSpan.FromSeconds(1.5),
-            "hash", error, null, stage, null, status);
+            "hash", error, null, stage, stages, status);
 
     [Fact]
     public void HeaderCarriesVersionAndSwitches()
@@ -115,5 +116,37 @@ public sealed class RunLogTests : IDisposable
         new RunLogWriter(nested).Add(Outcome());
 
         Assert.True(File.Exists(nested));
+    }
+
+    [Fact]
+    public void HeaderCarriesRunIdAndLegacyHeaderStaysCompatible()
+    {
+        var writer = new RunLogWriter(LogPath, runId: "run-1234");
+        writer.WriteHeader(new Options(), archiveCount: 1);
+        Assert.Contains("runId=run-1234", File.ReadAllLines(LogPath)[0]);
+
+        string legacyPath = Path.Combine(_dir, "legacy.log");
+        new RunLogWriter(legacyPath).WriteHeader(new Options(), archiveCount: 1);
+        Assert.DoesNotContain("runId=", File.ReadAllLines(legacyPath)[0]);
+    }
+
+    [Fact]
+    public void WorkerCountersAppendOptionalColumnsOnlyWhenNonZero()
+    {
+        var writer = new RunLogWriter(LogPath);
+        writer.Add(Outcome());
+        Assert.Equal(8, File.ReadAllLines(LogPath)[0].Split('\t').Length);
+
+        writer.Add(Outcome(stages:
+        [
+            new StageOutcome("wordlist", StageStatus.Exhausted, 10, TimeSpan.FromSeconds(1), null, "multiprocess",
+                WorkerFailures: 2, RequeuedBatches: 1, RequeuedPasswords: 64),
+            new StageOutcome("mask-6", StageStatus.Exhausted, 20, TimeSpan.FromSeconds(1), null, "multiprocess",
+                WorkerFailures: 1, RequeuedBatches: 2, RequeuedPasswords: 9),
+        ]));
+        string[] fields = File.ReadAllLines(LogPath)[1].Split('\t');
+        Assert.Equal(10, fields.Length);
+        Assert.Equal("workerFailures=3", fields[8]);
+        Assert.Equal("requeuedPasswords=73", fields[9]);
     }
 }

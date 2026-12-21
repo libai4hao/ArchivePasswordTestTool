@@ -1,2 +1,2 @@
-scan.json	859
-scan.log	221
+scan.json	881
+scan.log	235

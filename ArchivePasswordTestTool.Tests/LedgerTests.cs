@@ -238,4 +238,66 @@ public sealed class LedgerTests : IDisposable
     [Fact]
     public void MissingJsonFlagIsNull() =>
         Assert.Null(Options.ParseJsonPath(["-D", "x.txt"]));
+
+    // ---- M10 可观测性字段（可选，兼容旧账本） ----
+
+    [Fact]
+    public void RunIdIsOptionalAndSerializedWhenProvided()
+    {
+        LedgerDocument without = Ledger.Build([Outcome()], new Options(), DateTimeOffset.Now, DateTimeOffset.Now);
+        Assert.Null(without.RunId);
+
+        string path = Path.Combine(_dir, "with-run-id.json");
+        Ledger.Write(path, Ledger.Build(
+            [Outcome()], new Options(), DateTimeOffset.Now, DateTimeOffset.Now, runId: "run-abc123"));
+        using JsonDocument parsed = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal("run-abc123", parsed.RootElement.GetProperty("runId").GetString());
+
+        string legacyPath = Path.Combine(_dir, "without-run-id.json");
+        Ledger.Write(legacyPath, Ledger.Build([Outcome()], new Options(), DateTimeOffset.Now, DateTimeOffset.Now));
+        using JsonDocument legacy = JsonDocument.Parse(File.ReadAllText(legacyPath));
+        Assert.False(legacy.RootElement.TryGetProperty("runId", out _));
+    }
+
+    [Fact]
+    public void StageWorkerCountersAreOptionalAndMappedIntoJson()
+    {
+        var stages = new List<StageOutcome>
+        {
+            new("wordlist", StageStatus.Exhausted, 100, TimeSpan.FromSeconds(1), null, "multiprocess"),
+            new("mask-6", StageStatus.Exhausted, 200, TimeSpan.FromSeconds(2), null, "multiprocess",
+                WorkerFailures: 2, RequeuedBatches: 3, RequeuedPasswords: 17),
+        };
+
+        string path = Path.Combine(_dir, "counters.json");
+        Ledger.Write(path, Ledger.Build([Outcome(stages: stages)], new Options(), DateTimeOffset.Now, DateTimeOffset.Now));
+
+        using JsonDocument parsed = JsonDocument.Parse(File.ReadAllText(path));
+        JsonElement stage0 = parsed.RootElement.GetProperty("targets")[0].GetProperty("stages")[0];
+        Assert.False(stage0.TryGetProperty("workerFailures", out _));
+        Assert.False(stage0.TryGetProperty("requeuedBatches", out _));
+        Assert.False(stage0.TryGetProperty("requeuedPasswords", out _));
+
+        JsonElement stage1 = parsed.RootElement.GetProperty("targets")[0].GetProperty("stages")[1];
+        Assert.Equal(2, stage1.GetProperty("workerFailures").GetInt32());
+        Assert.Equal(3, stage1.GetProperty("requeuedBatches").GetInt32());
+        Assert.Equal(17, stage1.GetProperty("requeuedPasswords").GetInt32());
+    }
+
+    [Fact]
+    public void LedgerWriterCarriesRunIdIntoEveryRewrite()
+    {
+        string path = Path.Combine(_dir, "writer-run-id.json");
+        var writer = new LedgerWriter(path, new Options(), runId: "run-writer-1");
+
+        writer.Add(Outcome());
+        using (JsonDocument first = JsonDocument.Parse(File.ReadAllText(path)))
+        {
+            Assert.Equal("run-writer-1", first.RootElement.GetProperty("runId").GetString());
+        }
+
+        writer.Add(Outcome(name: "Second.7z"));
+        using JsonDocument second = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal("run-writer-1", second.RootElement.GetProperty("runId").GetString());
+    }
 }

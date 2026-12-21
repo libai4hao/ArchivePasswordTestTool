@@ -7,6 +7,31 @@ using ArchivePasswordTestTool.Properties;
 
 namespace ArchivePasswordTestTool
 {
+    /// <summary>多进程阶段的异常注入观测：worker 异常退出/坏回复次数与整批重投计数（可写入账本/日志）</summary>
+    internal sealed record MultiProcessStats(int WorkerFailures, int RequeuedBatches, int RequeuedPasswords)
+    {
+        public static MultiProcessStats Empty { get; } = new(0, 0, 0);
+    }
+
+    /// <summary>线程安全的计数器，供多个 worker 线程并发累加</summary>
+    internal sealed class MultiProcessStatsCounter
+    {
+        private int workerFailures;
+        private int requeuedBatches;
+        private int requeuedPasswords;
+
+        public void RecordFailure() => Interlocked.Increment(ref workerFailures);
+
+        public void RecordRequeue(int passwords)
+        {
+            Interlocked.Increment(ref requeuedBatches);
+            Interlocked.Add(ref requeuedPasswords, passwords);
+        }
+
+        public MultiProcessStats Snapshot() =>
+            new(Volatile.Read(ref workerFailures), Volatile.Read(ref requeuedBatches), Volatile.Read(ref requeuedPasswords));
+    }
+
     /// <summary>
     /// 7-Zip 的 7zAES 密钥派生（PrepareKey）在 7z.dll 内受进程级全局锁串行化
     /// （见 7zAes.cpp 的 g_GlobalKeyCacheCriticalSection / MT_LOCK，每个密码 KDF 约 16ms），
@@ -110,7 +135,7 @@ namespace ArchivePasswordTestTool
         /// （onTested 按批 ACK 累计进度；onFound 收到正确密码即取消其余进程）。
         /// 任一工作进程报告错误时抛出异常。
         /// </summary>
-        public static void RunWorkers(
+        public static MultiProcessStats RunWorkers(
             string exePath,
             string? dllPath,
             string archivePath,
@@ -122,6 +147,7 @@ namespace ArchivePasswordTestTool
         {
             var retry = new ConcurrentQueue<string>();
             var errors = new ConcurrentQueue<string>();
+            var stats = new MultiProcessStatsCounter();
             // 链接外部 token（阶段/全局预算到点）：到点停止派发，在途批次自然排空，协议零改动
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(externalToken);
 
@@ -137,7 +163,7 @@ namespace ArchivePasswordTestTool
                 {
                     try
                     {
-                        WorkerLoop(exePath, dllPath, archivePath, cursor, batchSize, retry, errors, cancellation, onTested, onFound);
+                        WorkerLoop(exePath, dllPath, archivePath, cursor, batchSize, retry, errors, stats, cancellation, onTested, onFound);
                     }
                     catch (Exception ex)
                     {
@@ -174,6 +200,8 @@ namespace ArchivePasswordTestTool
             {
                 throw new InvalidOperationException(string.Format(Resources.WorkerBatchAbandoned, retry.Count));
             }
+
+            return stats.Snapshot();
         }
         private static void WorkerLoop(
             string exePath,
@@ -183,6 +211,7 @@ namespace ArchivePasswordTestTool
             int batchSize,
             ConcurrentQueue<string> retry,
             ConcurrentQueue<string> errors,
+            MultiProcessStatsCounter stats,
             CancellationTokenSource cancellation,
             Action<int> onTested,
             Action<string> onFound)
@@ -213,6 +242,7 @@ namespace ArchivePasswordTestTool
                 startInfo.ArgumentList.Add(dllPath);
             }
 
+            using WorkerJobObject? job = WorkerJobObject.TryCreate();
             using var process = Process.Start(startInfo);
             if (process is null)
             {
@@ -220,6 +250,9 @@ namespace ArchivePasswordTestTool
                 cancellation.Cancel();
                 return;
             }
+
+            // 尽早分配：主进程之后无论正常收尾还是崩溃，Job 句柄关闭都会清掉 worker 进程树
+            job?.TryAssign(process);
 
             var stdin = process.StandardInput;
             var stdout = process.StandardOutput;
@@ -290,11 +323,14 @@ namespace ArchivePasswordTestTool
                             retry.Enqueue(password);
                         }
 
+                        stats.RecordRequeue(batch.Count);
+
                         // 退出但无回复 = 崩溃。stderr 有内容就带上，否则给一句明确原因——
                         // 旧实现只在 stderr 非空时才报错，stderr 为空（栈溢出、0xC0000005 来不及
                         // 写日志）就会静默 break，最后把「漏测」当成「未找到密码」。
                         if (IsUnexpectedWorkerExit(token.IsCancellationRequested))
                         {
+                            stats.RecordFailure();
                             string diagnostics = stderrTail.Describe();
                             errors.Enqueue(diagnostics.Length > 0 ? diagnostics : Resources.WorkerExitedNoReply);
                             cancellation.Cancel();
@@ -319,6 +355,9 @@ namespace ArchivePasswordTestTool
                         {
                             retry.Enqueue(password);
                         }
+
+                        stats.RecordRequeue(batch.Count);
+                        stats.RecordFailure();
 
                         break;
                     }

@@ -1,3 +1,3 @@
-# ArchivePasswordTestTool	0.0.0	<TIMESTAMP>	archives=1	strictExitCodes=False	effort=auto	scan=False
+# ArchivePasswordTestTool	0.0.0	<TIMESTAMP>	archives=1	strictExitCodes=False	effort=auto	scan=False	runId=<RUNID>
 <TIMESTAMP>	found	Secret.7z	1	<SECONDS>	wordlist	Correct123!	
 # done	<TIMESTAMP>	found=1	notFound=0	skipped=0	mismatch=0	error=0	scanned=0

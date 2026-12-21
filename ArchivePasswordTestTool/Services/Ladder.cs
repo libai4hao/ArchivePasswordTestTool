@@ -27,7 +27,10 @@ namespace ArchivePasswordTestTool
         string Name, StageStatus Status, long Attempts, TimeSpan Elapsed, string? Password,
         string Engine = "",
         string StageId = "",
-        string InputFingerprint = "");
+        string InputFingerprint = "",
+        int WorkerFailures = 0,
+        int RequeuedBatches = 0,
+        int RequeuedPasswords = 0);
 
     /// <summary>整条阶梯结果</summary>
     internal sealed record LadderOutcome(

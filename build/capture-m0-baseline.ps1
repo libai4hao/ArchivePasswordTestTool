@@ -163,6 +163,9 @@ function ConvertTo-CommonNormalizedText {
     $result = [regex]::Replace($result, '\d{2}:\d{2}:\d{2}\.\d+', '<ELAPSED>')
     $result = [regex]::Replace($result, '\b\d+ (passwords/s|个/秒)', '<N> $1')
 
+    # 任务级 runId（随机生成）归一化，避免每次采集漂移
+    $result = [regex]::Replace($result, '\brunId=[A-Za-z0-9_-]+', 'runId=<RUNID>')
+
     # 进度行属于交互渲染噪音，快照中剔除
     $result = [regex]::Replace($result, '(?m)^\s*Testing password: \d+%\s*$', '')
 
@@ -204,6 +207,7 @@ function ConvertTo-NormalizedJson {
     $result = [regex]::Replace($result, '("Elapsed":\s*)-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?', '$1<SECONDS>')
     $result = [regex]::Replace($result, '("targetIdentity":\s*")[^"]*(")', '$1<SHA256>$2')
     $result = [regex]::Replace($result, '("dictionaryFingerprint":\s*")[^"]*(")', '$1<FINGERPRINT>$2')
+    $result = [regex]::Replace($result, '("runId":\s*")[^"]*(")', '$1<RUNID>$2')
     return $result
 }
 

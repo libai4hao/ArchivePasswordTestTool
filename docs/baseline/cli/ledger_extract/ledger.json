@@ -1,6 +1,7 @@
 {
   "tool": "ArchivePasswordTestTool",
   "version": "0.0.0",
+  "runId": "<RUNID>",
   "schemaVersion": 2,
   "startedAt": "<TIMESTAMP>",
   "updatedAt": "<TIMESTAMP>",

@@ -140,14 +140,15 @@ namespace ArchivePasswordTestTool
 
                 // 账本/运行日志一次创建、跨轮累积：交互式「下一轮」换的是目标，
                 // 不是一次新的任务记录（账本等字典指纹算完再建，见下）
-                var runLog = options.LogPath is { } logPath ? new RunLogWriter(logPath, options.RedactPasswords) : null;
+                string runId = NewRunId();
+                var runLog = options.LogPath is { } logPath ? new RunLogWriter(logPath, options.RedactPasswords, runId) : null;
                 runLog?.WriteHeader(options, enumeration.Archives.Count);
 
                 // -Scan 走独立分支：不建字典、不问「保存结果」、不测密
                 if (options.Scan)
                 {
                     LedgerWriter? scanLedger = options.JsonPath is { } scanJsonPath
-                        ? new LedgerWriter(scanJsonPath, options)
+                        ? new LedgerWriter(scanJsonPath, options, runId: runId)
                         : null;
                     return Scanner.Run(enumeration.Archives, options, scanLedger, runLog);
                 }
@@ -178,7 +179,7 @@ namespace ArchivePasswordTestTool
                     };
 
                 LedgerWriter? ledger = options.JsonPath is { } jsonPath
-                    ? new LedgerWriter(jsonPath, options, fingerprint, manifest)
+                    ? new LedgerWriter(jsonPath, options, fingerprint, manifest, runId)
                     : null;
 
                 ResumePlan? resume = null;
@@ -405,6 +406,9 @@ namespace ArchivePasswordTestTool
 
         /// <summary>这个目标是否消耗过字典（跳过/报错的目标测试数为 0）</summary>
         internal static bool ShouldCountAsParticipated(TestOutcome outcome) => outcome.Tested > 0;
+
+        /// <summary>任务级关联 ID（M10）：一次 BatchRunner 会话一个，用于把账本/日志同一次运行串起来</summary>
+        internal static string NewRunId() => Guid.NewGuid().ToString("N")[..16];
 
         /// <summary>循环与保存询问需要真实终端；管道/重定向下全部退化（与单包时代一致）</summary>
         private static bool IsInteractive()

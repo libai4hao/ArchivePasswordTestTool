@@ -18,7 +18,7 @@ namespace ArchivePasswordTestTool
 /// 传 -RedactPasswords 后记为 &lt;redacted&gt;。
     /// </para>
     /// </summary>
-    internal sealed class RunLogWriter(string path, bool redactPasswords = false)
+    internal sealed class RunLogWriter(string path, bool redactPasswords = false, string? runId = null)
     {
         private bool warned;
 
@@ -28,20 +28,29 @@ namespace ArchivePasswordTestTool
         /// <summary>写入会话头：工具版本、开始时间、目标数与生效的关键开关</summary>
         public void WriteHeader(Options options, int archiveCount)
         {
-            Append(string.Join('\t',
+            var fields = new List<string>
+            {
                 "# ArchivePasswordTestTool",
                 Program.VersionText,
                 Now(),
                 $"archives={archiveCount}",
                 $"strictExitCodes={options.StrictExitCodes}",
                 $"effort={options.Effort?.ToString().ToLowerInvariant() ?? "auto"}",
-                $"scan={options.Scan}"));
+                $"scan={options.Scan}",
+            };
+            if (!string.IsNullOrEmpty(runId))
+            {
+                fields.Add($"runId={runId}");
+            }
+
+            Append(string.Join('\t', fields));
         }
 
-        /// <summary>追加一个目标的处理结果</summary>
+        /// <summary>追加一个目标的处理结果（前 8 列契约不变；多进程异常计数非 0 时在末尾追加键值列）</summary>
         public void Add(TestOutcome outcome)
         {
-            Append(string.Join('\t',
+            var fields = new List<string>
+            {
                 Now(),
                 Ledger.StatusOf(outcome),
                 Clean(System.IO.Path.GetFileName(outcome.ArchivePath)),
@@ -49,7 +58,21 @@ namespace ArchivePasswordTestTool
                 outcome.Elapsed.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture),
                 Clean(outcome.Stage),
                 Clean(SecretRedaction.Apply(outcome.Password, redactPasswords) ?? string.Empty),
-                Clean(outcome.Error ?? outcome.Extract?.Error ?? string.Empty)));
+                Clean(outcome.Error ?? outcome.Extract?.Error ?? string.Empty),
+            };
+
+            if (outcome.Stages is { Count: > 0 } stages)
+            {
+                int workerFailures = stages.Sum(stage => stage.WorkerFailures);
+                int requeuedPasswords = stages.Sum(stage => stage.RequeuedPasswords);
+                if (workerFailures > 0 || requeuedPasswords > 0)
+                {
+                    fields.Add($"workerFailures={workerFailures}");
+                    fields.Add($"requeuedPasswords={requeuedPasswords}");
+                }
+            }
+
+            Append(string.Join('\t', fields));
         }
 
         /// <summary>追加会话尾：各状态计数与结束时间</summary>

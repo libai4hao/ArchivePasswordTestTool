@@ -497,5 +497,112 @@ namespace ArchivePasswordTestTool
         /// </summary>
         [DllImport("ole32.dll")]
         public static extern int PropVariantClear(ref PropVariant pvar);
+
+        // ---------- 进程树清理（Job Object，M10） ----------
+
+        private const int JobObjectExtendedLimitInformation = 9;
+        private const uint JobObjectLimitKillOnJobClose = 0x00002000;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JobObjectBasicLimitInformation
+        {
+            public long PerProcessUserTimeLimit;
+            public long PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize;
+            public UIntPtr MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass;
+            public uint SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct IoCounters
+        {
+            public ulong ReadOperationCount;
+            public ulong WriteOperationCount;
+            public ulong OtherOperationCount;
+            public ulong ReadTransferCount;
+            public ulong WriteTransferCount;
+            public ulong OtherTransferCount;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JobObjectExtendedLimitInformationStruct
+        {
+            public JobObjectBasicLimitInformation BasicLimitInformation;
+            public IoCounters IoInfo;
+            public UIntPtr ProcessMemoryLimit;
+            public UIntPtr JobMemoryLimit;
+            public UIntPtr PeakProcessMemoryUsed;
+            public UIntPtr PeakJobMemoryUsed;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string? lpName);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetInformationJobObject(
+            IntPtr hJob, int infoClass, IntPtr lpInfo, uint length);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        /// <summary>
+        /// 创建启用 <c>JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE</c> 的 Job Object：
+        /// 只要本进程还活着就持有句柄；主进程崩溃或退出时内核回收句柄，已分配的 worker 进程树随之终止。
+        /// 失败返回 <see cref="IntPtr.Zero"/>（调用方退化到既有单进程清理，不阻塞功能）。
+        /// </summary>
+        public static IntPtr CreateKillOnCloseJobObject()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return IntPtr.Zero;
+            }
+
+            IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
+            if (job == IntPtr.Zero)
+            {
+                return IntPtr.Zero;
+            }
+
+            var info = new JobObjectExtendedLimitInformationStruct();
+            info.BasicLimitInformation.LimitFlags = JobObjectLimitKillOnJobClose;
+            int size = Marshal.SizeOf<JobObjectExtendedLimitInformationStruct>();
+            IntPtr buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(info, buffer, false);
+                if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, buffer, (uint)size))
+                {
+                    CloseHandle(job);
+                    return IntPtr.Zero;
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+
+            return job;
+        }
+
+        public static bool TryAssignProcessToJob(IntPtr job, IntPtr processHandle) =>
+            job != IntPtr.Zero && AssignProcessToJobObject(job, processHandle);
+
+        public static void CloseJobObject(IntPtr job)
+        {
+            if (job != IntPtr.Zero)
+            {
+                CloseHandle(job);
+            }
+        }
     }
 }

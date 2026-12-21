@@ -23,6 +23,10 @@ namespace ArchivePasswordTestTool
         public string Tool { get; set; } = "ArchivePasswordTestTool";
         public string Version { get; set; } = string.Empty;
 
+        /// <summary>任务级关联 ID（M10）：一次 BatchRunner 会话生成一个；旧账本缺失时为 null（omit）</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? RunId { get; set; }
+
         /// <summary>账本 schema 版本；v2 起带 <see cref="Manifest"/> 与内容级指纹（旧账本缺省为 0，读取时按历史记录处理）</summary>
         public int SchemaVersion { get; set; } = ResumeManifest.SchemaVersion;
 
@@ -149,6 +153,18 @@ namespace ArchivePasswordTestTool
         /// <summary>阶段输入指纹（v2 续跑用：候选参数/字典内容摘要/阶段目录版本）</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public string InputFingerprint { get; set; } = string.Empty;
+
+        /// <summary>多进程阶段 worker 异常退出/坏回复次数（M10；0 时省略，兼容旧账本）</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int WorkerFailures { get; set; }
+
+        /// <summary>多进程阶段整批重投次数（M10；0 时省略）</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int RequeuedBatches { get; set; }
+
+        /// <summary>多进程阶段整批重投的密码条数（M10；0 时省略）</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int RequeuedPasswords { get; set; }
     }
 
     /// <summary>解压结果（未开解压时为 null，而不是「空成功」）</summary>
@@ -198,11 +214,12 @@ namespace ArchivePasswordTestTool
         /// </param>
         public static LedgerDocument Build(
             IReadOnlyList<TestOutcome> outcomes, Options options, DateTimeOffset started, DateTimeOffset updated,
-            string? dictionaryFingerprint = null, LedgerManifest? manifest = null)
+            string? dictionaryFingerprint = null, LedgerManifest? manifest = null, string? runId = null)
         {
             var document = new LedgerDocument
             {
                 Version = Program.VersionText,
+                RunId = string.IsNullOrEmpty(runId) ? null : runId,
                 SchemaVersion = ResumeManifest.SchemaVersion,
                 Manifest = manifest,
                 // 与失败清单同一时间口径（UTC + Z）：本地时间会带 +08:00，被 JSON 编码器转义成
@@ -241,6 +258,9 @@ namespace ArchivePasswordTestTool
                             Engine = stage.Engine,
                             StageId = stage.StageId,
                             InputFingerprint = stage.InputFingerprint,
+                            WorkerFailures = stage.WorkerFailures,
+                            RequeuedBatches = stage.RequeuedBatches,
+                            RequeuedPasswords = stage.RequeuedPasswords,
                         })]
                         : [],
                     Extract = outcome.Extract is { } extract
@@ -349,7 +369,7 @@ namespace ArchivePasswordTestTool
     /// </para>
     /// </summary>
     internal sealed class LedgerWriter(
-        string path, Options options, string? dictionaryFingerprint = null, LedgerManifest? manifest = null)
+        string path, Options options, string? dictionaryFingerprint = null, LedgerManifest? manifest = null, string? runId = null)
     {
         private readonly List<TestOutcome> outcomes = [];
         private readonly DateTimeOffset started = DateTimeOffset.Now;
@@ -365,7 +385,7 @@ namespace ArchivePasswordTestTool
 
             try
             {
-                Ledger.Write(path, Ledger.Build(outcomes, options, started, DateTimeOffset.Now, dictionaryFingerprint, manifest));
+                Ledger.Write(path, Ledger.Build(outcomes, options, started, DateTimeOffset.Now, dictionaryFingerprint, manifest, runId));
             }
             catch (Exception ex)
             {
