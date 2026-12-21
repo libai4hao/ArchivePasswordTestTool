@@ -186,6 +186,11 @@ public sealed class OnlineTransportTests
     /// 超时并抛 TaskCanceledException 掩盖真实断言；裸 TCP 每次显式写响应头、Content-Length 与
     /// Connection: close，行为确定。handler 抛异常时返回 500 并带异常文本，便于定位。
     /// </para>
+    /// <para>
+    /// 验收与每条连接都用独立后台线程，不占线程池：<see cref="OnlineService"/> 同步阻塞等待静态
+    /// <see cref="HttpClient"/>（5 秒超时），并行跑全量测试时线程池可能被其它同步阻塞用例占满，
+    /// 若假服务端也排在线程池上，回环响应会晚于 5 秒，表现为本类用例偶发超时。
+    /// </para>
     /// </summary>
     private static (int Port, Action Stop) StartServer(Action<FakeHttpContext> handler)
     {
@@ -193,24 +198,40 @@ public sealed class OnlineTransportTests
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var cts = new CancellationTokenSource();
+        var workers = new List<Thread>();
+        var workersLock = new object();
 
-        Task acceptTask = Task.Run(async () =>
+        var acceptThread = new Thread(() =>
         {
             while (!cts.IsCancellationRequested)
             {
                 TcpClient client;
                 try
                 {
-                    client = await listener.AcceptTcpClientAsync(cts.Token).ConfigureAwait(false);
+                    client = listener.AcceptTcpClient();
                 }
                 catch (Exception)
                 {
                     return;
                 }
 
-                _ = Task.Run(() => ServeOnce(client, handler), CancellationToken.None);
+                var worker = new Thread(() => ServeOnce(client, handler))
+                {
+                    IsBackground = true,
+                    Name = "OnlineTransportTests-fake-http",
+                };
+                lock (workersLock)
+                {
+                    workers.Add(worker);
+                }
+                worker.Start();
             }
-        });
+        })
+        {
+            IsBackground = true,
+            Name = "OnlineTransportTests-accept",
+        };
+        acceptThread.Start();
 
         return (port, () =>
         {
@@ -232,10 +253,26 @@ public sealed class OnlineTransportTests
 
             try
             {
-                acceptTask.Wait(2000);
+                acceptThread.Join(2000);
             }
             catch
             {
+            }
+
+            Thread[] snapshot;
+            lock (workersLock)
+            {
+                snapshot = [.. workers];
+            }
+            foreach (Thread worker in snapshot)
+            {
+                try
+                {
+                    worker.Join(2000);
+                }
+                catch
+                {
+                }
             }
 
             cts.Dispose();
