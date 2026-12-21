@@ -1,6 +1,6 @@
 # 项目总览：设计 · 代码地图 · 进度
 
-> 统计基准：2026-12-21，代码快照 `master @ 451984d`（第 229 次提交，M0–M6 内部重构完成），最新发布 `2.12.1-Release`，工作树干净。
+> 统计基准：2026-12-21，代码快照 `master @ 83c6885`（第 231 次提交，M0–M6 内部重构 + 架构守卫扩展完成），最新发布 `2.12.1-Release`，工作树干净。
 > 更细的维护者说明见 [DEVELOPMENT.md](DEVELOPMENT.md)、[HASHCAT-BACKEND.md](HASHCAT-BACKEND.md)、[ARCHITECTURE.md](ARCHITECTURE.md)、[UPSTREAM-PORT.md](UPSTREAM-PORT.md)；使用方式见 [USER_GUIDE.md](USER_GUIDE.md)。
 
 ## 1. 项目设计
@@ -87,7 +87,7 @@ Program.Main
 | 项 | 状态 |
 |---|---|
 | 最新发布 | `2.12.1-Release`（2026-12-20，https://github.com/libai4hao/ArchivePasswordTestTool/releases/tag/2.12.1-Release） |
-| 代码快照 | `master @ 451984d`，229 次提交；2.12.1 之后完成 M0–M6 内部重构（不改用户可见行为，详见 3.2） |
+| 代码快照 | `master @ 83c6885`，231 次提交；2.12.1 之后完成 M0–M6 内部重构与架构守卫扩展（不改用户可见行为，详见 3.2） |
 | 上游关系 | 上游 `dawn-lc/ArchivePasswordTestTool` 2.11.0（`1c1be13`）参考已导出；不 merge 上游，按层移植并核销，详见 `UPSTREAM-PORT.md` |
 | hashcat | 本机已安装 8.1.0 到 `<工具目录>\hashcat-8.1.0`，缓存目录用 junction 指向该处；`-Check` 识别为 cache 8.1.0 |
 
@@ -103,8 +103,8 @@ Program.Main
 
 ### 3.3 验证状态
 
-- CI（`master @ 451984d`，run 50682510923）：成功，测试 **1084 通过 / 19 跳过 / 0 失败**（总数 1103；新增 2 条架构守卫后本机为 **1086 通过 / 19 跳过 / 0 失败**，总数 1105）；无 Node.js 20 弃用警告。
-- 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19；Release 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验。
+- CI（`master @ 83c6885`，run 50718520892）：成功，测试 **1086 通过 / 19 跳过 / 0 失败**（总数 1105）；无 Node.js 20 弃用警告。
+- 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19 → 架构守卫扩展后 1105/1086/19；Release 构建 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节（M0 记录；当前 CI 5,115,392 字节）并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验。
 - 本机真机 hashcat（`APTT_HASHCAT=<工具目录>\hashcat-8.1.0\hashcat.exe`）：真机标定 + Runner + Install 用例通过（12/12）；覆盖 7z、RAR4 头/存储、RAR5、ZipCrypto（stored/deflate/data descriptor/Zip64）、WinZip AES；`-Check` 识别 cache 8.1.0。
 - 测试门控：重型基准 `APTT_HEAVY_TESTS=1`；真实 hashcat 用例 `APTT_HASHCAT`；真实下载安装用例 `APTT_HASHCAT_INSTALL=1`（本轮已在本机通过）。
 - 详细基线与刷新命令见 [BASELINE.md](BASELINE.md)、[BENCHMARK.md](BENCHMARK.md)。
