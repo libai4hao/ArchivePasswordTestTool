@@ -1,6 +1,6 @@
 # 项目总览：设计 · 代码地图 · 进度
 
-> 统计基准：2026-12-21，代码快照 `master @ 83c6885`（第 231 次提交，M0–M6 内部重构 + 架构守卫扩展完成），最新发布 `2.12.1-Release`，工作树干净。
+> 统计基准：2026-12-21，代码快照 `master @ d1d1f7e`（第 233 次提交，M0–M7 内部重构 + 架构守卫扩展完成），最新发布 `2.12.1-Release`，工作树干净。
 > 更细的维护者说明见 [DEVELOPMENT.md](DEVELOPMENT.md)、[HASHCAT-BACKEND.md](HASHCAT-BACKEND.md)、[ARCHITECTURE.md](ARCHITECTURE.md)、[UPSTREAM-PORT.md](UPSTREAM-PORT.md)；使用方式见 [USER_GUIDE.md](USER_GUIDE.md)。
 
 ## 1. 项目设计
@@ -18,7 +18,8 @@ Program.Main
   └─ Cli/Instance（启动路由：工作进程 / GUI 委派 / 自更新替换）
        └─ Services/BatchRunner.Run（批量编排、参数解析、账本/续跑/下一轮）
             └─ Services/Runner.Run（单包流程：打开探测 → 在线 stage-0 → Ladder → StagePipeline → 解压 → TestOutcome）
-                 ├─ Core/StagePipeline + Services/CandidateExecutionService  阶段状态机与单阶段候选执行
+                 ├─ Core/StagePipeline + Services/CandidateExecutionService  阶段状态机与单阶段候选执行编排
+                 ├─ Core/ExecutionRouter + Services/Execution/*              执行路由纯策略、快筛/GPU/CPU 后端、7z 确认、进度口
                  ├─ Cli/Options + Services/Ladder + Planner                  参数、阶段表、执行规划
                  ├─ Interop/ArchiveContext + SafeExtraction                  7z.dll COM 打开归档、权威确认、安全解压
                  ├─ Formats/* + FastFilter/* + Hashcat/*                     格式解析、快筛探针、可选 GPU 后端
@@ -40,9 +41,9 @@ Program.Main
 | 解压安全 | 先落到同级唯一 staging 目录（新建不覆盖、逐层重解析点检查、句柄级复核、链接成员拒绝、资源上限），成功后受控合并；失败清理 staging |
 | 结果与运维 | `-Json` 账本（schemaVersion=2）、`-Log` TSV、`-Check` 自检、`-StrictExitCodes`、`-Scan` 只读扫描、`-Resume` 阶段级续跑（Manifest v2 三层内容级指纹） |
 | 在线共享 | PoW（Argon2d + Blake2b，约 33s / 4GiB）防伪；显式 opt-in：`-OnlineLookup` 查询、`-ShareFoundPassword` 回传，默认关闭且未授权零外发，`-NoQuery`/`-NoReport` 仍可显式关闭；不跟随重定向、响应上限 64 KiB；`-RedactPasswords` 统一落盘脱敏；`Proof/*` 协议保持不变 |
-| 架构边界 | `Core` 不依赖 UI/进程/网络/文件系统；基础设施不反向依赖 `Runner`/`BatchRunner`；`Cli` 不引用归档/执行业务类型；失败分类在 `Core/FailureClassifier`；由 `ArchitectureTests` 守护 |
+| 架构边界 | `Core` 不依赖 UI/进程/网络/文件系统；基础设施不反向依赖 `Runner`/`BatchRunner`；`Cli` 不引用归档/执行业务类型；失败分类在 `Core/FailureClassifier`；执行路由纯策略在 `Core/ExecutionRouter`；由 `ArchitectureTests` 守护 |
 | 版本与上游 | 版本唯一真相源是 annotated git tag（`x.y.z-Release`）；fork 不 merge 上游，按层移植并记录在 `UPSTREAM-PORT.md` |
-| 测试 | xUnit；测试项目 116 个 `.cs`（95 个 `*Tests.cs` + 基础设施，793 个 `[Fact]/[Theory]` 展开为 1105 个用例）；共享夹具用 `TestDataCollection`；重型基准/真机 hashcat 用环境变量门控 |
+| 测试 | xUnit；测试项目 117 个 `.cs`（96 个 `*Tests.cs` + 基础设施，803 个 `[Fact]/[Theory]` 展开为 1135 个用例）；共享夹具用 `TestDataCollection`；重型基准/真机 hashcat 用环境变量门控 |
 | 多语言 | 改资源必须同步 en / zh-CN / ja / fr / ru 5 套 + 手写 `Resources.Designer.cs`；中文区域统一回退 zh-CN |
 
 ### 1.4 运行依赖
@@ -53,14 +54,14 @@ Program.Main
 
 ## 2. 代码地图
 
-目录统计（第一方 `.cs`，不含 `bin/obj`，含 `Resources.Designer.cs`）：`Services 45`、`Hashcat 19`、`Candidates 17`、`Interop 14`、`Formats 13`、`Proof 9`、`Cli 7`、`FastFilter 7`、`Ui 4`、`Core 3`、`Acceleration 2`、`Properties 3`、根 `Program.cs 1`（合计 144）；测试项目 116 个 `.cs`。
+目录统计（第一方 `.cs`，不含 `bin/obj`，含 `Resources.Designer.cs`）：`Services 52`（含 `Services/Execution/` 7 个文件）、`Hashcat 19`、`Candidates 17`、`Interop 14`、`Formats 13`、`Proof 9`、`Cli 7`、`FastFilter 7`、`Core 4`、`Ui 4`、`Properties 3`、`Acceleration 2`、根 `Program.cs 1`（合计 152）；测试项目 117 个 `.cs`。
 
 | 目录 | 主要文件 / 职责 |
 |---|---|
 | `Program.cs` | 入口：启动模式路由、版本号读取 |
-| `Core/` | 纯策略与契约：`StagePipeline`（续跑过滤/预算/阶段状态迁移）、`TestFailure`（`FailureKind`）、`FailureClassifier` |
+| `Core/` | 纯策略与契约：`StagePipeline`（续跑过滤/预算/阶段状态迁移）、`ExecutionRouter`（GPU 资格/快筛跳过/CPU 回退/下载提议/状态归一路由）、`TestFailure`（`FailureKind`）、`FailureClassifier` |
 | `Cli/` | `Options`（组装不可变运行配置）、`OptionParsers`（参数/路径/7z.dll 读取）、`OptionPolicies`（GPU/在线/解压/退出码优先级真值表）、`Arguments`、`Instance`（进程分流）、`ExitCodes`、`ConfigFile`（`-Config`） |
-| `Services/` | `Runner`（单包编排与状态持有）、`CandidateExecutionService`（单阶段候选执行）、`ProgressFactory`（进度展示封装）、`BatchRunner`、`Ladder`、`Planner`（阈值/规划）、`Resume`（Manifest v2 指纹、账本读取与合并）、`Ledger`、`RunLog`、`Scanner`、`SelfCheck`、`ArchiveChecks`、`ArchiveTruncation`/`ZipTruncation`/`RarTruncation`、`ArchiveExtent`、`ArchiveEnumerator`、`ArchiveSelection`、`ExpectAnswers`、`FailureLog`、`MultiProcess`/`MultiProcessWorker`/`MultiProcessProtocol`、`ParallelismLimit`、`PasswordDictionary`、`DictionaryEncoding`、`DictionaryPlanner`、`VolumeSet`、`SevenZip`、`TransientRetry`、`CostEstimate`、`GitHubRelease`/`GitHubAuth`/`AssetDownloader`/`RedirectPolicy`、`HttpTransport`、`Upgrade`/`UpgradeTransport`/`PendingUpdate`/`UpgradeVersion`/`UpgradeModels`、`OnlineService`、`Sync`、`ResultsWriter`、`SecretRedaction` |
+| `Services/` | `Runner`（单包编排与状态持有）、`CandidateExecutionService`（单阶段候选执行编排，226 行）、`Services/Execution/`（`FastFilterStageRunner`、`GpuStageRunner`、`CpuStageRunner`、`CandidateVerifier`、`GpuExportResolver`、`GpuDownloadConsentFlow`、`IStageProgress`/`SpectreStageProgress`）、`ProgressFactory`（进度条外观）、`BatchRunner`、`Ladder`、`Planner`（阈值/规划/上下文池）、`Resume`（Manifest v2 指纹、账本读取与合并）、`Ledger`、`RunLog`、`Scanner`、`SelfCheck`、`ArchiveChecks`、`ArchiveTruncation`/`ZipTruncation`/`RarTruncation`、`ArchiveExtent`、`ArchiveEnumerator`、`ArchiveSelection`、`ExpectAnswers`、`FailureLog`、`MultiProcess`/`MultiProcessWorker`/`MultiProcessProtocol`、`ParallelismLimit`、`PasswordDictionary`、`DictionaryEncoding`、`DictionaryPlanner`、`VolumeSet`、`SevenZip`、`TransientRetry`、`CostEstimate`、`GitHubRelease`/`GitHubAuth`/`AssetDownloader`/`RedirectPolicy`、`HttpTransport`、`Upgrade`/`UpgradeTransport`/`PendingUpdate`/`UpgradeVersion`/`UpgradeModels`、`OnlineService`、`Sync`、`ResultsWriter`、`SecretRedaction` |
 | `Hashcat/` | 根：`HashcatMode`、`HashcatExport`、`HashcatSession`、`HashcatRunModels`、`HashcatAdvisor`、`HashcatDeviceProbe`；`Export/`（`HashcatExporter` + 7z/RAR4/RAR5/ZIP 导出器）；`Install/`（`HashcatInstaller`、`HashcatInstallLocator`、`ArchiveExtractor`）；`Prepare/`（`HashcatPreparation`、`HashcatDictionaryFile`）；`Run/`（`HashcatRunner`、`HashcatBackend`、`HashcatStatusParser`、`HashcatDownloadConsent`） |
 | `Candidates/` | 候选源契约与实现（Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、`MaskSpec`、游标（Materialized/Streaming）、内嵌词表资产 `Data/` |
 | `FastFilter/` | `FastFilter`、`PasswordProbeFactory`、`ZipCryptoCipher`/`ZipCryptoProbe`、`SevenZipStoreProbe`、`Rar4StoreProbe` |
@@ -70,14 +71,14 @@ Program.Main
 | `Acceleration/` | 仅保留 `HashExtraction/ZipAesHashReader.cs`（阶梯默认档判定）与 `HashExtraction/VolumeReader.cs`（截断检测） |
 | `Ui/` | `Ui`、`Banner`、`ConsoleTitle`、`InteractivePrompts` |
 | `Properties/` | 5 语言 `Resources*.resx`、`Resources.Designer.cs`、`EmbeddedResourceManager` |
-| `ArchivePasswordTestTool.Tests/` | 单元/端到端/不变量/标定；`Infrastructure/TestDataFixture` 自动生成样本；`ArchitectureTests`（Core/基础设施/Cli 依赖方向守卫）；`HashcatInvariantTests` 守护 F1–F8；`Resume*Tests` / `ExtractionSecurityTests` / `StagePipelineTests` / `OptionPriorityTests` / `SevenZipHeaderGoldenTests`；真机用例受 `APTT_HASHCAT` 门控 |
+| `ArchivePasswordTestTool.Tests/` | 单元/端到端/不变量/标定；`Infrastructure/TestDataFixture` 自动生成样本；`ArchitectureTests`（Core/基础设施/Cli 依赖方向守卫）；`ExecutionRouterTests`（执行路由纯策略 30 例）；`HashcatInvariantTests` 守护 F1–F8；`Resume*Tests` / `ExtractionSecurityTests` / `StagePipelineTests` / `OptionPriorityTests` / `SevenZipHeaderGoldenTests`；真机用例受 `APTT_HASHCAT` 门控 |
 | `build/`、`.github/workflows/` | 构建期任务（`BuildTasks.cs`、`AppIconTask.cs`）、`verify-workflows.py`、`capture-m0-baseline.ps1`（CLI 行为快照校验）、`measure-perf-smoke.ps1`、`benchmark.ps1`（M5 低负载基准）、`ci.yml`、`release.yml`、`actions/build-verify` |
 
 **核心调用链**
 
 1. 参数：`Program` → `Options.Parse` → `Instance` → `BatchRunner.Run` → 逐包 `Runner.Run`。
 2. 单包：`ArchiveChecks.EnsureComplete` / `ArchiveContext` 打开 → `Ladder.Build` 得阶段表 → `StagePipeline.FilterCompletedStages` / `StagePipeline.Run` 管续跑过滤、预算与状态迁移。
-3. 每阶段：`CandidateExecutionService.ExecuteStage`：`FastFilter`（适用时）→ `Planner` 判断 GPU/多进程/线程 → `HashcatBackend.RunDictionary/RunMask` 或 `MultiProcess`/线程 → 7z.dll 复核。
+3. 每阶段：`CandidateExecutionService.ExecuteStage`：`ExecutionRouter.DecideStage` 判定 GPU 路由/是否跳过快筛 → `FastFilterStageRunner`（适用时）→ `Planner` 规划 GPU/多进程/线程 → `GpuStageRunner`（`HashcatBackend.RunDictionary/RunMask`）或 `CpuStageRunner`（`MultiProcess`/线程）→ `CandidateVerifier` 经 7z.dll 复核；进度经 `IStageProgress` 上报。
 4. 结果：`TestOutcome` → `Ledger`/`RunLog`/`ResultsWriter`/`FailureLog`；`BatchRunner` 负责批量与 `-Resume` 整包跳过/阶段轨迹合并；`ArchiveContext.Extract` 经 `SafeExtraction` 安全落盘。
 
 ## 3. 进度更新
@@ -87,7 +88,7 @@ Program.Main
 | 项 | 状态 |
 |---|---|
 | 最新发布 | `2.12.1-Release`（2026-12-20，https://github.com/libai4hao/ArchivePasswordTestTool/releases/tag/2.12.1-Release） |
-| 代码快照 | `master @ 83c6885`，231 次提交；2.12.1 之后完成 M0–M6 内部重构与架构守卫扩展（不改用户可见行为，详见 3.2） |
+| 代码快照 | `master @ d1d1f7e`，233 次提交；2.12.1 之后完成 M0–M7 内部重构与架构守卫扩展（不改用户可见行为，详见 3.2） |
 | 上游关系 | 上游 `dawn-lc/ArchivePasswordTestTool` 2.11.0（`1c1be13`）参考已导出；不 merge 上游，按层移植并核销，详见 `UPSTREAM-PORT.md` |
 | hashcat | 本机已安装 8.1.0 到 `<工具目录>\hashcat-8.1.0`，缓存目录用 junction 指向该处；`-Check` 识别为 cache 8.1.0 |
 
@@ -97,14 +98,14 @@ Program.Main
 |---|---|---|
 | 2.12.1 | 2026-12-20 | 多字典 + `-UseHashcat` 不再绕过 GPU 限制；截断检测瞬时占用异常外抛重试；文档口径统一 |
 | 2.12.0 | 2026-12-20 | 引入 hashcat 后端（8 模式导出、安装/定位/≥8.1.0 门槛、`-UseHashcat`/`-NoHashcat`、掩码 `-a 3`、下载提议、回退语义）；慢速解码预警；退役旧 GPU 实现；上游 2.11 对齐；测试依赖与 actions 升级 |
-| 2.12.x 内部重构（未发布） | 2026-12-21 | M0 基线冻结（golden SHA-256 / CLI 快照 / 重型基准）→ M1 三个 P0（Resume Manifest v2、安全解压 staging、在线显式授权与落盘脱敏）→ M1.5 架构守卫与 `FailureKind` 分类 → M2 Runner 拆分（`Core/StagePipeline`、`CandidateExecutionService`）→ M3 `MultiProcess`/`HashcatRunner`/`Upgrade` 边界拆分 → M4 `Options` 拆分与优先级真值表 → M5 低负载基准 harness → M6 `SevenZipHeaderReader` golden corpus 与按职责拆分 |
+| 2.12.x 内部重构（未发布） | 2026-12-21 | M0 基线冻结（golden SHA-256 / CLI 快照 / 重型基准）→ M1 三个 P0（Resume Manifest v2、安全解压 staging、在线显式授权与落盘脱敏）→ M1.5 架构守卫与 `FailureKind` 分类 → M2 Runner 拆分（`Core/StagePipeline`、`CandidateExecutionService`）→ M3 `MultiProcess`/`HashcatRunner`/`Upgrade` 边界拆分 → M4 `Options` 拆分与优先级真值表 → M5 低负载基准 harness → M6 `SevenZipHeaderReader` golden corpus 与按职责拆分 → M7 `CandidateExecutionService` 再分解（`Core/ExecutionRouter` 纯策略、`Services/Execution/*` 后端、`CandidateVerifier`、`GpuDownloadConsentFlow`、`IStageProgress` 进度口） |
 | 2.7.0 | 2026-12-11 | `-Resume` 阶段级断点续跑 |
 | 2.6.8–2.6.12 | 2026-12-10 ~ 12-11 | 多文件 store 快筛、SFX/前置杂数据截断检测、瞬时重试、`-Json`/`-StrictExitCodes`/`-Check`、输入治理与 `-Scan`、`-Mask` GPU（已被 2.12 取代） |
 
 ### 3.3 验证状态
 
-- CI（`master @ 83c6885`，run 50718520892）：成功，测试 **1086 通过 / 19 跳过 / 0 失败**（总数 1105）；无 Node.js 20 弃用警告。
-- 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19 → 架构守卫扩展后 1105/1086/19；Release 构建 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节（M0 记录；当前 CI 5,115,392 字节）并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验。
+- CI（`master @ d1d1f7e`，run 50722124425）：成功，测试 **1116 通过 / 19 跳过 / 0 失败**（总数 1135）；无 Node.js 20 弃用警告。
+- 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19 → 架构守卫扩展后 1105/1086/19 → M7 执行层拆分后 1135/1116/19；Release 构建 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节（M0 记录；当前 CI 5,115,392 字节）并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验。
 - 本机真机 hashcat（`APTT_HASHCAT=<工具目录>\hashcat-8.1.0\hashcat.exe`）：真机标定 + Runner + Install 用例通过（12/12）；覆盖 7z、RAR4 头/存储、RAR5、ZipCrypto（stored/deflate/data descriptor/Zip64）、WinZip AES；`-Check` 识别 cache 8.1.0。
 - 测试门控：重型基准 `APTT_HEAVY_TESTS=1`；真实 hashcat 用例 `APTT_HASHCAT`；真实下载安装用例 `APTT_HASHCAT_INSTALL=1`（本轮已在本机通过）。
 - 详细基线与刷新命令见 [BASELINE.md](BASELINE.md)、[BENCHMARK.md](BENCHMARK.md)。
@@ -112,7 +113,7 @@ Program.Main
 ### 3.4 已完成大项
 
 - 2.12 hashcat 后端全链路（P0 仓库治理 → P1a 导出 → P1b 网络/安装/准备/运行/Backend → P1c Runner/Options/自检接入 → P1d 慢速预估 → P2 2.11 对齐 → P3 发布）。
-- 2.12.x 内部重构 M0–M6：冻结基线（测试/AOT/真机 hashcat/CLI 快照/基准）→ 三项 P0（Resume Manifest v2、安全解压 staging、在线 opt-in 与脱敏）→ 架构守卫与失败分类 → Runner/StagePipeline/CandidateExecutionService 收敛 → MultiProcess/Hashcat/Upgrade 模块边界 → Options 解析与优先级表 → 低负载基准 → SevenZipHeaderReader golden corpus 与拆分。
+- 2.12.x 内部重构 M0–M7：冻结基线（测试/AOT/真机 hashcat/CLI 快照/基准）→ 三项 P0（Resume Manifest v2、安全解压 staging、在线 opt-in 与脱敏）→ 架构守卫与失败分类 → Runner/StagePipeline/CandidateExecutionService 收敛 → MultiProcess/Hashcat/Upgrade 模块边界 → Options 解析与优先级表 → 低负载基准 → SevenZipHeaderReader golden corpus 与拆分 → 执行层再分解（ExecutionRouter 纯策略 + Services/Execution 后端 + 进度口 + 下载交互外移）。
 - 文档体系：`ARCHITECTURE.md`、`BASELINE.md`、`BENCHMARK.md`、`HASHCAT-BACKEND.md`、`UPSTREAM-PORT.md`、README/USER_GUIDE/DEVELOPMENT/BUILD 同步。
 - 缺陷修复：英文系统 cp1252 字典被误判 GBK；多字典 GPU 静默漏字典；格式探测瞬时失败被吞导致截断检测误判不适用；格式探测签名首字节落在扫描尾部时的越界异常；CI 在线传输假服务端超时抖动。
 
@@ -122,4 +123,4 @@ Program.Main
 - 规则/内置库/日期/增量候选的 GPU 攻击本版未做，仅 wordlist 与 mask 走 hashcat。
 - 在线服务默认地址仍为占位，生产部署地址与 PoW 端到端验收未在仓库内固化。
 - 若后续继续跟进上游，按 `UPSTREAM-PORT.md` 的同步流程对比 `upstream/master`（当前参考为 2.11.0）。
-- 架构后续候选已按优先级收敛：`CandidateExecutionService` 再分解（执行路由/执行后端/进度呈现）、格式能力表统一、配置与环境变量口径统一、资源治理、可观测性关联 ID、多进程进程树 Job Object、构建工具清单单一真相源；评估报告中的目录大搬家/多程序集/全套 Ports 接口不采纳（见 `docs/ARCHITECTURE.md` 与评审记录）。
+- 架构后续候选已按优先级收敛：格式能力表统一、配置与环境变量口径统一、资源治理、可观测性关联 ID、多进程进程树 Job Object、构建工具清单单一真相源；评估报告中的目录大搬家/多程序集/全套 Ports 接口不采纳（见 `docs/ARCHITECTURE.md` 与评审记录）。

@@ -5,11 +5,11 @@
 ## 允许的依赖方向
 
 ```text
-CLI / Runner / BatchRunner（组合根与流程编排：StagePipeline 负责阶段状态机，CandidateExecutionService 负责单阶段执行）
+CLI / Runner / BatchRunner（组合根与流程编排：StagePipeline 负责阶段状态机，ExecutionRouter 负责执行路由策略，CandidateExecutionService 负责单阶段执行编排）
         ↓
-Core（纯策略与契约：阶段过滤、执行规划、失败分类）
+Core（纯策略与契约：阶段过滤、执行规划/路由、失败分类）
         ↓
-基础设施适配：Interop / Formats / Hashcat / Candidates / Proof / Services 工具
+基础设施适配：Interop / Formats / Hashcat / Candidates / Proof / Services 工具（含 Services/Execution 执行后端）
 ```
 
 - `ArchivePasswordTestTool/Core`（命名空间 `ArchivePasswordTestTool.Core`）只允许放纯策略、DTO 与契约：
@@ -17,7 +17,8 @@ Core（纯策略与契约：阶段过滤、执行规划、失败分类）
   - 不得引用 `Runner`、`ArchiveContext`、`Sync`、`HashcatRunner`、`MultiProcess`、`Options` 等编排/基础设施类型。
   - 输入参数由调用方整理为显式值对象或委托，不在 Core 内读环境变量、控制台或磁盘。
 - 基础设施模块（`Hashcat`、`MultiProcess`、`Upgrade`、`Online`/`Sync`、解压）依赖 Core 契约，不反向依赖 `Runner`。
-- `Runner` 只做组合与状态持有，不再新增直接策略分支；阶段过滤/预算/迁移走 `Core/StagePipeline`，单阶段候选执行走 `Services/CandidateExecutionService`（复用 `Planner`），新策略优先进 Core 并附单测。
+- `Runner` 只做组合与状态持有，不再新增直接策略分支；阶段过滤/预算/迁移走 `Core/StagePipeline`，执行路由走 `Core/ExecutionRouter`，单阶段候选执行走 `Services/CandidateExecutionService`（复用 `Planner`），新策略优先进 Core 并附单测。
+- 执行层边界（M7）：`Core/ExecutionRouter` 只做纯策略（GPU 资格/快筛跳过/CPU 回退后端/下载提议/阶段状态归一），不读环境/磁盘/控制台；`CandidateExecutionService` 只做单阶段编排与一次性状态（hashcat 导出缓存、提示），实现在 `Services/Execution/`：`FastFilterStageRunner`、`GpuStageRunner`、`CpuStageRunner`（CPU 后端）、`CandidateVerifier`（7z.dll 权威确认，替代原 `CreateConfirm`/`ConfirmCandidate`）、`GpuExportResolver`、`GpuDownloadConsentFlow`（下载授权交互）；后端经 `IStageProgress` 上报进度，不直接操作 Spectre.Console/`ConsoleTitle`。GPU 回退后端选择与下载提议条件由 `ExecutionRouter` 判定，`ExecutionRouterTests` 穷举组合。
 - 多进程边界（M3）：`MultiProcess` 只负责主进程调度/重投/超时；`MultiProcessWorker` 是工作进程入口；`MultiProcessProtocol` 是标记、批/回复 JSON 与错误解析的线格式契约（`MultiProcessProtocolTests` 钉死字段名与标记值）。
 - Hashcat 边界（M3）：`HashcatRunner` 只保留进程编排与参数/结果映射；结果模型在 `Hashcat/HashcatRunModels.cs`，状态 JSON 解析与进度聚合在 `Hashcat/Run/HashcatStatusParser.cs`。
 - 自更新边界（M3）：`Upgrade`（partial）负责检查/提示/后台流程；`UpgradeTransport` 负责 TLS/重定向/下载；`PendingUpdate` 负责待应用文件与自我替换；`UpgradeVersion` 负责版本比较；模型与源生成 JSON 在 `UpgradeModels.cs`。

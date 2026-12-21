@@ -34,7 +34,7 @@
 - 仅「原样字典（单个字典文件）」与「掩码」阶段走 hashcat；多字典合并与生成式阶段（规则/日期/内置库/增量等）走 CPU。
 - 默认自动路径：字典型先快筛（快筛不适用或开了 `-FallbackFullDecode` 且达阈值时转 GPU，GPU 失败回退 CPU；信号型快筛整段否决且未开 `-FallbackFullDecode` 时直接收尾，保持 2.7.0/上游口径）；掩码阶段直接 GPU（达阈值）→ CPU 回退。
 - `-UseHashcat`：字典型阶段（单个字典文件）跳过快筛直接 GPU，GPU 失败回退 CPU；绕过阈值。
-- 阈值：`Planner.GpuMinPasswordsFor`（默认 7z/RAR 25,000；ZIP 500,000；`APTT_GPU_MIN` 可覆盖）。资格判定集中在 `Planner.IsGpuStageEligible`。
+- 阈值：`Planner.GpuMinPasswordsFor`（默认 7z/RAR 25,000；ZIP 500,000；`APTT_GPU_MIN` 可覆盖）。资格判定集中在 `Core/ExecutionRouter.IsGpuStageEligible` / `DecideStage`。
 
 ### 2.4 超时与失败
 
@@ -70,7 +70,7 @@
 | F5 | 先定位后下载，仅显式许可才调用安装器 | `HashcatInvariantTests.F5_*` |
 | F6 | 旧版 hashcat 可见报错并回退 | `HashcatInvariantTests.F6_*`、`HashcatInstallLocatorTests.RejectsTooOldCachedInstallWithVisibleReason` |
 | F7 | `-UseHashcat` 时字典阶段跳过快筛直接 GPU（失败回退 CPU） | `HashcatInvariantTests.F7_*` |
-| F8 | 多字典合并即使带 `-UseHashcat` 也不走 GPU | `HashcatInvariantTests.F8_*`、`Planner.IsGpuStageEligible` |
+| F8 | 多字典合并即使带 `-UseHashcat` 也不走 GPU | `HashcatInvariantTests.F8_*`、`ExecutionRouter.IsGpuStageEligible` |
 
 离线单测：`HashcatExportTests` / `Rar4HashExportTests` / `ZipHashExportTests` / `Rar4HeaderEncryptionTests` / `ZipPasswordEncodingTests` / `ZipCentralDirectoryTests` / `HashcatAdvisorTests` / `HashcatDictionaryTests` / `HashcatInstallTests`（部分受 `APTT_HASHCAT` 门控）/ `HashcatPreparationTests` / `HashcatRunnerParsingTests` / `HashcatBackendTests` / `HashcatInvariantTests`。
 需要真实 hashcat ≥ 8.1.0 的标定：`HashcatRunnerTests`、`HashcatCalibrationTests`（`APTT_HASHCAT` 门控，CI 自动跳过）。
