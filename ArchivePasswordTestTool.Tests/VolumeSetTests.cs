@@ -239,8 +239,10 @@ public sealed class VolumeSetTests : IDisposable
             timeoutMs: 15_000);
 
         Assert.Equal(1, exitCode);
-        // 控制台输出会按窗口宽度折行（CI 与本地宽度可能不同）：去掉空白后再比对区间文本
-        static string Squash(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+        // 控制台输出会按窗口宽度折行（CI 与本地宽度可能不同）：去掉 ANSI 与空白后再比对区间文本。
+        // CI runner 会带颜色输出，Spectre 折行时会在样式段落边界插入 reset/重开序列，
+        // 实测断在区间连接符之后，不先剥离 ANSI 就会把区间文本切成两段。
+        static string Squash(string text) => string.Concat(OutputText.StripAnsi(text).Where(c => !char.IsWhiteSpace(c)));
         static string EscapePreview(string text, int start, int length) => string.Concat(
             text.Skip(start).Take(length).Select(c => c < 0x20 || c > 0x7e ? $"\\u{(int)c:X4}" : c.ToString()));
         string squashed = Squash(output);
