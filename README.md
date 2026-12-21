@@ -143,7 +143,7 @@ ArchivePasswordTestTool.exe -D dict.txt -Rules leet -F secret.7z
 
 账本 `targets[].status` 取值：`found` / `not-found` / `skipped`（未加密）/ `password-mismatch` / `error` / `scanned`（`-Scan`）；`counts` 按同一口径汇总。未加密的包计为 `skipped`，**不算**「未命中」。
 
-续跑相关字段（Manifest v2）：顶层 `schemaVersion: 2` 与 `manifest`（`stageCatalogVersion`、`candidatePlanFingerprint`、`dictionarySetFingerprint`）；`targets[].targetIdentity`（整文件/分卷集合内容摘要）与 `volumes`（分卷清单：名 + 长度）；`stages[].stageId`（稳定阶段 ID）与 `inputFingerprint`（阶段输入指纹）；`targets[].resumed`（该目标本轮是按账本跳过的，仅在为 `true` 时写出）。旧的 `dictionaryFingerprint`（路径+长度+写入时刻短指纹）保留为兼容/展示字段，不再参与续跑判定。
+续跑相关字段（Manifest v2）：顶层 `schemaVersion: 2` 与 `manifest`（`stageCatalogVersion`、`candidatePlanFingerprint`、`dictionarySetFingerprint`）；`targets[].targetIdentity`（整文件/分卷集合内容摘要）与 `volumes`（分卷清单：名 + 长度）；`stages[].stageId`（稳定阶段 ID）与 `inputFingerprint`（阶段输入指纹）；`targets[].resumed`（该目标本轮是按账本跳过的，仅在为 `true` 时写出）。旧的 `dictionaryFingerprint`（路径+长度+写入时刻短指纹）保留为兼容/展示字段，不再参与续跑判定。可观测性可选字段（M10）：顶层 `runId`（本次会话任务关联 ID）、阶段级 `workerFailures` / `requeuedBatches` / `requeuedPasswords`（仅非零时写出，旧账本不受影响）；`-Log` 头部同样追加 `runId=`，异常计数非零时行尾追加键值列（前 8 列不变）。
 
 **断点只到「目标 × 阶段」**：不做逐密码偏移。候选生成不完全可复现（增量源依赖运行时参数、日期源依赖当前年份），逐候选续跑要额外落一套游标状态，收益不抵复杂度；阶段级的漏做面只是「该阶段重跑一次」。
 

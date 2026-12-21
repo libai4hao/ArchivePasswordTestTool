@@ -40,7 +40,7 @@ ArchivePasswordTestTool/
 ├─ Interop/          7-Zip 原生互操作：COM 契约与回调、库加载、格式检测（含前置杂数据扫描）、Windows API 汇集、
 │                    CPU 拓扑（CpuTopology）、内嵌 7z.dll 的提取（EmbeddedSevenZip）、
 │                    解压成员路径护栏（MemberPathGuard）、安全落盘原语（SafeExtraction：重解析点检查 /
-│                    staging 合并 / CREATE_NEW + 句柄级复核）、
+│                    staging 合并 / CREATE_NEW + 句柄级复核）、WorkerJobObject（worker 进程树 Job Object）、
 │                    SevenZipAesKeyDerivation / Rar4KeyDerivation（快筛用的 7zAES 与 RAR4 密钥派生，走 CNG）
 ├─ Proof/            在线共享防伪（PoW）：Argon2d / Blake2b / MemoryHardPow / MerkleCommitment、
 │                    PowSeed / ProofCanonical / ProofFormat / ProofMaterial（算法层）、
@@ -759,15 +759,16 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `LzmaDecoderTests` | LZMA1 原始流解码：liblzma 生成的内联向量，加多文件 7z 的头必须解成 well-formed 结构 |
 | `UpgradeTests` | 版本比较/节流/每版本只处置一次、下载门槛（认证元数据 + sha256 摘要）、候选地址顺序、自更新的退出时机（后台静默下载 → 备用屏退出后替换 → 重启标记只报版本号、不重跑）、打开发布页的地址只采信认证通道的 https `html_url`（未认证/非 https 一律回落硬编码发布页） |
 | `MultiProcessBatchSizeTests` | 每个工作进程至少分到一批活 |
-| `MultiProcessFailureTests` | worker 无回复退出按异常报错、收尾时重投队列不得残留（漏测不许报"未找到"） |
+| `MultiProcessFailureTests` | worker 无回复退出按异常报错、收尾时重投队列不得残留（漏测不许报"未找到"）；异常计数累计（`WorkerFailures`/`RequeuedBatches`/`RequeuedPasswords`） |
+| `WorkerJobObjectTests` | 进程树清理（M10）：`KILL_ON_JOB_CLOSE` Job Object 关闭后已分配子进程被内核终止（真实子进程故障注入） |
 | `DictionaryEncodingTests` | 字典编码探测（GBK/UTF-8/BOM/截断尾字符）与真实密码可读性 |
 | `ResultsWriterTests` | 结果文件密码行三态；保存询问按"已探测"而非"已加密"守卫；`-RedactPasswords` 下命中密码行与整份结果文件写 `<redacted>`（未找到/未加密语义行不变） |
 | `OnlineServiceTests` / `OnlineTransportTests` / `RedactionEndToEndTests` | 在线共享（opt-in）：只给 `-Api` 未给开关时零网络请求；`-OnlineLookup` 只查不回传、`-ShareFoundPassword` 才回传（PoW 可验）；`-NoQuery` 优先于 `-OnlineLookup`；非 http(s) 地址本地化告警且不发请求；3xx 不跟随（查询与回传两条路径，重定向目标零请求）；响应体超 64 KiB 拒绝；`-RedactPasswords` 下账本/运行日志/失败清单与 `-Resume` 跳过输出均不含明文（控制台仍显示），不加开关保持旧版明文落盘 |
-| `LedgerTests` / `ExitCodesTests` / `SelfCheckTests` | P1 自动化层：账本状态口径与计数（found/not-found/skipped/password-mismatch/error）、camelCase 字段契约、原子写无残留、逐包重写、`-Json` 参数校验；默认退出码逐条锁定（0 含未找到）与 `-StrictExitCodes` 四码矩阵（错误优先、跳过不计未命中）；自检行序与 `[check]` 前缀、dll 不可用回落内嵌、原因压单行 |
+| `LedgerTests` / `ExitCodesTests` / `SelfCheckTests` | P1 自动化层：账本状态口径与计数（found/not-found/skipped/password-mismatch/error）、camelCase 字段契约、原子写无残留、逐包重写、`-Json` 参数校验、可选 `runId` 与阶段 worker 异常计数（0/缺失省略，兼容旧账本）；默认退出码逐条锁定（0 含未找到）与 `-StrictExitCodes` 四码矩阵（错误优先、跳过不计未命中）；自检行序与 `[check]` 前缀、dll 不可用回落内嵌、原因压单行 |
 | `DictionaryPlannerTests` / `DictHistoryTests` | P2 字典治理：目录递归只收 `*.txt`、四档排序语义（given/name/size/hitrate）、去重、空目录报错；历史文件缺失/损坏不阻塞、runs/hits 速率、大小写不敏感、camelCase 无 BOM、无变更不落盘 |
 | `ArchiveSelectionTests` | P2 输入治理：通配与子串排除、大小写不敏感、`-Ext` 归一化与非法值、分卷按基础扩展名放行、目录扫描计入 `Excluded`、显式文件不受过滤、`-FileList` 注释/相对路径/缺失条目/空清单 |
 | `ConfigFileTests` | P2 配置：驼峰键与相对路径解析、未知键/坏 JSON/缺文件报错、CLI 覆盖配置、`dict`/`ext`/`exclude`/`fileList` 接线 |
-| `RunLogTests` | P2 日志：TSV 八字段、密码内制表符/换行不破坏行结构、汇总计数、跨写入器追加、UTF-8 无 BOM、父目录自动创建 |
+| `RunLogTests` | P2 日志：TSV 八字段、密码内制表符/换行不破坏行结构、汇总计数、跨写入器追加、UTF-8 无 BOM、父目录自动创建；可选头部 `runId=`、非零 worker 异常计数时行尾追加 `workerFailures=`/`requeuedPasswords=` 且前 8 列不变 |
 | `ResumeTests` / `ResumeIdentityTests` / `ResumeEndToEndTests` | P3 断点（Manifest v2）：只跳身份一致的 `found`、只跳 `not-found` 且指纹全匹配的 `Exhausted` 阶段（`Timeout`/`Error` 重跑）；反例集覆盖同长度同时间戳改字典内容、替换归档/替换分卷/缺卷、掩码/字符集/范围/增量/规则/内置库/effort 变化、阶段目录版本变化、旧账本与缺字段 fail-closed、任务清单/阶段输入失配；账本缺失/损坏降级、`-Resume` 缺 `-Json` 报错；端到端真跑两次进程，断言 `resumed`、`targetIdentity`、累计 `attempts`、阶段轨迹不丢 |
 | `ScanTests` / `BatchInputEndToEndTests` | P5/P2 端到端：`-Scan` 不测密码且账本 `status=scanned`、严格模式扫描错误 exit 3、`-Log` 可写；`-D` 目录、`-Ext`/`-Exclude` 过滤、`-FileList` 多条目、运行日志记录命中 |
 | `EmbeddedSevenZipTests` | 内嵌 `7z.dll` / 许可证存在性、提取落地尺寸、缓存复用、并发提取不互相踩踏 |

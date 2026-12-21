@@ -190,7 +190,7 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
   在交互确认处按 Ctrl+C 中断 → 130。
 - **`-Expect`/`-ExpectFile` 例外**：找到的密码与期望不一致时记 `PasswordMismatch` 并置退出码 **1**（仍会报出实际找到的密码）。
 - **`-StrictExitCodes`（可选）**：`0` 全部命中 / `1` 部分命中 / `2` 全部未命中（含全部跳过）/ `3` 参数、运行或期望校验错误。未加密的包计为 `skipped`，不参与命中统计。默认模式的语义**不变**——计划任务用它判断「任务是否执行完毕」，不能静默改。
-- **`-Json <路径>`**：账本每完成一个包整体重写一次（中断最多丢当前包）；`targets[].status` 取 `found / not-found / skipped / password-mismatch / error`，`counts` 按同一口径汇总，另含 `probe`（格式/加密/header/成员数/分卷/体积）与 `stages` 阶段明细。`-Resume` 用的两个字段见 [§15.5](#155--resume-断点续跑)。`-RedactPasswords` 时账本中的命中密码写 `<redacted>`（`-Resume` 整包跳过时控制台也显示占位符）。
+- **`-Json <路径>`**：账本每完成一个包整体重写一次（中断最多丢当前包）；`targets[].status` 取 `found / not-found / skipped / password-mismatch / error`，`counts` 按同一口径汇总，另含 `probe`（格式/加密/header/成员数/分卷/体积）与 `stages` 阶段明细。`-Resume` 用的两个字段见 [§15.5](#155--resume-断点续跑)。`-RedactPasswords` 时账本中的命中密码写 `<redacted>`（`-Resume` 整包跳过时控制台也显示占位符）。可选可观测性字段（M10）：顶层 `runId` 标识本次会话；阶段级 `workerFailures` / `requeuedBatches` / `requeuedPasswords` 仅在非零时写出，旧账本或正常阶段不出现这些键；`-Log` 头部有 `runId=`，异常计数非零时行尾追加 `workerFailures=` / `requeuedPasswords=` 键值列（前 8 列不变）。多进程 worker 已挂 Windows Job Object，主进程异常退出时会一并清理，不残留孤儿进程。
 
 ### 失败清单
 
