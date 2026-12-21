@@ -7,6 +7,13 @@ using System.Diagnostics;
 namespace ArchivePasswordTestTool
 {
     /// <summary>
+    /// 单次后端执行的归一结果。<see cref="Tested"/> 始终是「本次后端实际执行的物理尝试数」，
+    /// 回退重跑重复测过的候选也照样累加（与《USER_GUIDE》的“已测试是尝试数，不是去重后数量”一致）。
+    /// </summary>
+    internal readonly record struct BackendRun(
+        string? Found, long Tested, bool TimedOut, string Engine, MultiProcessStats? Stats = null);
+
+    /// <summary>
     /// 单阶段候选执行编排：按 <see cref="ExecutionRouter"/> 的路由选择快筛 / GPU / 多进程 / 线程后端，
     /// 并归一为 <see cref="StageOutcome"/>。执行期一次性状态（快筛提示、hashcat 导出缓存、GPU 提示）
     /// 在本实例生命周期内只触发一次；流程编排、续跑、结果与解压仍由外层负责。
@@ -67,7 +74,7 @@ namespace ArchivePasswordTestTool
             var watch = Stopwatch.StartNew();
             long? total = stage.Total;
             long countForPlan = total ?? long.MaxValue;
-            long testedOffset = 0;
+            long attempts = 0;
 
             bool wordlistStage = stage.FastFilterEligible && stage.Mask is null;
             bool maskStage = stage.Mask is not null;
@@ -108,7 +115,7 @@ namespace ArchivePasswordTestTool
                 }
 
                 Ui.WriteNote(Resources.FastFilterFallback);
-                testedOffset = fastTested;
+                attempts = fastTested;
             }
 
             using var cts = new CancellationTokenSource();
@@ -165,7 +172,6 @@ namespace ArchivePasswordTestTool
 
             using ICandidateCursor cursor = stage.Factory();
             string? found = null;
-            long tested = 0;
             bool timedOut = false;
             string engine = "threads";
             MultiProcessStats mpStats = MultiProcessStats.Empty;
@@ -176,46 +182,74 @@ namespace ArchivePasswordTestTool
                     ? gpuRunner.RunMask(export, info, mask, context, total, cts.Token, allowDownload)
                     : gpuRunner.RunDictionary(export, info, context, total, cts.Token, allowDownload);
 
-                found = result.Password;
-                tested = result.Tested;
-                engine = "gpu";
-
-                if (result.Attempt == HashcatAttempt.TimedOut)
-                {
-                    timedOut = true;
-                }
-                else if (result.Attempt is HashcatAttempt.Failed or HashcatAttempt.Unavailable)
+                BackendRun gpuRun = ResolveGpuRun(result, () =>
                 {
                     Ui.WriteWarning(string.Format(Resources.HashcatFailedFallback, result.Error ?? Resources.HashcatFailedGeneric));
                     using ICandidateCursor cpuCursor = stage.Factory();
                     var cpuPlan = planner.Plan(options.SevenZipDllPath, info, archivePath, countForPlan, gpuReady: false);
                     if (ExecutionRouter.ResolveCpuBackend(cpuPlan.Mode == ExecutionMode.MultiProcess) == CpuBackend.WorkerProcesses)
                     {
-                        (found, tested, timedOut, mpStats) = cpuRunner.RunMultiProcess(cpuCursor, total, cpuPlan.WorkerCount, cts.Token);
-                        engine = "multiprocess";
+                        var (cpuFound, cpuTested, cpuTimedOut, cpuStats) = cpuRunner.RunMultiProcess(
+                            cpuCursor, total, cpuPlan.WorkerCount, cts.Token);
+                        return new BackendRun(cpuFound, cpuTested, cpuTimedOut, "multiprocess", cpuStats);
                     }
-                    else
-                    {
-                        (found, tested, timedOut, _) = cpuRunner.RunThreaded(info, cpuCursor, total, cpuPlan.ThreadParallelism, cts.Token);
-                        engine = "threads";
-                    }
-                }
+
+                    var (threadFound, threadTested, threadTimedOut, _) = cpuRunner.RunThreaded(
+                        info, cpuCursor, total, cpuPlan.ThreadParallelism, cts.Token);
+                    return new BackendRun(threadFound, threadTested, threadTimedOut, "threads");
+                });
+
+                found = gpuRun.Found;
+                attempts += gpuRun.Tested;
+                timedOut = gpuRun.TimedOut;
+                engine = gpuRun.Engine;
+                mpStats = gpuRun.Stats ?? MultiProcessStats.Empty;
             }
             else if (mode == ExecutionMode.MultiProcess)
             {
-                (found, tested, timedOut, mpStats) = cpuRunner.RunMultiProcess(cursor, total, workerCount, cts.Token);
+                var (mpFound, mpTested, mpTimedOut, mpRunStats) = cpuRunner.RunMultiProcess(
+                    cursor, total, workerCount, cts.Token);
+                found = mpFound;
+                attempts += mpTested;
+                timedOut = mpTimedOut;
+                mpStats = mpRunStats;
                 engine = "multiprocess";
             }
             else
             {
-                (found, tested, timedOut, _) = cpuRunner.RunThreaded(info, cursor, total, threadParallelism, cts.Token);
+                var (threadFound, threadTested, threadTimedOut, _) = cpuRunner.RunThreaded(
+                    info, cursor, total, threadParallelism, cts.Token);
+                found = threadFound;
+                attempts += threadTested;
+                timedOut = threadTimedOut;
                 engine = "threads";
             }
 
             watch.Stop();
             StageStatus status = ExecutionRouter.ResolveStageStatus(found is not null, timedOut);
-            return new StageOutcome(stage.Name, status, tested + testedOffset, watch.Elapsed, found, engine,
+            return new StageOutcome(stage.Name, status, attempts, watch.Elapsed, found, engine,
                 stage.StageId, stage.InputFingerprint, mpStats.WorkerFailures, mpStats.RequeuedBatches, mpStats.RequeuedPasswords);
+        }
+
+        /// <summary>
+        /// GPU 尝试与 CPU 回退的统一归并：尝试数按「物理尝试次数」累加，
+        /// GPU 已执行一部分后失败回退时保留 GPU 的计数（不覆盖），再叠加 CPU 重跑的计数。
+        /// 超时（调用方取消）不回退 CPU；命中复核失败/不可用/运行失败才回退。
+        /// </summary>
+        internal static BackendRun ResolveGpuRun(HashcatSessionResult result, Func<BackendRun> runCpuFallback)
+        {
+            if (result.Attempt == HashcatAttempt.TimedOut)
+            {
+                return new BackendRun(result.Password, result.Tested, true, "gpu");
+            }
+
+            if (result.Attempt is HashcatAttempt.Failed or HashcatAttempt.Unavailable)
+            {
+                BackendRun cpu = runCpuFallback();
+                return cpu with { Tested = result.Tested + cpu.Tested };
+            }
+
+            return new BackendRun(result.Password, result.Tested, false, "gpu");
         }
     }
 }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ArchivePasswordTestTool.Properties;
 using ArchivePasswordTestTool.Tests.Infrastructure;
 
@@ -30,6 +31,8 @@ public sealed class FastFilterEndToEndTests : IDisposable
     private string HitDict => Path.Combine(dir, "hit.txt");
 
     private string MissDict => Path.Combine(dir, "miss.txt");
+
+    private string LedgerPath => Path.Combine(dir, "ledger.json");
 
     public FastFilterEndToEndTests(ITestOutputHelper output)
     {
@@ -121,11 +124,17 @@ public sealed class FastFilterEndToEndTests : IDisposable
     [Fact]
     public void FallbackFullDecodeRunsFullSweepAfterExhaustion()
     {
-        var (exitCode, text) = Run($"-F \"{ArchivePath}\" -D \"{MissDict}\" -NoExtract -NoFallback -FallbackFullDecode");
+        var (exitCode, text) = Run($"-F \"{ArchivePath}\" -D \"{MissDict}\" -Json \"{LedgerPath}\" -NoExtract -NoFallback -FallbackFullDecode");
 
         Assert.Equal(0, exitCode);
         Assert.True(Mentions(text, Resources.FastFilterFallback), "缺少「完整复核」的说明");
         Assert.DoesNotContain(TestDataFixture.CorrectPassword, text);
+
+        // 尝试数口径：快筛 40 条 + 完整解码 40 条 = 80 次物理尝试（回退不覆盖前一段的计数）
+        using JsonDocument ledger = JsonDocument.Parse(File.ReadAllText(LedgerPath));
+        JsonElement target = ledger.RootElement.GetProperty("targets")[0];
+        Assert.Equal("not-found", target.GetProperty("status").GetString());
+        Assert.Equal(80, target.GetProperty("attempts").GetInt64());
     }
 }
 
