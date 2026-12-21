@@ -12,7 +12,8 @@ ArchivePasswordTestTool/
 │                    FormatCapabilities（四种格式只读能力表：快筛/导出模式/截断/范围/proof/多进程/GPU 阈值/默认 effort）、
 │                    TestFailure（FailureKind）、FailureClassifier；规则见 docs/ARCHITECTURE.md，ArchitectureTests 守卫
 ├─ Configuration/    外部配置唯一入口：AppEnvironment（APTT_* 与 CI 环境变量名、动态读取与 PositiveInt / NonNegativeInt / IsSetToOne 类型化）、
-│                    ServiceEndpoints（在线服务默认地址 DefaultOnlineServiceUrl 与 IsOnlineServiceConfigured）
+│                    ServiceEndpoints（在线服务默认地址 DefaultOnlineServiceUrl 与 IsOnlineServiceConfigured）、
+│                    ResourceLimits（M12：线程/快筛/worker 并发上限、GPU 阈值覆盖与 30 秒预算判定的统一策略）
 ├─ Acceleration/     已退役的旧加速实现（仅保留 ZipAesHashReader 给阶梯默认档判定、VolumeReader 给截断检测；旧 GPU 流程已由 Hashcat/ 取代）
 ├─ Hashcat/          hashcat 后端：Export 8 模式导出（HashcatExporter + 7z/RAR4/RAR5/ZIP 导出器）、
 │                    Install 下载/解压/定位（HashcatInstaller / HashcatInstallLocator / ArchiveExtractor）、
@@ -53,7 +54,7 @@ ArchivePasswordTestTool/
 │                    Ladder（回退阶梯构建）、FailureLog（失败清单 JSONL）、
 │                    ArchiveEnumerator（文件/文件夹展开）、Planner（执行规划）、
 │                    MultiProcess（多进程主进程调度/重投/超时）、MultiProcessWorker（工作进程入口）、
-│                    MultiProcessProtocol（-Worker 行协议与回复 JSON）、ParallelismLimit（APTT_PARALLELISM 唯一口径）、
+│                    MultiProcessProtocol（-Worker 行协议与回复 JSON）、
 │                    VolumeSet（分卷命名唯一判据）、ArchiveTruncation / ZipTruncation / RarTruncation（7z / ZIP / RAR 截断检测）、
 │                    ArchiveChecks（开测前完整性检查 + 探测快照，测密与 -Scan 共用）、
 │                    ArchiveExtent（归档范围与 `[clean]` 拷贝）、ExpectAnswers（-ExpectFile 解析）、
@@ -640,7 +641,14 @@ GitHub 会为 Release 资产提供 digest（现网发布都带），缺失只出
 
 所有 `APTT_*` 与 `CI` 环境变量读取集中在 `Configuration/AppEnvironment.cs`（变量名与动态读取语义保持不变，
 业务模块不直接调用 `Environment.GetEnvironmentVariable`，由 `ArchitectureTests` 守卫）；优先级判断仍留在
-`OptionPolicies`、`ParallelismLimit` 等纯函数中，由 `OptionPriorityTests` / `InvariantTests` 锁定。
+`OptionPolicies` 等纯函数中，由 `OptionPriorityTests` / `InvariantTests` 锁定。
+
+并发与 GPU 资源上限口径统一在 `Configuration/ResourceLimits.cs`（M12）：`Planner` 线程模式用物理核数默认值、
+快筛与 `-Check` 用逻辑核数默认值，二者都由 `APTT_PARALLELISM` 只收紧不放大；`MultiProcess.ResolveWorkerCount` 经
+`ResourceLimits.WorkerCount` 统一「`APTT_WORKERS` 显式优先、否则逻辑核数、最后受总并发上限截断」；GPU 阈值覆盖
+（`APTT_GPU_MIN`，0 有效）与剩余预算 ≥ 30 秒判定也走同一策略对象。纯函数 `ApplyCap` / `ResolveWorkerCount` /
+`ResolveGpuMinPasswords` / `GpuBudgetAllows` 由 `ResourceLimitsTests` 锁定，不引入全局 `IResourceGovernor` 抽象
+（当前逐包串行，没有多归档并发预算场景）。
 
 ### 在线共享防伪（PoW）
 
