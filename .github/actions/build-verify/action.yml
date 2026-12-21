@@ -54,9 +54,11 @@ inputs:
 runs:
   using: composite
   steps:
+    # --locked-mode：packages.lock.json 与 csproj 不一致（依赖被改动却忘了更新锁文件）时直接失败，
+    # 防止 CI 在无人察觉的情况下解析到不同的传递依赖。
     - name: Restore
       shell: pwsh
-      run: dotnet restore ArchivePasswordTestTool.sln
+      run: dotnet restore ArchivePasswordTestTool.sln --locked-mode
 
     # 版本号由 AppVersion/AppVersionType 注入（见主项目 csproj），源码里没有版本常量。
     # RequireEmbeddedSevenZip=true：内嵌 7z.dll 拿不到时直接失败。
@@ -96,6 +98,11 @@ runs:
         dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj `
           -c Release --no-build `
           --logger "trx;LogFileName=test-results.trx"
+
+        # ProofServer 只是本机参考实现（禁止公网部署），但其逻辑同样受 CI 门禁保护
+        dotnet test tools\ProofServer.Tests\ProofServer.Tests.csproj `
+          -c Release --no-build `
+          --logger "trx;LogFileName=proofserver-test-results.trx"
 
     # 行为契约门禁：M0 采集的 6 个 CLI 场景（退出码、归一化输出、账本/日志/产物清单）
     # 必须与 docs/baseline/cli 逐文件一致；-Check 中的 hashcat/CPU 等环境值已归一化。

@@ -1,3 +1,4 @@
+using System.Text;
 using ArchivePasswordTestTool.Candidates;
 using ArchivePasswordTestTool.Tests.Infrastructure;
 
@@ -98,6 +99,49 @@ public sealed class FastFilterTests : IDisposable
         ZipCryptoArchiveWriter.CreateStoredCrypto(path, "blob.bin", JpegPayload, PasswordBytes);
 
         Assert.Null(PasswordProbeFactory.TryCreate(path, OpenInfo(path)));
+    }
+
+    /// <summary>
+    /// 明文比签名还短：正确密码解出来也不可能命中魔数，「没命中」说明不了密码错——
+    /// 必须不建探针、交回完整解码（否则短文件里放对密码也会被静默排除）。
+    /// </summary>
+    [Fact]
+    public void ContentShorterThanSignatureHasNoProbe()
+    {
+        string path = SamplePath;
+        ZipCryptoArchiveWriter.CreateStoredCrypto(path, "photo.jpg", [1], PasswordBytes);
+
+        Assert.Null(PasswordProbeFactory.TryCreate(path, OpenInfo(path)));
+    }
+
+    /// <summary>
+    /// 记录启发式边界（不是缺陷回归，而是显式约定）：内容与扩展名不符时探针仍会建立，
+    /// 且正确密码也会得到 NoMatch。调用方必须据此把「整份字典被签名否决」标成不确定。
+    /// </summary>
+    [Fact]
+    public void MismatchedContentMissesCorrectPassword()
+    {
+        string path = SamplePath;
+        byte[] text = Encoding.ASCII.GetBytes("plain text content that is not a JPEG image at all, padded long enough");
+        ZipCryptoArchiveWriter.CreateStoredCrypto(path, "photo.jpg", text, PasswordBytes);
+
+        IPasswordProbe? probe = PasswordProbeFactory.TryCreate(path, OpenInfo(path));
+
+        Assert.NotNull(probe);
+        Assert.Equal(PasswordProbeResult.NoMatch, probe!.Probe("Correct123!"));
+    }
+
+    /// <summary>签名判定所需的最短明文前缀取「最远检查落点」，空明文/短前缀不可能被误判</summary>
+    [Fact]
+    public void RequiredPrefixLengthCoversFarthestCheck()
+    {
+        foreach (string name in new[] { "photo.jpg", "video.mp4", "image.png", "doc.pdf", "archive.zip" })
+        {
+            ContentSignature? signature = ContentSignature.ForFileName(name);
+            Assert.NotNull(signature);
+            Assert.True(signature!.RequiredPrefixLength > 0, name);
+            Assert.True(signature.RequiredPrefixLength <= 16, name);
+        }
     }
 
     /// <summary>压缩条目（deflate）不适用：错误密码在 inflate 首个块就失败，完整解密本来就快，快筛只是额外开销</summary>

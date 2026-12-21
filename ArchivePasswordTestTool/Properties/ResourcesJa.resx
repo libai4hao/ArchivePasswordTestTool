@@ -214,6 +214,9 @@
   <data name="PasswordNotFound" xml:space="preserve">
     <value>正しい解凍パスワードが見つかりませんでした！</value>
   </data>
+  <data name="PasswordNotFoundInconclusive" xml:space="preserve">
+    <value>パスワード未検出（形式シグネチャによる高速フィルタで除外。完全復号は未実施で結果は未確定。-FallbackFullDecode で再確認）</value>
+  </data>
   <data name="ArchiveNotEncrypted" xml:space="preserve">
     <value>{0} は暗号化されたアーカイブではありません。</value>
   </data>

@@ -391,7 +391,7 @@ namespace ArchivePasswordTestTool
         /// <summary>
         /// 该目标上一轮「未找到」时，可信任的已完成阶段：StageId → 阶段输入指纹。
         /// 任务级校验不通过、旧账本、归档身份不一致、上一轮不是 not-found、
-        /// 阶段缺 StageId/输入指纹或不是 Exhausted，一律不返回（全部重跑）。
+        /// 阶段缺 StageId/输入指纹或不是 Exhausted / ExhaustedBySignature，一律不返回（全部重跑）。
         /// 调用方仍需把每个 StageId 对应的输入指纹与<b>本轮</b>阶段的输入指纹逐一比对。
         /// </summary>
         public IReadOnlyDictionary<string, string> CompletedStages(string archivePath, ArchiveIdentity? identity)
@@ -410,8 +410,12 @@ namespace ArchivePasswordTestTool
             var completed = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (LedgerStage stage in previous.Stages)
             {
-                // 只认 Exhausted：Timeout 是预算截断、Error 是半途失败，都不算跑完
-                if (string.Equals(stage.Status, nameof(StageStatus.Exhausted), StringComparison.Ordinal)
+                // 只认 Exhausted / ExhaustedBySignature：Timeout 是预算截断、Error 是半途失败，都不算跑完。
+                // ExhaustedBySignature 同样是对整个阶段输入跑完后的结论，可复用；若本轮改用
+                // -FallbackFullDecode，候选计划指纹变化会让 StagesUsable 失效，不会误跳过。
+                bool settled = string.Equals(stage.Status, nameof(StageStatus.Exhausted), StringComparison.Ordinal)
+                    || string.Equals(stage.Status, nameof(StageStatus.ExhaustedBySignature), StringComparison.Ordinal);
+                if (settled
                     && !string.IsNullOrEmpty(stage.StageId)
                     && !string.IsNullOrEmpty(stage.InputFingerprint))
                 {

@@ -214,6 +214,9 @@
   <data name="PasswordNotFound" xml:space="preserve">
     <value>未找到正确的解压密码！</value>
   </data>
+  <data name="PasswordNotFoundInconclusive" xml:space="preserve">
+    <value>未找到密码（仅按格式签名快筛排除，未逐条完整解密，结论不确定；加 -FallbackFullDecode 可复核）</value>
+  </data>
   <data name="ArchiveNotEncrypted" xml:space="preserve">
     <value>{0} 不是加密的压缩包。</value>
   </data>

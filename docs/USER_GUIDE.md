@@ -39,7 +39,7 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 | `-NoGpu` | 禁用 GPU/hashcat 加速（优先级最高；等同 `-NoHashcat`） | 自动探测 |
 | `-NoHashcat` | 禁用 hashcat 后端（与 `-NoGpu` 同义，优先级高于 `-UseHashcat`） | 关闭 |
 | `-UseHashcat` | 显式要求 hashcat GPU 后端：字典型阶段跳过快筛直接 GPU（失败回退 CPU）；无可用安装时允许自动下载 hashcat；与 `APTT_GPU=0` 同时给出时以本参数为准；同时给 `-NoGpu`/`-NoHashcat` 时仍禁用 | 关闭 |
-| `-Json <路径>` | 结构化账本（JSON），每完成一个包整体重写；与 `[results].txt` 并存 | 不写 |
+| `-Json <路径>` | 结构化账本（JSON）；≤200 个目标时每完成一个包整体重写，>200 个目标时每 25 个目标或每 5 秒落盘一次（结束时强制落盘） | 不写 |
 | `-Resume` | 按账本续跑：已找到的目标整包跳过，已跑完的阶段不重跑（需配 `-Json`，见 [§15.5](#155--resume-断点续跑)） | 关闭 |
 | `-Check` | 只检查运行环境（7z.dll / hashcat / CPU / 语言），不测试任何包、不写结果文件与账本；输出以 `[check]` 开头 | 无 |
 
@@ -87,7 +87,7 @@ ArchivePasswordTestTool.exe -D PasswordDictionary.txt -F secret.7z
 
 **安全落盘（staging）流程**：
 
-1. 目标路径（含所有已存在的祖先层）逐层检查 junction/符号链接——发现重解析点直接拒绝（`已阻止解压：目标路径上存在重解析点…`），不创建任何目录；保存目录在 junction 下同样被拦。
+1. 目标路径（含所有已存在的祖先层）逐层检查 junction/符号链接——发现重解析点直接拒绝（`已阻止解压：目标路径上存在重解析点…`），不创建任何目录；保存目录在 junction 下同样被拦。属性查询采用 **fail-closed**：除「文件/路径不存在」外的任何错误（无权限、网络路径不可达等）都按「无法确认是否安全」处理并拒绝解压，而不是当作普通目录放行。
 2. 真实解压先落到目标同级的新建唯一目录 `.<压缩包名>.aptt-staging-<随机>`：文件以 `CREATE_NEW + FILE_FLAG_OPEN_REPARSE_POINT` 打开（绝不覆盖、不跟随链接），打开后按句柄复核真实落盘路径必须仍在 staging 内；每个成员结束后立刻关闭句柄；文件数、单文件大小、总字节（声明大小与实际写出字节双重检查）、路径深度（默认 64）与路径长度（默认 1024）超限即整包失败。
 3. 全部成员成功后才合并进目标目录：合并前再次复核目标路径无重解析点，已存在的重解析点文件/目录一律拒绝覆盖；`-Overwrite` 只覆盖普通文件并保留目录里的无关文件。
 4. 任何一步失败都会清理 staging（目标目录保持原样；仅 `-Overwrite` 合并阶段中途失败时已合并的文件无法回滚，错误会明确上报）。
@@ -190,7 +190,7 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
   在交互确认处按 Ctrl+C 中断 → 130。
 - **`-Expect`/`-ExpectFile` 例外**：找到的密码与期望不一致时记 `PasswordMismatch` 并置退出码 **1**（仍会报出实际找到的密码）。
 - **`-StrictExitCodes`（可选）**：`0` 全部命中 / `1` 部分命中 / `2` 全部未命中（含全部跳过）/ `3` 参数、运行或期望校验错误。未加密的包计为 `skipped`，不参与命中统计。默认模式的语义**不变**——计划任务用它判断「任务是否执行完毕」，不能静默改。
-- **`-Json <路径>`**：账本每完成一个包整体重写一次（中断最多丢当前包）；`targets[].status` 取 `found / not-found / skipped / password-mismatch / error`，`counts` 按同一口径汇总，另含 `probe`（格式/加密/header/成员数/分卷/体积）与 `stages` 阶段明细。`-Resume` 用的两个字段见 [§15.5](#155--resume-断点续跑)。`-RedactPasswords` 时账本中的命中密码写 `<redacted>`（`-Resume` 整包跳过时控制台也显示占位符）。可选可观测性字段（M10）：顶层 `runId` 标识本次会话；阶段级 `workerFailures` / `requeuedBatches` / `requeuedPasswords` 仅在非零时写出，旧账本或正常阶段不出现这些键；`-Log` 头部有 `runId=`，异常计数非零时行尾追加 `workerFailures=` / `requeuedPasswords=` 键值列（前 8 列不变）。多进程 worker 已挂 Windows Job Object，主进程异常退出时会一并清理，不残留孤儿进程。
+- **`-Json <路径>`**：账本 ≤200 个目标时每完成一个包整体重写一次（中断最多丢当前包）；>200 个目标时自动节流为每 25 个目标或每 5 秒落盘一次，批次结束/正常退出时强制落盘（异常中断最多丢最后不足 25 个目标，重跑幂等）；`targets[].status` 取 `found / not-found / skipped / password-mismatch / error`，`counts` 按同一口径汇总，另含 `probe`（格式/加密/header/成员数/分卷/体积）与 `stages` 阶段明细。`-Resume` 用的两个字段见 [§15.5](#155--resume-断点续跑)。`-RedactPasswords` 时账本中的命中密码写 `<redacted>`（`-Resume` 整包跳过时控制台也显示占位符）。可选可观测性字段（M10）：顶层 `runId` 标识本次会话；阶段级 `workerFailures` / `requeuedBatches` / `requeuedPasswords` 仅在非零时写出，旧账本或正常阶段不出现这些键；`-Log` 头部有 `runId=`，异常计数非零时行尾追加 `workerFailures=` / `requeuedPasswords=` 键值列（前 8 列不变）。多进程 worker 已挂 Windows Job Object，主进程异常退出时会一并清理，不残留孤儿进程。
 
 ### 失败清单
 
@@ -217,6 +217,8 @@ ArchivePasswordTestTool.exe -Builtin common -Builtin keyboard -F secret.7z
 文件内容签名即可判错，且不跳过任何候选。本仓实测 7z 256 MB 9.9×（64 MB 3.5×）、RAR4 256 MB 7.7×
 （64 MB 2.1×），比值随文件增大而上升；ZipCrypto 这一档只有约 1.1×，RAR5 不在快筛范围内
 （数字与适用边界见开发文档「快速判错」）。除了这条，「CPU 上快 100 倍」仍意味着少测候选或没做真实验证。
+
+**快筛后「未找到」有确定与不确定两种**：快筛按文件签名排除整个字典时，结果面板/汇总用黄色 `!` 标出「未找到（快筛按签名排除，未完整验证）」，账本中对应阶段状态为 `exhaustedBySignature`、目标带 `inconclusive: true`；这**不是**「字典一定没有正确密码」——若归档的扩展名与实际内容不符（例如文本冒名 `.mp4`），可能漏判。可加 `-FallbackFullDecode` 强制完整复核，或设 `APTT_NO_FAST_FILTER=1` 关闭快筛。
 
 ### 明确的限制
 
@@ -363,6 +365,24 @@ ArchivePasswordTestTool.exe -D dict.txt -F a.7z -F D:\archives -F b.zip
 `-Api` 只接受 http(s) 地址，非法地址直接拒绝并提示；客户端不跟随重定向，响应体上限 64 KiB。
 
 > **旧版迁移**：旧版默认开启查询与回传；升级后请按需显式加 `-OnlineLookup` / `-ShareFoundPassword`。
+
+### 11.1 网络行为与隐私
+
+**在线共享默认关闭 ≠ 程序完全不联网：更新检查是唯一默认启用的联网行为。** 全部出网点如下：
+
+| 网络行为 | 默认状态 | 触发条件 | 外发/下载内容 | 完全关闭方式 |
+|---|---|---|---|---|
+| GitHub 更新检查 | **Release 启用**，1 小时最多一次 | 批任务启动时后台发起；**重定向输入（脚本/CI/管道）也会发起** | 常规 HTTPS 请求仓库 release 元数据，无账号数据 | `APTT_NO_UPGRADE_CHECK=1` |
+| 更新包下载 / 自动替换 | 按条件 | 仅 Release 正式版 + 交互终端（输入未重定向）+ 标准 TLS 认证成功 + 资产带 sha256 并通过校验；本次运行结束后替换并重启一次 | 从 GitHub 下载新 exe 到 `%LOCALAPPDATA%\ArchivePasswordTestTool\` | `APTT_NO_UPGRADE_CHECK=1`（或重定向输入 / 开发版 0.0.0） |
+| 空 SNI 降级检查 | 仅标准 TLS 失败时 | 降级通道只用于提示「发现新版本」，**不会下载或自动替换** | 同上（版本元数据） | `APTT_NO_UPGRADE_CHECK=1` |
+| 在线密码查询 | **关闭** | 仅显式 `-OnlineLookup` 且 `-Api` 非占位地址 | 验证材料 id（由 ≤1 MiB 头 + ≤1056 B 样本算出）与 id 查询串 | 去掉开关或 `-NoQuery` |
+| 找到密码回传 | **关闭** | 仅显式 `-ShareFoundPassword`，且本地找到、不是来自在线缓存 | 验证材料（header/sample 的 base64）+ **明文密码** + PoW + result | 去掉开关或 `-NoReport` |
+| Hashcat 下载 | 按使用触发 | 交互终端同意下载提议，或显式 `-UseHashcat` 且缓存缺失 | 从 GitHub 下载 hashcat 发行包 | 不做交互同意、不加 `-UseHashcat`、预置缓存或 `-NoGpu` |
+| 构建期工具下载 | 仅构建时 | 7z.dll / UPX / resvg 本地缺失 | 构建机从 GitHub 下载并按 `tools/manifest.json` 校验 SHA-256 | 离线预置 `tools/` |
+
+- `APTT_NO_UPGRADE_CHECK=1` 只关更新检查（含下载/替换），不关 hashcat 下载与在线共享；在线共享用 `-NoQuery -NoReport`（或去掉开关）关闭。
+- 更新检查状态（上次检查时间戳、已提示版本）保存在 `%LOCALAPPDATA%\ArchivePasswordTestTool\config.json`，不写程序目录。
+- 在线共享的完整协议、PoW 成本与信任边界见 [ONLINE-SHARE-PROOF.md](ONLINE-SHARE-PROOF.md)；`-RedactPasswords` 控制落盘密码是否脱敏。
 
 ## 12. 环境变量
 

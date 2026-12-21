@@ -49,7 +49,8 @@ namespace ArchivePasswordTestTool
         string TargetIdentity = "",
         IReadOnlyList<LedgerVolume>? Volumes = null,
         IReadOnlyCollection<string>? SkippedStageIds = null,
-        FailureKind FailureKind = FailureKind.None)
+        FailureKind FailureKind = FailureKind.None,
+        bool Inconclusive = false)
     {
         public static TestOutcome Failed(string archivePath, string error, FailureKind kind = FailureKind.None) =>
             new(archivePath, false, true, null, 0, TimeSpan.Zero, string.Empty, error, FailureKind: kind);
@@ -256,7 +257,8 @@ namespace ArchivePasswordTestTool
                 dictionary?.DisplayPath ?? "(generated)",
                 foundPassword,
                 ladderWatch.Elapsed,
-                testedCount);
+                testedCount,
+                IsInconclusive());
 
             if (string.IsNullOrEmpty(foundPassword))
             {
@@ -439,7 +441,31 @@ namespace ArchivePasswordTestTool
                 Probe: probe,
                 TargetIdentity: job.Identity?.Fingerprint ?? string.Empty,
                 Volumes: job.Identity?.Volumes,
-                SkippedStageIds: skippedStageIds.Count > 0 ? [.. skippedStageIds] : null);
+                SkippedStageIds: skippedStageIds.Count > 0 ? [.. skippedStageIds] : null,
+                Inconclusive: IsInconclusive());
+        }
+
+        /// <summary>
+        /// 结论是否「不确定」：没找到密码，且阶梯是因为快筛按格式签名否决整份字典而结束的
+        /// （对应阶段状态 <see cref="StageStatus.ExhaustedBySignature"/>）。这类结果不是
+        /// 逐条完整解密后的「确认没有」，而是启发式排除，输出与账本都必须能区分出来。
+        /// </summary>
+        private bool IsInconclusive()
+        {
+            if (!string.IsNullOrEmpty(foundPassword) || ladderStatus != StageStatus.Exhausted)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < stageOutcomes.Count; i++)
+            {
+                if (stageOutcomes[i].Status == StageStatus.ExhaustedBySignature)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void ComputeArchiveHash()

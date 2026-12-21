@@ -132,6 +132,12 @@ namespace ArchivePasswordTestTool
                     return null;
                 }
 
+                // 明文比签名还短时不能拿「没命中」判错：放弃快筛，交回完整解码
+                if (file.UnpackSize < (ulong)signature.RequiredPrefixLength)
+                {
+                    return null;
+                }
+
                 if (file.DataOffset + BlockSize > stream.Length)
                 {
                     return null;

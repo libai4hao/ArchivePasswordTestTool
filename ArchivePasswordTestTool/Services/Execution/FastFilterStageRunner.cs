@@ -25,7 +25,10 @@ namespace ArchivePasswordTestTool
             this.verifier = verifier;
         }
 
-        public (string? Found, long Tested) Run(
+        /// <summary>快筛阶段结果：命中密码、快筛判定条数、以及交给 7-Zip 确认的候选数</summary>
+        internal readonly record struct FastFilterRunResult(string? Found, long Tested, int Confirmed);
+
+        public FastFilterRunResult Run(
             LadderStage stage, ArchiveInfo info, IPasswordProbe probe, long? total, IStageProgress progress)
         {
             if (!noted)
@@ -40,6 +43,7 @@ namespace ArchivePasswordTestTool
             // 仍受 APTT_PARALLELISM 总并发上限约束（口径统一在 ResourceLimits）
             int parallelism = ResourceLimits.LogicalParallelism;
             long tested = 0;
+            int confirmed = 0;
             string? found = null;
 
             using ICandidateCursor cursor = stage.Factory();
@@ -58,6 +62,7 @@ namespace ArchivePasswordTestTool
                         .Concat(result.Unsupported)
                         .Distinct(StringComparer.Ordinal))
                     {
+                        confirmed++;
                         if (verifier.ConfirmCandidate(info, candidate))
                         {
                             found = candidate;
@@ -73,7 +78,7 @@ namespace ArchivePasswordTestTool
                 }
             });
 
-            return (found, Interlocked.Read(ref tested));
+            return new FastFilterRunResult(found, Interlocked.Read(ref tested), confirmed);
         }
     }
 }

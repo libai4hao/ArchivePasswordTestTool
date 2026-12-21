@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using ArchivePasswordTestTool.Tests.Infrastructure;
 
 namespace ArchivePasswordTestTool.Tests;
@@ -140,6 +141,34 @@ public sealed class Rar4FastFilterTests
         Assert.Null(Rar4StoreProbe.TryCreate(sample.Path, sample.Info));
     }
 
+    /// <summary>明文比签名还短：正确密码也不可能命中，「没命中」不能判错 → 不建探针</summary>
+    [Fact]
+    public void PayloadShorterThanSignatureIsNotEligible()
+    {
+        using var sample = new SyntheticRar4(EntryName, [1, 2, 3], CorrectPassword, FixedSalt);
+
+        Assert.Null(Rar4StoreProbe.TryCreate(sample.Path, sample.Info));
+    }
+
+    /// <summary>
+    /// 记录启发式边界：内容与扩展名不符（文本冒名 .mp4）时探针仍建立，正确密码也得到 NoMatch。
+    /// 调用方必须把「整份字典被签名否决」标成不确定，而不是确认未找到。
+    /// </summary>
+    [Fact]
+    public void MismatchedContentMissesCorrectPassword()
+    {
+        using var sample = new SyntheticRar4(
+            EntryName,
+            Encoding.ASCII.GetBytes("plain text masquerading as an mp4 file, long enough to cover the header"),
+            CorrectPassword,
+            FixedSalt);
+
+        var probe = Rar4StoreProbe.TryCreate(sample.Path, sample.Info);
+
+        Assert.NotNull(probe);
+        Assert.Equal(PasswordProbeResult.NoMatch, probe!.Probe(CorrectPassword));
+    }
+
     /// <summary>非 RAR4 格式（如 7z）不被误判为可快速判错</summary>
     [Fact]
     public void OtherFormatsAreNotEligible()
@@ -227,6 +256,66 @@ public sealed class Rar4FastFilterTests
         finally
         {
             File.Delete(dictPath);
+        }
+    }
+
+    /// <summary>
+    /// 端到端假阴性回归（RAR4 变体）：文本内容冒名 Sample.mp4，正确密码在字典里。
+    /// 默认快筛否决 → 结果标成不确定；-FallbackFullDecode 走完整解码后由 7-Zip 真正解出密码。
+    /// </summary>
+    [Fact]
+    public void EndToEndMismatchedContentIsInconclusiveByDefaultAndFoundWithFallback()
+    {
+        using var sample = new SyntheticRar4(
+            EntryName,
+            Encoding.ASCII.GetBytes("plain text masquerading as an mp4 file, long enough to cover the header"),
+            CorrectPassword,
+            FixedSalt);
+
+        string dictPath = Path.ChangeExtension(sample.Path, ".txt");
+        File.WriteAllLines(dictPath, ["wrong1", "wrong2", CorrectPassword, "wrong3"]);
+        string dir = Path.GetDirectoryName(sample.Path)!;
+        string defaultLedger = Path.Combine(dir, "rar4-mismatch-default.json");
+        string fallbackLedger = Path.Combine(dir, "rar4-mismatch-fallback.json");
+
+        try
+        {
+            var (defaultExit, defaultText) = TestProcessRunner.RunTool(
+                $"-D \"{dictPath}\" -F \"{sample.Path}\" -NoQuery -NoReport -NoExtract -NoFallback -Json \"{defaultLedger}\"");
+            Assert.Equal(0, defaultExit);
+            Assert.DoesNotContain(CorrectPassword, defaultText);
+            using (JsonDocument ledger = JsonDocument.Parse(File.ReadAllText(defaultLedger)))
+            {
+                JsonElement target = ledger.RootElement.GetProperty("targets")[0];
+                Assert.Equal("not-found", target.GetProperty("status").GetString());
+                Assert.True(target.GetProperty("inconclusive").GetBoolean());
+                Assert.Equal("ExhaustedBySignature", target.GetProperty("stages")[0].GetProperty("status").GetString());
+                Assert.Equal(1, ledger.RootElement.GetProperty("counts").GetProperty("inconclusive").GetInt32());
+            }
+
+            var (fallbackExit, fallbackText) = TestProcessRunner.RunTool(
+                $"-D \"{dictPath}\" -F \"{sample.Path}\" -NoQuery -NoReport -NoExtract -NoFallback -Json \"{fallbackLedger}\" -FallbackFullDecode");
+            Assert.Equal(0, fallbackExit);
+            Assert.Contains(CorrectPassword, fallbackText);
+            using (JsonDocument ledger = JsonDocument.Parse(File.ReadAllText(fallbackLedger)))
+            {
+                JsonElement target = ledger.RootElement.GetProperty("targets")[0];
+                Assert.Equal("found", target.GetProperty("status").GetString());
+                Assert.True(target.GetProperty("stages")[0].GetProperty("fastFilterFallback").GetBoolean());
+            }
+        }
+        finally
+        {
+            foreach (string path in new[] { dictPath, defaultLedger, fallbackLedger })
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (IOException)
+                {
+                }
+            }
         }
     }
 

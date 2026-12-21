@@ -135,6 +135,97 @@ public sealed class FastFilterEndToEndTests : IDisposable
         JsonElement target = ledger.RootElement.GetProperty("targets")[0];
         Assert.Equal("not-found", target.GetProperty("status").GetString());
         Assert.Equal(80, target.GetProperty("attempts").GetInt64());
+
+        // 完整解码回退过：账本可区分「快筛 40 + 完整解码 40」与纯快筛否决
+        JsonElement stage = target.GetProperty("stages")[0];
+        Assert.True(stage.GetProperty("fastFilterFallback").GetBoolean());
+        Assert.Equal(40, stage.GetProperty("fastFilterTested").GetInt64());
+        Assert.Equal(40, stage.GetProperty("fullDecodeTested").GetInt64());
+        Assert.False(target.TryGetProperty("inconclusive", out _));
+    }
+
+    /// <summary>
+    /// 假阴性链路的端到端回归：文本内容冒名 photo.jpg，正确密码在字典里。
+    /// 默认路径快筛会把整份字典判掉——结果必须显式标成「不确定」而不是普通的「未找到」，
+    /// 账本（inconclusive / ExhaustedBySignature / 快筛与完整解码计数）要能区分，
+    /// 而 -FallbackFullDecode 才能真正跑完整解码把密码找回来。
+    /// </summary>
+    [Fact]
+    public void MismatchedContentIsInconclusiveByDefaultAndFoundWithFallback()
+    {
+        string mismatched = Path.Combine(dir, "mismatched.zip");
+        ZipCryptoArchiveWriter.CreateStoredCrypto(
+            mismatched, "photo.jpg", System.Text.Encoding.ASCII.GetBytes("plain text, not a real JPEG, padded long enough for a block"), "Correct123!"u8);
+
+        string defaultLedger = Path.Combine(dir, "mismatched-default.json");
+        string fallbackLedger = Path.Combine(dir, "mismatched-fallback.json");
+
+        // ① 默认：快筛否决整份字典 → 退出码仍 0，但不是「确认没有」而是不确定结论
+        var (exitCode, text) = Run(
+            $"-F \"{mismatched}\" -D \"{HitDict}\" -NoExtract -NoFallback -NoQuery -NoReport -Json \"{defaultLedger}\"");
+
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain(TestDataFixture.CorrectPassword, text);
+        Assert.True(Mentions(text, Resources.PasswordNotFoundInconclusive), "缺少「结论不确定」的文案");
+        Assert.True(Mentions(text, Resources.FastFilterExhausted), "缺少「按签名排除」的说明");
+
+        using (JsonDocument ledger = JsonDocument.Parse(File.ReadAllText(defaultLedger)))
+        {
+            JsonElement root = ledger.RootElement;
+            Assert.Equal(1, root.GetProperty("counts").GetProperty("notFound").GetInt32());
+            Assert.Equal(1, root.GetProperty("counts").GetProperty("inconclusive").GetInt32());
+            JsonElement target = root.GetProperty("targets")[0];
+            Assert.Equal("not-found", target.GetProperty("status").GetString());
+            Assert.True(target.GetProperty("inconclusive").GetBoolean());
+            JsonElement stage = target.GetProperty("stages")[0];
+            Assert.Equal("ExhaustedBySignature", stage.GetProperty("status").GetString());
+            Assert.Equal("fastfilter", stage.GetProperty("engine").GetString());
+            Assert.Equal(41, stage.GetProperty("fastFilterTested").GetInt64());
+            Assert.False(stage.TryGetProperty("fullDecodeTested", out _));
+            Assert.False(stage.TryGetProperty("fastFilterFallback", out _));
+        }
+
+        // ② -FallbackFullDecode：快筛否决后真正逐条完整解码，把正确密码找回来
+        var (fallbackExit, fallbackText) = Run(
+            $"-F \"{mismatched}\" -D \"{HitDict}\" -NoExtract -NoFallback -NoQuery -NoReport -Json \"{fallbackLedger}\" -FallbackFullDecode");
+
+        Assert.Equal(0, fallbackExit);
+        Assert.Contains(TestDataFixture.CorrectPassword, fallbackText);
+
+        using (JsonDocument ledger = JsonDocument.Parse(File.ReadAllText(fallbackLedger)))
+        {
+            JsonElement root = ledger.RootElement;
+            Assert.Equal(0, root.GetProperty("counts").GetProperty("notFound").GetInt32());
+            Assert.False(root.GetProperty("counts").TryGetProperty("inconclusive", out _));
+            JsonElement target = root.GetProperty("targets")[0];
+            Assert.Equal("found", target.GetProperty("status").GetString());
+            Assert.Equal("Correct123!", target.GetProperty("password").GetString());
+            Assert.False(target.TryGetProperty("inconclusive", out _));
+            JsonElement stage = target.GetProperty("stages")[0];
+            Assert.Equal("Found", stage.GetProperty("status").GetString());
+            Assert.Equal(41, stage.GetProperty("fastFilterTested").GetInt64());
+            Assert.True(stage.GetProperty("fastFilterFallback").GetBoolean());
+            Assert.InRange(stage.GetProperty("fullDecodeTested").GetInt64(), 1, 41);
+            Assert.Equal(
+                target.GetProperty("attempts").GetInt64(),
+                stage.GetProperty("fastFilterTested").GetInt64() + stage.GetProperty("fullDecodeTested").GetInt64());
+        }
+    }
+
+    /// <summary>内容比签名短时不建探针：默认路径直接走完整解码，不会出现快筛提示，也不会假阴性</summary>
+    [Fact]
+    public void ShortContentSkipsFastFilterAndFindsPassword()
+    {
+        string tiny = Path.Combine(dir, "tiny.zip");
+        ZipCryptoArchiveWriter.CreateStoredCrypto(tiny, "tiny.jpg", [1], "Correct123!"u8);
+        string dict = Path.Combine(dir, "tiny-dict.txt");
+        File.WriteAllLines(dict, ["wrongpass0", "Correct123!", "wrongpass1"]);
+
+        var (exitCode, text) = Run($"-F \"{tiny}\" -D \"{dict}\" -NoExtract -NoQuery -NoReport");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains(TestDataFixture.CorrectPassword, text);
+        Assert.False(Mentions(text, Resources.FastFilterStarting), "短内容不应建立快筛探针");
     }
 }
 

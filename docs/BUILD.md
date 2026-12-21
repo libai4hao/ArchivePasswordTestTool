@@ -8,7 +8,7 @@
 | 项目 | 要求 |
 |------|------|
 | 操作系统 | Windows 10 / 11 x64（项目依赖 COM 互操作与 Win32 API） |
-| .NET SDK | 10.0.x（实测 10.0.403） |
+| .NET SDK | 由仓库根 `global.json` 固定：10.0.405（实测；`rollForward: latestFeature` 允许更高 10.0.x 功能带） |
 | C++ 链接器 | 仅 Native AOT 需要：Visual Studio「使用 C++ 的桌面开发」+ Windows SDK |
 | 7-Zip | 仅生成测试样本需要；程序运行自带内嵌 `7z.dll` |
 | 网络（可选） | 首次构建自动下载 `7z.dll`、resvg、UPX；离线可用缓存或参数关闭 |
@@ -92,12 +92,15 @@ hashcat-8.1.0\
 
 ```text
 dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -c Debug
+dotnet test tools\ProofServer.Tests\ProofServer.Tests.csproj -c Debug
 ```
+
+依赖已由 `packages.lock.json` 锁定：首次还原或改了 csproj 后执行 `dotnet restore ArchivePasswordTestTool.sln --force-evaluate` 更新锁文件并提交；CI 用 `--locked-mode` 校验锁文件不漂移（本地也可加 `--locked-mode` 自查）。
 
 - 样本由 `TestDataFixture` 幂等生成到 `TestData/`（不入库）；需要 7-Zip CLI 生成样本。
 - RAR 用例不再需要 WinRAR：样本由 `Infrastructure/Rar5ArchiveWriter` 纯托管合成（固定盐/IV，字节可复现），CI 上同样执行。
 - GPU 标定用例受 `APTT_HASHCAT` 门控（指向 hashcat ≥ 8.1.0 的 exe），CI 无 hashcat 时自动跳过；其余 hashcat 逻辑/导出/定位/参数测试离线运行。
-- 当前基线：**1215 总数 / 1194 通过 / 21 跳过 / 0 失败**（2026-12-21，M1 后 + 格式探测尾部越界修复 + M1.5 架构/失败分类契约 + M2 StagePipeline/CandidateExecutionService 拆分 + M3 协议/模块边界 + M4 选项优先级表 + SevenZipHeaderReader golden corpus/拆分 + 架构守卫扩展（Core `Ui.`、基础设施反向依赖、Cli 业务类型）+ M7 执行层拆分（Core/ExecutionRouter + Services/Execution/*，ExecutionRouterTests 30 例）+ M8 格式能力表（Core/FormatCapabilities 收敛格式能力分支，FormatCapabilitiesTests 5 例）+ M9 配置口径收敛（Configuration/AppEnvironment + ServiceEndpoints，ArchitectureTests 环境变量读取守卫 + ConfigurationTests 3 例）+ M10 可观测性与进程树（账本/RunLog 可选 runId 与 worker 异常计数、WorkerJobObject，WorkerJobObjectTests + 账本/日志/统计 7 例）+ M11 构建工具清单（tools/manifest.json 作为版本/SHA-256 单一真相源，workflow/action 去重，ToolsManifestTests 3 例）+ M12 资源上限口径收敛（Configuration/ResourceLimits 统一并发/GPU 预算策略，ResourceLimitsTests 20 例）+ M13 归档头解析鲁棒性（HeaderParsingRobustnessTests 5 例 + 修复 7z nextHeaderOffset/Size 加法溢出，Formats 解析器异常输入只返回失败）+ M14 正确性硬化（分卷缺失区间化与展示上限、TryCollectPaths fail-closed 身份、账本 schema 校验、GPU/CPU/快筛物理尝试数统一，共 +30 例）；Debug 与 Release 均同数字（1209 总数 / 1190 通过 / 19 跳过 / 0 失败）；2.12.1 发布基线为 938 通过 / 19 跳过，配置 `APTT_HASHCAT` 后为 952 通过 / 5 跳过，2.12.0-Release：hashcat 8 模式导出与后端、安装定位/版本门槛、CostEstimate 慢速预警、分卷流、2.11 核销；原 792/5 于 2026-12-11），含 7z/ZIP/RAR 三形态截断检测、前置杂数据与 SFX 的截断判定、ZIP64 结束记录越界、瞬时占用重试语义（`TransientRetry`）、`-SeparateArchive`、自更新退出时机与「发布页地址只采信认证通道 https `html_url`」、`-Json` 账本 / `-StrictExitCodes` / `-Check`、`-DictOrder`（含命中率历史）/ `-D` 目录 / `-Exclude`/`-Ext`/`-FileList` / `-Config` / `-Log` / `-Scan` / `-Resume` 断点续跑（含端到端两次真跑）、7z Copy / RAR4 / ZipCrypto 三档快筛（含多文件 store、部分加密不建探针、RAR4 大样本加速比）、GPU 掩码（`-Mask` 走 `-a 3`，CPU 与 GPU 两条路径都有用例）、PoW 算法层与材料提取、在线共享新契约；M15 解析器范围不变量与 4 个新增普通用例（含哈希进度 3 例与 ZIP 中央目录越界 1 例）+ 2 个新增重型基准；跳过的重型基准/真机用例分别用 `APTT_HEAVY_TESTS=1` / `APTT_HASHCAT=1` 手动跑。
+- 当前基线（2.12.3，2026-12-21 本机 Release）：主测试 **1241 总数 / 1220 通过 / 21 跳过 / 0 失败**（2m30s），`tools/ProofServer.Tests` **27/27 通过**。历史沿革：2.12.2 为 1215 总数 / 1194 通过 / 21 跳过（M1 后 + 格式探测尾部越界修复 + M1.5 架构/失败分类契约 + M2 StagePipeline/CandidateExecutionService 拆分 + M3 协议/模块边界 + M4 选项优先级表 + SevenZipHeaderReader golden corpus/拆分 + 架构守卫扩展（Core `Ui.`、基础设施反向依赖、Cli 业务类型）+ M7 执行层拆分（Core/ExecutionRouter + Services/Execution/*，ExecutionRouterTests 30 例）+ M8 格式能力表（Core/FormatCapabilities 收敛格式能力分支，FormatCapabilitiesTests 5 例）+ M9 配置口径收敛（Configuration/AppEnvironment + ServiceEndpoints，ArchitectureTests 环境变量读取守卫 + ConfigurationTests 3 例）+ M10 可观测性与进程树（账本/RunLog 可选 runId 与 worker 异常计数、WorkerJobObject，WorkerJobObjectTests + 账本/日志/统计 7 例）+ M11 构建工具清单（tools/manifest.json 作为版本/SHA-256 单一真相源，workflow/action 去重，ToolsManifestTests 3 例）+ M12 资源上限口径收敛（Configuration/ResourceLimits 统一并发/GPU 预算策略，ResourceLimitsTests 20 例）+ M13 归档头解析鲁棒性（HeaderParsingRobustnessTests 5 例 + 修复 7z nextHeaderOffset/Size 加法溢出，Formats 解析器异常输入只返回失败）+ M14 正确性硬化（分卷缺失区间化与展示上限、TryCollectPaths fail-closed 身份、账本 schema 校验、GPU/CPU/快筛物理尝试数统一，共 +30 例）+ M15；2.12.3 新增 FastFilter 不确定结论语义与短载荷探针门槛、SafeExtraction 三态 fail-closed、账本 >200 目标节流、ProofServer 候选/票数模型与资源限制、`global.json`/`packages.lock.json`/CI locked-mode，主测试 +26 例（1241 总数）；2.12.3 ProofServer.Tests 为独立项目 27 例；Debug 与 Release 均同数字；2.12.1 发布基线为 938 通过 / 19 跳过，配置 `APTT_HASHCAT` 后为 952 通过 / 5 跳过，2.12.0-Release：hashcat 8 模式导出与后端、安装定位/版本门槛、CostEstimate 慢速预警、分卷流、2.11 核销；原 792/5 于 2026-12-11），含 7z/ZIP/RAR 三形态截断检测、前置杂数据与 SFX 的截断判定、ZIP64 结束记录越界、瞬时占用重试语义（`TransientRetry`）、`-SeparateArchive`、自更新退出时机与「发布页地址只采信认证通道 https `html_url`」、`-Json` 账本 / `-StrictExitCodes` / `-Check`、`-DictOrder`（含命中率历史）/ `-D` 目录 / `-Exclude`/`-Ext`/`-FileList` / `-Config` / `-Log` / `-Scan` / `-Resume` 断点续跑（含端到端两次真跑）、7z Copy / RAR4 / ZipCrypto 三档快筛（含多文件 store、部分加密不建探针、RAR4 大样本加速比）、GPU 掩码（`-Mask` 走 `-a 3`，CPU 与 GPU 两条路径都有用例）、PoW 算法层与材料提取、在线共享新契约、M15 解析器范围不变量与 4 个新增普通用例（含哈希进度 3 例与 ZIP 中央目录越界 1 例）+ 2 个新增重型基准；跳过的重型基准/真机用例分别用 `APTT_HEAVY_TESTS=1` / `APTT_HASHCAT=1` 手动跑。验证证据口径见 [`docs/VERIFICATION.md`](VERIFICATION.md)。
 - 重型基准实测、golden fixtures SHA-256 清单与主要 CLI 场景行为快照见 [`docs/BASELINE.md`](BASELINE.md)；采集脚本为 `build/capture-m0-baseline.ps1`。
 
 ## 6. 发布检查清单

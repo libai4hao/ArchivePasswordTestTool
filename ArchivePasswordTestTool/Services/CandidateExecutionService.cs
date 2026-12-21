@@ -95,27 +95,36 @@ namespace ArchivePasswordTestTool
 
             // 快筛：只替换「原样字典」这一级（FastFilterEligible）。
             // 命中者一律交 7-Zip 权威确认，签名匹配本身从不作为「找到密码」的依据；
-            // 全被签名否决时默认就此认定字典里没有（与上游同口径，理由是完整复核要付
-            // 整个字典的解密代价），要彻底复核时加 -FallbackFullDecode。
+            // 全被签名否决时默认就此停止（不付整份字典的解密代价），但结论必须标成
+            // 「不确定」（ExhaustedBySignature），不能与真正逐条解过的 Exhausted 混为一谈；
+            // 要彻底复核时加 -FallbackFullDecode。
             // -UseHashcat 时 GPU 先于快筛：这一级不走快筛，直接交给 hashcat。
+            long fastFilterTested = 0;
+            bool fastFilterFallback = false;
             if (ExecutionRouter.ShouldRunFastFilter(fastProbe is not null, stage.FastFilterEligible, routing.SkipFastFilter))
             {
-                (string? fastFound, long fastTested) = fastFilterRunner.Run(stage, info, fastProbe!, total, progress);
-                if (fastFound is not null)
+                FastFilterStageRunner.FastFilterRunResult fastRun = fastFilterRunner.Run(stage, info, fastProbe!, total, progress);
+                fastFilterTested = fastRun.Tested;
+                if (fastRun.Found is not null)
                 {
                     watch.Stop();
-                    return new StageOutcome(stage.Name, StageStatus.Found, fastTested, watch.Elapsed, fastFound, "fastfilter", stage.StageId, stage.InputFingerprint);
+                    return new StageOutcome(stage.Name, StageStatus.Found, fastRun.Tested, watch.Elapsed, fastRun.Found, "fastfilter",
+                        stage.StageId, stage.InputFingerprint,
+                        FastFilterTested: fastRun.Tested, FullDecodeTested: fastRun.Confirmed);
                 }
 
                 if (!options.FallbackFullDecode)
                 {
                     watch.Stop();
                     Ui.WriteWarning(Resources.FastFilterExhausted);
-                    return new StageOutcome(stage.Name, StageStatus.Exhausted, fastTested, watch.Elapsed, null, "fastfilter", stage.StageId, stage.InputFingerprint);
+                    return new StageOutcome(stage.Name, StageStatus.ExhaustedBySignature, fastRun.Tested, watch.Elapsed, null, "fastfilter",
+                        stage.StageId, stage.InputFingerprint,
+                        FastFilterTested: fastRun.Tested, FullDecodeTested: fastRun.Confirmed);
                 }
 
                 Ui.WriteNote(Resources.FastFilterFallback);
-                attempts = fastTested;
+                attempts = fastRun.Tested;
+                fastFilterFallback = true;
             }
 
             using var cts = new CancellationTokenSource();
@@ -228,7 +237,10 @@ namespace ArchivePasswordTestTool
             watch.Stop();
             StageStatus status = ExecutionRouter.ResolveStageStatus(found is not null, timedOut);
             return new StageOutcome(stage.Name, status, attempts, watch.Elapsed, found, engine,
-                stage.StageId, stage.InputFingerprint, mpStats.WorkerFailures, mpStats.RequeuedBatches, mpStats.RequeuedPasswords);
+                stage.StageId, stage.InputFingerprint, mpStats.WorkerFailures, mpStats.RequeuedBatches, mpStats.RequeuedPasswords,
+                FastFilterTested: fastFilterTested,
+                FullDecodeTested: fastFilterFallback ? attempts - fastFilterTested : 0,
+                FastFilterFallback: fastFilterFallback);
         }
 
         /// <summary>

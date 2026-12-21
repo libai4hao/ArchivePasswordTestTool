@@ -297,6 +297,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Password not found (excluded by format-signature fast filter; no full decryption, result unverified — add -FallbackFullDecode to recheck) 的本地化字符串。
+        /// </summary>
+        public static string PasswordNotFoundInconclusive
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("PasswordNotFoundInconclusive", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 Do you want to save the test results? 的本地化字符串。
         /// </summary>
         public static string SaveTestResultsPrompt

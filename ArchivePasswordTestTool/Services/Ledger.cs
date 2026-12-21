@@ -88,6 +88,12 @@ namespace ArchivePasswordTestTool
 
         /// <summary>-Scan 的目标：探测过但没有测密</summary>
         public int Scanned { get; set; }
+
+        /// <summary>
+        /// 快筛按格式签名否定、未做完整解密的 not-found 目标数（是 <see cref="NotFound"/> 的子集，单独列出便于下游区分「确认没有」与「不确定」）。
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int Inconclusive { get; set; }
     }
 
     /// <summary>单个目标的账本条目</summary>
@@ -122,6 +128,13 @@ namespace ArchivePasswordTestTool
         /// <summary>分卷集合清单（v2；单文件或身份算不出时为 null）</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<LedgerVolume>? Volumes { get; set; }
+
+        /// <summary>
+        /// 结论不确定：status 为 not-found，但原因是快筛按格式签名否决整份字典、未逐条完整解密
+        /// （<c>-FallbackFullDecode</c> 未开）。为 false 时省略，不影响旧账本与既有消费方。
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Inconclusive { get; set; }
     }
 
     /// <summary>探测快照（开测前定格，不受测试过程改写）</summary>
@@ -165,6 +178,18 @@ namespace ArchivePasswordTestTool
         /// <summary>多进程阶段整批重投的密码条数（M10；0 时省略）</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public int RequeuedPasswords { get; set; }
+
+        /// <summary>快筛签名比对的密码条数（fastfilter 阶段；0 时省略）</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long FastFilterTested { get; set; }
+
+        /// <summary>快筛命中候选（含无法走快筛的条目）交 7-Zip 完整确认的尝试次数（0 时省略）</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long FullDecodeTested { get; set; }
+
+        /// <summary>快筛全否后是否追加了完整解码回退（-FallbackFullDecode；false 省略）</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool FastFilterFallback { get; set; }
     }
 
     /// <summary>解压结果（未开解压时为 null，而不是「空成功」）</summary>
@@ -329,6 +354,9 @@ namespace ArchivePasswordTestTool
                             WorkerFailures = stage.WorkerFailures,
                             RequeuedBatches = stage.RequeuedBatches,
                             RequeuedPasswords = stage.RequeuedPasswords,
+                            FastFilterTested = stage.FastFilterTested,
+                            FullDecodeTested = stage.FullDecodeTested,
+                            FastFilterFallback = stage.FastFilterFallback,
                         })]
                         : [],
                     Extract = outcome.Extract is { } extract
@@ -348,6 +376,7 @@ namespace ArchivePasswordTestTool
                     Volumes = outcome.Volumes is { Count: > 0 } volumes
                         ? [.. volumes.Select(volume => new LedgerVolume { Name = volume.Name, Length = volume.Length })]
                         : null,
+                    Inconclusive = outcome.Inconclusive && status == "not-found",
                 });
 
                 switch (status)
@@ -357,6 +386,10 @@ namespace ArchivePasswordTestTool
                         break;
                     case "not-found":
                         document.Counts.NotFound++;
+                        if (outcome.Inconclusive)
+                        {
+                            document.Counts.Inconclusive++;
+                        }
                         break;
                     case "skipped":
                         document.Counts.Skipped++;
@@ -430,30 +463,72 @@ namespace ArchivePasswordTestTool
     }
 
     /// <summary>
-    /// 会话级账本写入器：每完成一个目标就整体重写一次。
+    /// 会话级账本写入器：每完成一个目标整体重写一次（大批次按阈值节流，见 <see cref="Add"/>）。
     /// <para>
-    /// 为什么按包重写而不是攒到最后：账本最大的用户是「跑了 8 小时被 Ctrl+C / 断电打断」
-    /// 的场景，攒到最后等于一次都不落盘。文件是几十 KB 量级，重写成本可以忽略。
+    /// 为什么按包重写而不是攒到最后：账本最大的用户是「跑了 8 小时被 Ctrl+C / 断电打断」的
+    /// 场景，攒到最后等于一次都不落盘。文件是几十 KB 量级，重写成本可以忽略；但目标数上万时
+    /// 每次重写都线性变慢（O(N²) 字节），因此目标数超过 <see cref="ThrottleTargetThreshold"/> 时
+    /// 改为每 <see cref="ThrottleBatchTargets"/> 个目标或每 <see cref="ThrottleInterval"/> 落盘一次，
+    /// 收尾时由调用方 <see cref="Flush"/>。
     /// </para>
     /// </summary>
     internal sealed class LedgerWriter(
-        string path, Options options, string? dictionaryFingerprint = null, LedgerManifest? manifest = null, string? runId = null)
+        string path, Options options, string? dictionaryFingerprint = null, LedgerManifest? manifest = null, string? runId = null,
+        int expectedTargets = 0, Func<DateTimeOffset>? clock = null)
     {
+        /// <summary>目标数不超过该值时保持「每目标落盘」（中断最多丢当前一个目标）</summary>
+        internal const int ThrottleTargetThreshold = 200;
+
+        /// <summary>大批次下最多攒多少个目标强制落盘一次</summary>
+        internal const int ThrottleBatchTargets = 25;
+
+        /// <summary>大批次下两次落盘的最大时间间隔</summary>
+        internal static readonly TimeSpan ThrottleInterval = TimeSpan.FromSeconds(5);
+
         private readonly List<TestOutcome> outcomes = [];
         private readonly DateTimeOffset started = DateTimeOffset.Now;
+        private readonly Func<DateTimeOffset> now = clock ?? (() => DateTimeOffset.Now);
+        private DateTimeOffset lastWrite = clock?.Invoke() ?? DateTimeOffset.Now;
+        private int pending;
         private bool warned;
 
         /// <summary>账本路径（测试与提示用）</summary>
         public string Path => path;
 
-        /// <summary>追加一个结果并立即落盘；失败只警告一次</summary>
+        /// <summary>本次批次是否启用大批次节流（目标数 &gt; <see cref="ThrottleTargetThreshold"/>）</summary>
+        public bool Throttled => expectedTargets > ThrottleTargetThreshold;
+
+        /// <summary>
+        /// 追加一个结果：常规批次立即落盘；大批次攒够 <see cref="ThrottleBatchTargets"/> 个
+        /// 或距上次落盘超过 <see cref="ThrottleInterval"/> 才落盘（失败只警告一次）。
+        /// </summary>
         public void Add(TestOutcome outcome)
         {
             outcomes.Add(outcome);
+            pending++;
+
+            if (Throttled && pending < ThrottleBatchTargets && now() - lastWrite < ThrottleInterval)
+            {
+                return;
+            }
+
+            Flush();
+        }
+
+        /// <summary>把尚未落盘的结果写出（没有待写内容时不触碰文件）</summary>
+        public void Flush()
+        {
+            if (pending == 0)
+            {
+                return;
+            }
+
+            pending = 0;
+            lastWrite = now();
 
             try
             {
-                Ledger.Write(path, Ledger.Build(outcomes, options, started, DateTimeOffset.Now, dictionaryFingerprint, manifest, runId));
+                Ledger.Write(path, Ledger.Build(outcomes, options, started, now(), dictionaryFingerprint, manifest, runId));
             }
             catch (Exception ex)
             {

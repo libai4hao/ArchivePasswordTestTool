@@ -214,6 +214,9 @@ Please download and install 7-Zip first.</value>
   <data name="PasswordNotFound" xml:space="preserve">
     <value>Correct decompression password not found!</value>
   </data>
+  <data name="PasswordNotFoundInconclusive" xml:space="preserve">
+    <value>Password not found (excluded by format-signature fast filter; no full decryption, result unverified — add -FallbackFullDecode to recheck)</value>
+  </data>
   <data name="ArchiveNotEncrypted" xml:space="preserve">
     <value>{0} is not an encrypted archive.</value>
   </data>

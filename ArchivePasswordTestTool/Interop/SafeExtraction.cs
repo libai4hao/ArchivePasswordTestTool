@@ -8,6 +8,17 @@ namespace ArchivePasswordTestTool
     internal sealed class ExtractionBlockedException(string message) : IOException(message);
 
     /// <summary>
+    /// 一次重解析点查询的三种结果。<see cref="Unknown"/> 表示查询本身失败（无权限、被占用、设备错误等）——
+    /// 这时既不能断言安全也不能断言危险，所有调用点都必须按 fail-closed 拒绝写盘。
+    /// </summary>
+    internal enum ReparsePointState
+    {
+        NotReparsePoint,
+        IsReparsePoint,
+        Unknown,
+    }
+
+    /// <summary>
     /// 安全落盘原语：解压时所有目录创建与文件打开都走这里，不直接 <c>Directory.CreateDirectory</c> /
     /// <c>new FileStream(path, FileMode.Create)</c>。
     /// <para>
@@ -24,9 +35,46 @@ namespace ArchivePasswordTestTool
     /// </summary>
     internal static class SafeExtraction
     {
-        /// <summary>目标路径上（含自身）存在的第一个重解析点；没有或不存在的层则返回 null</summary>
-        internal static string? FindReparsePointOnPath(string fullPath)
+        /// <summary>
+        /// 查询 <paramref name="path"/> 本身是否为重解析点。只把 Win32 的「文件/路径不存在」
+        /// 归为 <see cref="ReparsePointState.NotReparsePoint"/>（调用方随后创建该层）；其余任何失败
+        /// 都返回 <see cref="ReparsePointState.Unknown"/>，由调用方 fail-closed 拒绝。
+        /// </summary>
+        internal static ReparsePointState QueryReparsePoint(string path)
         {
+            if (!OperatingSystem.IsWindows() || string.IsNullOrEmpty(path))
+            {
+                return ReparsePointState.Unknown;
+            }
+
+            try
+            {
+                if (!WindowsNativeMethods.GetFileAttributesExW(
+                    path, WindowsNativeMethods.GetFileExInfoStandard, out WindowsNativeMethods.Win32FileAttributeData data))
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    return error is WindowsNativeMethods.ErrorFileNotFound or WindowsNativeMethods.ErrorPathNotFound
+                        ? ReparsePointState.NotReparsePoint
+                        : ReparsePointState.Unknown;
+                }
+
+                return (data.FileAttributes & WindowsNativeMethods.FileAttributeReparsePoint) != 0
+                    ? ReparsePointState.IsReparsePoint
+                    : ReparsePointState.NotReparsePoint;
+            }
+            catch (Exception)
+            {
+                return ReparsePointState.Unknown;
+            }
+        }
+
+        /// <summary>
+        /// 目标路径上（含自身）第一个「不安全」的层：重解析点直接返回该层；查询失败（<see cref="ReparsePointState.Unknown"/>）
+        /// 也返回该层，让调用方按不安全拒绝（fail-closed）；没有或不存在的层才返回 null。
+        /// </summary>
+        internal static string? FindReparsePointOnPath(string fullPath, Func<string, ReparsePointState>? probe = null)
+        {
+            probe ??= QueryReparsePoint;
             try
             {
                 string full = Path.GetFullPath(fullPath);
@@ -36,7 +84,8 @@ namespace ArchivePasswordTestTool
                     return full;
                 }
 
-                if (Directory.Exists(root) && IsReparsePoint(root))
+                // root 本身也要查：盘符根不会是重解析点，但 UNC 根/挂载点可能是
+                if (probe(root) != ReparsePointState.NotReparsePoint)
                 {
                     return root;
                 }
@@ -48,12 +97,8 @@ namespace ArchivePasswordTestTool
                     StringSplitOptions.RemoveEmptyEntries))
                 {
                     current = Path.Combine(current, part);
-                    if (!Directory.Exists(current) && !File.Exists(current))
-                    {
-                        break; // 不存在的层之下不可能有重解析点
-                    }
-
-                    if (IsReparsePoint(current))
+                    ReparsePointState state = probe(current);
+                    if (state != ReparsePointState.NotReparsePoint)
                     {
                         return current;
                     }
@@ -68,34 +113,38 @@ namespace ArchivePasswordTestTool
             }
         }
 
-        internal static bool IsReparsePoint(string path)
-        {
-            try
-            {
-                return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
         /// <summary>
         /// 在 <paramref name="rootFull"/> 下逐层创建到 <paramref name="targetFull"/>：
         /// root 必须已存在且非重解析点；每一层已存在则必须是普通目录（重解析点拒绝），
         /// 不存在则新建并复核新建结果不是重解析点。
         /// </summary>
-        internal static void EnsureDirectoryTree(string rootFull, string targetFull)
+        internal static void EnsureDirectoryTree(string rootFull, string targetFull, Func<string, ReparsePointState>? probe = null)
         {
+            probe ??= QueryReparsePoint;
             string root = Path.GetFullPath(rootFull);
             string target = Path.GetFullPath(targetFull);
+
+            ReparsePointState rootState = probe(root);
+            if (rootState == ReparsePointState.IsReparsePoint)
+            {
+                throw new ExtractionBlockedException($"reparse point on path: {root}");
+            }
+            if (rootState == ReparsePointState.Unknown)
+            {
+                throw new ExtractionBlockedException($"cannot verify path is not a reparse point: {root}");
+            }
 
             if (!Directory.Exists(root))
             {
                 Directory.CreateDirectory(root);
+                if (probe(root) != ReparsePointState.NotReparsePoint)
+                {
+                    throw new ExtractionBlockedException($"reparse point created at: {root}");
+                }
             }
 
-            if (FindReparsePointOnPath(root) is { } rootBad)
+            // 根之上的祖先层也要复核（例如解压根落在用户配置的 junction 之下）
+            if (FindReparsePointOnPath(root, probe) is { } rootBad)
             {
                 throw new ExtractionBlockedException($"reparse point on path: {rootBad}");
             }
@@ -116,24 +165,30 @@ namespace ArchivePasswordTestTool
                 Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
             {
                 current = Path.Combine(current, part);
+                ReparsePointState state = probe(current);
+                if (state == ReparsePointState.IsReparsePoint)
+                {
+                    throw new ExtractionBlockedException($"reparse point on path: {current}");
+                }
+                if (state == ReparsePointState.Unknown)
+                {
+                    throw new ExtractionBlockedException($"cannot verify path is not a reparse point: {current}");
+                }
+
                 if (Directory.Exists(current))
                 {
-                    if (IsReparsePoint(current))
-                    {
-                        throw new ExtractionBlockedException($"reparse point on path: {current}");
-                    }
+                    continue;
                 }
-                else if (File.Exists(current))
+
+                if (File.Exists(current))
                 {
                     throw new IOException($"a file is in the way of directory: {current}");
                 }
-                else
+
+                Directory.CreateDirectory(current);
+                if (probe(current) != ReparsePointState.NotReparsePoint)
                 {
-                    Directory.CreateDirectory(current);
-                    if (IsReparsePoint(current))
-                    {
-                        throw new ExtractionBlockedException($"reparse point created at: {current}");
-                    }
+                    throw new ExtractionBlockedException($"reparse point created at: {current}");
                 }
             }
         }
@@ -142,8 +197,9 @@ namespace ArchivePasswordTestTool
         /// 在已校验的根目录下新建文件（绝不覆盖）并返回写入流。
         /// 打开后复核真实路径必须等于 <paramref name="targetFull"/> 的扩展路径形式。
         /// </summary>
-        internal static FileStream CreateNewFile(string targetFull, string rootFull)
+        internal static FileStream CreateNewFile(string targetFull, string rootFull, Func<string, ReparsePointState>? probe = null)
         {
+            probe ??= QueryReparsePoint;
             string target = Path.GetFullPath(targetFull);
             string root = Path.GetFullPath(rootFull);
             string prefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -152,9 +208,14 @@ namespace ArchivePasswordTestTool
                 throw new ExtractionBlockedException($"path escapes root: {target}");
             }
 
-            if (IsReparsePoint(target))
+            ReparsePointState state = probe(target);
+            if (state == ReparsePointState.IsReparsePoint)
             {
                 throw new ExtractionBlockedException($"refusing to write through reparse point: {target}");
+            }
+            if (state == ReparsePointState.Unknown)
+            {
+                throw new ExtractionBlockedException($"cannot verify target is not a reparse point: {target}");
             }
 
             IntPtr raw = WindowsNativeMethods.CreateFileW(
@@ -195,18 +256,20 @@ namespace ArchivePasswordTestTool
         /// 逐层复核目标路径无重解析点；已存在且是重解析点的文件一律拒绝覆盖；
         /// 非覆盖模式遇到同名文件直接失败。
         /// </summary>
-        internal static void MergeStaging(string stagingRoot, string destRoot, bool overwrite)
+        internal static void MergeStaging(string stagingRoot, string destRoot, bool overwrite, Func<string, ReparsePointState>? probe = null)
         {
+            probe ??= QueryReparsePoint;
             string staging = Path.GetFullPath(stagingRoot);
             string dest = Path.GetFullPath(destRoot);
 
-            if (FindReparsePointOnPath(dest) is { } bad)
+            // Unknown 也会返回该层路径：按 fail-closed 拒绝，不让不可验证的目标路径进入文件合并
+            if (FindReparsePointOnPath(dest, probe) is { } bad)
             {
-                throw new ExtractionBlockedException($"reparse point on destination path: {bad}");
+                throw new ExtractionBlockedException($"reparse point or unverifiable layer on destination path: {bad}");
             }
 
             Directory.CreateDirectory(dest);
-            if (IsReparsePoint(dest))
+            if (probe(dest) != ReparsePointState.NotReparsePoint)
             {
                 throw new ExtractionBlockedException($"reparse point on destination path: {dest}");
             }
@@ -222,7 +285,7 @@ namespace ArchivePasswordTestTool
                 .OrderBy(path => path.Length))
             {
                 string relative = Path.GetRelativePath(staging, directory);
-                EnsureDirectoryTree(dest, Path.Combine(dest, relative));
+                EnsureDirectoryTree(dest, Path.Combine(dest, relative), probe);
             }
 
             foreach (string file in Directory.EnumerateFiles(staging, "*", options))
@@ -233,12 +296,17 @@ namespace ArchivePasswordTestTool
                 string? parent = Path.GetDirectoryName(target);
                 if (!string.IsNullOrEmpty(parent))
                 {
-                    EnsureDirectoryTree(dest, parent);
+                    EnsureDirectoryTree(dest, parent, probe);
                 }
 
-                if (IsReparsePoint(target))
+                ReparsePointState targetState = probe(target);
+                if (targetState == ReparsePointState.IsReparsePoint)
                 {
                     throw new ExtractionBlockedException($"refusing to overwrite reparse point: {target}");
+                }
+                if (targetState == ReparsePointState.Unknown)
+                {
+                    throw new ExtractionBlockedException($"cannot verify target is not a reparse point: {target}");
                 }
 
                 if (Directory.Exists(target))

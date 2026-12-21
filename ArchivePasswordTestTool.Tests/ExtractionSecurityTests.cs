@@ -304,6 +304,127 @@ public sealed class ExtractionSecurityTests(TestDataFixture fx, ITestOutputHelpe
         Assert.False(File.Exists(Path.Combine(outside, "file.txt")));
     }
 
+    // ---- 三态重解析点查询：查询失败（Unknown）必须 fail-closed，不能当成「安全」 ----
+
+    /// <summary>悬空 junction：Directory.Exists / File.Exists 都是 false，但属性查询能看出它本身是重解析点</summary>
+    [Fact]
+    public void DanglingJunctionIsDetectedAsReparsePoint()
+    {
+        string target = Work("dangling-target");
+        string link = Path.Combine(_dir, "dangling-link");
+        Assert.True(TryCreateJunction(link, target));
+        Directory.Delete(target);
+
+        // 目标已删、junction 悬空：无论 Exists 系列返回什么，属性查询必须能认出它是重解析点
+        Assert.False(Directory.Exists(target));
+        Assert.Equal(ReparsePointState.IsReparsePoint, SafeExtraction.QueryReparsePoint(link));
+        Assert.Equal(link, SafeExtraction.FindReparsePointOnPath(Path.Combine(link, "a", "b")));
+    }
+
+    [Fact]
+    public void QueryReparsePointDistinguishesMissingFromNormal()
+    {
+        string root = Work("query-root");
+        Directory.CreateDirectory(root);
+        string normal = Path.Combine(root, "normal.txt");
+        File.WriteAllText(normal, "x");
+
+        Assert.Equal(ReparsePointState.NotReparsePoint, SafeExtraction.QueryReparsePoint(normal));
+        Assert.Equal(ReparsePointState.NotReparsePoint, SafeExtraction.QueryReparsePoint(Path.Combine(root, "missing.txt")));
+        Assert.Equal(ReparsePointState.NotReparsePoint, SafeExtraction.QueryReparsePoint(Path.Combine(root, "missing-dir", "deeper.txt")));
+    }
+
+    [Fact]
+    public void FindReparsePointTreatsUnknownAsBlocked()
+    {
+        string root = Work("unknown-find");
+        string layer = Path.Combine(root, "one");
+        string full = Path.Combine(layer, "two", "three");
+
+        string? found = SafeExtraction.FindReparsePointOnPath(full, path =>
+            string.Equals(Path.GetFullPath(path), layer, StringComparison.OrdinalIgnoreCase)
+                ? ReparsePointState.Unknown
+                : ReparsePointState.NotReparsePoint);
+
+        Assert.Equal(layer, found);
+    }
+
+    [Fact]
+    public void EnsureDirectoryTreeRejectsUnknownState()
+    {
+        string root = Work("tree-unknown-root");
+        Directory.CreateDirectory(root);
+        string blocked = Path.Combine(root, "sub");
+
+        Assert.Throws<ExtractionBlockedException>(() => SafeExtraction.EnsureDirectoryTree(
+            root,
+            Path.Combine(blocked, "deep"),
+            path => string.Equals(Path.GetFullPath(path), blocked, StringComparison.OrdinalIgnoreCase)
+                ? ReparsePointState.Unknown
+                : ReparsePointState.NotReparsePoint));
+
+        Assert.False(Directory.Exists(blocked));
+    }
+
+    [Fact]
+    public void CreateNewFileRejectsUnknownState()
+    {
+        string root = Work("create-unknown-root");
+        Directory.CreateDirectory(root);
+        string target = Path.Combine(root, "a.txt");
+
+        Assert.Throws<ExtractionBlockedException>(() => SafeExtraction.CreateNewFile(
+            target,
+            root,
+            path => string.Equals(Path.GetFullPath(path), target, StringComparison.OrdinalIgnoreCase)
+                ? ReparsePointState.Unknown
+                : ReparsePointState.NotReparsePoint));
+
+        Assert.False(File.Exists(target));
+    }
+
+    [Fact]
+    public void MergeStagingRejectsUnknownTargetState()
+    {
+        string staging = Work("merge-unknown-staging");
+        string dest = Work("merge-unknown-dest");
+        Directory.CreateDirectory(staging);
+        Directory.CreateDirectory(dest);
+        string source = Path.Combine(staging, "file.txt");
+        File.WriteAllText(source, "new");
+        string target = Path.Combine(dest, "file.txt");
+
+        Assert.Throws<ExtractionBlockedException>(() => SafeExtraction.MergeStaging(
+            staging,
+            dest,
+            overwrite: true,
+            probe: path => string.Equals(Path.GetFullPath(path), target, StringComparison.OrdinalIgnoreCase)
+                ? ReparsePointState.Unknown
+                : ReparsePointState.NotReparsePoint));
+
+        Assert.False(File.Exists(target));
+        Assert.True(File.Exists(source), "被拒绝的合并不应移走 staging 里的文件");
+    }
+
+    [Fact]
+    public void MergeStagingRejectsUnknownDestinationLayer()
+    {
+        string staging = Work("merge-unknown-dest-staging");
+        string dest = Work("merge-unknown-dest-dest");
+        Directory.CreateDirectory(staging);
+        File.WriteAllText(Path.Combine(staging, "file.txt"), "new");
+
+        Assert.Throws<ExtractionBlockedException>(() => SafeExtraction.MergeStaging(
+            staging,
+            dest,
+            overwrite: true,
+            probe: path => string.Equals(Path.GetFullPath(path), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase)
+                ? ReparsePointState.Unknown
+                : ReparsePointState.NotReparsePoint));
+
+        Assert.False(Directory.Exists(dest), "目标层不可验证时不应创建目标目录");
+    }
+
     // ---- CLI 接线 ----
 
     [Fact]

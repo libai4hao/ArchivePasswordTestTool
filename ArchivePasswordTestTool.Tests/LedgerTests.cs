@@ -29,10 +29,12 @@ public sealed class LedgerTests : IDisposable
         ArchiveProbe? probe = null,
         ExtractOutcome? extract = null,
         IReadOnlyList<StageOutcome>? stages = null,
-        string stage = "wordlist") =>
+        string stage = "wordlist",
+        bool inconclusive = false) =>
         new(Path.Combine("C:\\archives", name), true, encrypted, password, 42, TimeSpan.FromSeconds(1.5),
             "hash", error, extract, stage, stages, status,
-            probe ?? new ArchiveProbe("7z", encrypted, false, 3, 1, 2048));
+            probe ?? new ArchiveProbe("7z", encrypted, false, 3, 1, 2048),
+            Inconclusive: inconclusive);
 
     // ---- 状态口径 ----
 
@@ -299,5 +301,144 @@ public sealed class LedgerTests : IDisposable
         writer.Add(Outcome(name: "Second.7z"));
         using JsonDocument second = JsonDocument.Parse(File.ReadAllText(path));
         Assert.Equal("run-writer-1", second.RootElement.GetProperty("runId").GetString());
+    }
+
+    // ---- H1：快筛不确定语义（inconclusive / ExhaustedBySignature / 计数） ----
+
+    [Fact]
+    public void InconclusiveOutcomeKeepsNotFoundStatusButIsMarkedSeparately()
+    {
+        var stages = new List<StageOutcome>
+        {
+            new("wordlist", StageStatus.ExhaustedBySignature, 41, TimeSpan.FromSeconds(0.2), null,
+                "fastfilter", "stage-wordlist", "fp-1", FastFilterTested: 41),
+        };
+
+        TestOutcome inconclusiveOutcome = Outcome(password: null, stages: stages, status: StageStatus.ExhaustedBySignature, inconclusive: true);
+        Assert.Equal("not-found", Ledger.StatusOf(inconclusiveOutcome));
+
+        string path = Path.Combine(_dir, "inconclusive.json");
+        Ledger.Write(path, Ledger.Build(
+            [inconclusiveOutcome, Outcome(name: "Confirmed.7z", password: null)],
+            new Options(), DateTimeOffset.Now, DateTimeOffset.Now));
+
+        using JsonDocument parsed = JsonDocument.Parse(File.ReadAllText(path));
+        JsonElement root = parsed.RootElement;
+        Assert.Equal(2, root.GetProperty("counts").GetProperty("notFound").GetInt32());
+        Assert.Equal(1, root.GetProperty("counts").GetProperty("inconclusive").GetInt32());
+
+        JsonElement first = root.GetProperty("targets")[0];
+        Assert.Equal("not-found", first.GetProperty("status").GetString());
+        Assert.True(first.GetProperty("inconclusive").GetBoolean());
+        JsonElement stage = first.GetProperty("stages")[0];
+        Assert.Equal("ExhaustedBySignature", stage.GetProperty("status").GetString());
+        Assert.Equal(41, stage.GetProperty("fastFilterTested").GetInt64());
+        Assert.False(stage.TryGetProperty("fullDecodeTested", out _));
+        Assert.False(stage.TryGetProperty("fastFilterFallback", out _));
+
+        JsonElement second = root.GetProperty("targets")[1];
+        Assert.False(second.TryGetProperty("inconclusive", out _));
+    }
+
+    [Fact]
+    public void ConfirmedNotFoundDoesNotIncrementInconclusiveCount()
+    {
+        LedgerDocument document = Ledger.Build(
+            [Outcome(password: null)], new Options(), DateTimeOffset.Now, DateTimeOffset.Now);
+
+        Assert.Equal(1, document.Counts.NotFound);
+        Assert.Equal(0, document.Counts.Inconclusive);
+        string path = Path.Combine(_dir, "confirmed.json");
+        Ledger.Write(path, document);
+        using JsonDocument parsed = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.False(parsed.RootElement.GetProperty("counts").TryGetProperty("inconclusive", out _));
+    }
+
+    [Fact]
+    public void FastFilterFallbackCountersAreMappedIntoJsonWhenPresent()
+    {
+        var stages = new List<StageOutcome>
+        {
+            new("wordlist", StageStatus.Found, 80, TimeSpan.FromSeconds(2), "pw", "multiprocess",
+                FastFilterTested: 40, FullDecodeTested: 40, FastFilterFallback: true),
+        };
+
+        string path = Path.Combine(_dir, "fallback-counters.json");
+        Ledger.Write(path, Ledger.Build([Outcome(stages: stages)], new Options(), DateTimeOffset.Now, DateTimeOffset.Now));
+
+        using JsonDocument parsed = JsonDocument.Parse(File.ReadAllText(path));
+        JsonElement stage = parsed.RootElement.GetProperty("targets")[0].GetProperty("stages")[0];
+        Assert.Equal(40, stage.GetProperty("fastFilterTested").GetInt64());
+        Assert.Equal(40, stage.GetProperty("fullDecodeTested").GetInt64());
+        Assert.True(stage.GetProperty("fastFilterFallback").GetBoolean());
+    }
+
+    // ---- H7：大批次账本节流 ----
+
+    [Fact]
+    public void LargeBatchThrottlesWritesAndFlushesOnBatchAndInterval()
+    {
+        string path = Path.Combine(_dir, "throttled.json");
+        DateTimeOffset clock = new(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
+        var writer = new LedgerWriter(path, new Options(), expectedTargets: 1000, clock: () => clock);
+
+        Assert.True(writer.Throttled);
+
+        // 前 24 个目标只攒不写
+        for (int i = 0; i < 24; i++)
+        {
+            writer.Add(Outcome(name: $"t{i}.7z"));
+        }
+        Assert.False(File.Exists(path), "大批次模式不应每完成一个目标就整体重写");
+
+        // 第 25 个触发一次落盘
+        writer.Add(Outcome(name: "t24.7z"));
+        using (JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path)))
+        {
+            Assert.Equal(25, doc.RootElement.GetProperty("targets").GetArrayLength());
+        }
+
+        // 下一个目标未满批、未超时：文件里仍是 25 个
+        writer.Add(Outcome(name: "t25.7z"));
+        using (JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path)))
+        {
+            Assert.Equal(25, doc.RootElement.GetProperty("targets").GetArrayLength());
+        }
+
+        // 距上次落盘超过 5 秒：下一个目标强制落盘
+        clock = clock.AddSeconds(6);
+        writer.Add(Outcome(name: "t26.7z"));
+        using (JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path)))
+        {
+            Assert.Equal(27, doc.RootElement.GetProperty("targets").GetArrayLength());
+        }
+
+        // 收尾 Flush 把最后未落盘的目标补上（这里没有新增但调用必须安全）
+        writer.Flush();
+        using (JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path)))
+        {
+            Assert.Equal(27, doc.RootElement.GetProperty("targets").GetArrayLength());
+        }
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+
+        writer.Add(Outcome(name: "t27.7z"));
+        writer.Flush();
+        using (JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path)))
+        {
+            Assert.Equal(28, doc.RootElement.GetProperty("targets").GetArrayLength());
+        }
+    }
+
+    [Fact]
+    public void SmallBatchKeepsWritingAfterEveryTarget()
+    {
+        string path = Path.Combine(_dir, "small-batch.json");
+        var writer = new LedgerWriter(path, new Options(), expectedTargets: LedgerWriter.ThrottleTargetThreshold);
+
+        Assert.False(writer.Throttled);
+        writer.Add(Outcome(name: "only.7z"));
+
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(1, doc.RootElement.GetProperty("targets").GetArrayLength());
     }
 }

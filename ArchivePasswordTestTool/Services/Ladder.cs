@@ -8,6 +8,12 @@ namespace ArchivePasswordTestTool
     {
         Found,
         Exhausted,
+
+        /// <summary>
+        /// 快筛按文件格式签名否决了整份字典、未做逐条完整解密（-FallbackFullDecode 未开）。
+        /// 与 Exhausted 区分开：结论是「不确定」，不是「确认密码不在字典里」。
+        /// </summary>
+        ExhaustedBySignature,
         Timeout,
         Error,
         Skipped,
@@ -30,7 +36,10 @@ namespace ArchivePasswordTestTool
         string InputFingerprint = "",
         int WorkerFailures = 0,
         int RequeuedBatches = 0,
-        int RequeuedPasswords = 0);
+        int RequeuedPasswords = 0,
+        long FastFilterTested = 0,
+        long FullDecodeTested = 0,
+        bool FastFilterFallback = false);
 
     /// <summary>整条阶梯结果</summary>
     internal sealed record LadderOutcome(

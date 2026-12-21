@@ -459,9 +459,9 @@ namespace ArchivePasswordTestTool
                 string stagingName = "." + Path.GetFileName(destFull) + ".aptt-staging-" + Guid.NewGuid().ToString("N")[..12];
                 stagingFull = Path.Combine(parent, stagingName);
                 Directory.CreateDirectory(stagingFull);
-                if (SafeExtraction.IsReparsePoint(stagingFull))
+                if (SafeExtraction.QueryReparsePoint(stagingFull) != ReparsePointState.NotReparsePoint)
                 {
-                    throw new ExtractionBlockedException($"staging directory is a reparse point: {stagingFull}");
+                    throw new ExtractionBlockedException($"staging directory is a reparse point or cannot be verified: {stagingFull}");
                 }
 
                 var callback = new ExtractToFileCallback(

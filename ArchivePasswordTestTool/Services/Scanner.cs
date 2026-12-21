@@ -81,6 +81,7 @@ namespace ArchivePasswordTestTool
                 runLog?.Add(outcome);
             }
 
+            ledger?.Flush();
             AnsiConsole.WriteLine(string.Format(Resources.ScanSummary, outcomes.Count, errors));
             runLog?.WriteSummary(outcomes);
 

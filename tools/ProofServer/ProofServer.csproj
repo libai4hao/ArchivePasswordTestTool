@@ -12,7 +12,14 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- Proof 的 Argon2d / Merkle 用指针直接读写那 4 GiB 缓冲：与主项目一致必须开 unsafe -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- 依赖锁文件：CI 以 locked-mode 校验依赖图不可漂移（当前无 NuGet 包，锁文件为空依赖图） -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 测试项目直接验证内部类（PasswordStore / ProofServerHost / RequestBodyReader） -->
+    <InternalsVisibleTo Include="ProofServer.Tests" />
+  </ItemGroup>
 
   <!--
     直接链接客户端那 8 个 Proof 源文件，而不是引用主项目：

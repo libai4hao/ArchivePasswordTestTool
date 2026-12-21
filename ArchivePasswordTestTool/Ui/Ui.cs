@@ -123,9 +123,9 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
-        /// 测试结果面板：成功绿色、失败红色，附统计信息
+        /// 测试结果面板：成功绿色、失败红色；快筛签名否定导致的不确定结论用黄色，避免被读成「已确认没有」
         /// </summary>
-        public static void WriteOutcome(bool found, string archivePath, string dictionaryPath, string? password, TimeSpan elapsed, long tested)
+        public static void WriteOutcome(bool found, string archivePath, string dictionaryPath, string? password, TimeSpan elapsed, long tested, bool inconclusive = false)
         {
             string speed = elapsed.TotalSeconds > 0
                 ? string.Format(Resources.ResultPwPerSec, Math.Round(tested / elapsed.TotalSeconds, 1).ToString("N0"))
@@ -141,14 +141,17 @@ namespace ArchivePasswordTestTool
             AddRow(grid, Resources.ResultElapsed, elapsed.ToString());
             AddRow(grid, Resources.ResultSpeed, speed);
 
+            bool uncertain = !found && inconclusive;
             string header = found
                 ? $"[bold green]√ {Escape(string.Format(Resources.PasswordFoundSuccess, password))}[/]"
-                : $"[bold red]× {Escape(Resources.PasswordNotFound)}[/]";
+                : uncertain
+                    ? $"[bold yellow]! {Escape(Resources.PasswordNotFoundInconclusive)}[/]"
+                    : $"[bold red]× {Escape(Resources.PasswordNotFound)}[/]";
 
             var panel = new Panel(grid)
                 .Header(header)
                 .RoundedBorder()
-                .BorderColor(found ? Color.Green : Color.Red);
+                .BorderColor(found ? Color.Green : uncertain ? Color.Yellow : Color.Red);
 
             AnsiConsole.WriteLine();
             AnsiConsole.Write(panel);
@@ -213,13 +216,16 @@ namespace ArchivePasswordTestTool
 
             foreach (var outcome in outcomes)
             {
+                bool uncertain = outcome.Error is null && outcome.Inconclusive && string.IsNullOrEmpty(outcome.Password);
                 string result = outcome.Error is not null
                     ? outcome.Error
                     : !outcome.Encrypted
                         ? Resources.TestResultArchiveNotEncrypted
                         : !string.IsNullOrEmpty(outcome.Password)
                             ? string.Format(Resources.PasswordFoundSuccess, outcome.Password)
-                            : Resources.PasswordNotFound;
+                            : uncertain
+                                ? Resources.PasswordNotFoundInconclusive
+                                : Resources.PasswordNotFound;
 
                 string extract = outcome.Extract is null
                     ? "-"
@@ -233,7 +239,9 @@ namespace ArchivePasswordTestTool
                         ? $"[red]{Escape(result)}[/]"
                         : outcome.Password is { Length: > 0 } && outcome.Encrypted
                             ? $"[green]{Escape(result)}[/]"
-                            : $"[grey]{Escape(result)}[/]",
+                            : uncertain
+                                ? $"[yellow]{Escape(result)}[/]"
+                                : $"[grey]{Escape(result)}[/]",
                     $"[white]{Escape(outcome.Stage.Length > 0 ? outcome.Stage : "-")}[/]",
                     $"[white]{Escape(outcome.Elapsed.ToString())}[/]",
                     $"[white]{Escape(extract)}[/]");

@@ -26,6 +26,42 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public bool RequirePlausibleBoxSize { get; init; }
 
+        /// <summary>
+        /// 判定命中至少需要多少字节的明文前缀：<see cref="All"/> 的最远落点与 <see cref="Any"/>
+        /// 各分支中最近落点的较大者。明文不足这个长度时「没命中」不能说明密码错误——
+        /// 内容可能只是比签名短，调用方应放弃快筛、交回完整解码。
+        /// </summary>
+        public int RequiredPrefixLength
+        {
+            get
+            {
+                int requiredAll = 0;
+                foreach (var (offset, bytes) in All)
+                {
+                    requiredAll = Math.Max(requiredAll, offset + bytes.Length);
+                }
+
+                if (Any.Length == 0)
+                {
+                    return Math.Max(requiredAll, RequirePlausibleBoxSize ? 4 : 0);
+                }
+
+                int nearestBranch = int.MaxValue;
+                foreach (var group in Any)
+                {
+                    int branchRequired = 0;
+                    foreach (var (offset, bytes) in group)
+                    {
+                        branchRequired = Math.Max(branchRequired, offset + bytes.Length);
+                    }
+
+                    nearestBranch = Math.Min(nearestBranch, branchRequired);
+                }
+
+                return Math.Max(requiredAll, Math.Max(nearestBranch, RequirePlausibleBoxSize ? 4 : 0));
+            }
+        }
+
         public bool Matches(ReadOnlySpan<byte> block)
         {
             if (RequirePlausibleBoxSize)

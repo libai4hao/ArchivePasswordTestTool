@@ -277,6 +277,23 @@ public sealed class ResumeTests : IDisposable
         Assert.Equal("fp-w", completed["wordlist"]);
     }
 
+    /// <summary>
+    /// H1：快筛按签名否决整份字典的阶段同样算「跑完」，续跑时不应再重跑；
+    /// 若本轮改用 -FallbackFullDecode，候选计划指纹变化会让整个阶段表失效（另有测试守着）。
+    /// </summary>
+    [Fact]
+    public void ExhaustedBySignatureStageIsTreatedAsCompleted()
+    {
+        var path = @"C:\archives\Secret.7z";
+        WriteLedger(Document(Target(
+            path, "not-found",
+            stages: [Stage("wordlist", "ExhaustedBySignature", 41, "fp-w")])));
+
+        Assert.True(Load(out ResumePlan plan));
+        IReadOnlyDictionary<string, string> completed = plan.CompletedStages(path, IdentityA);
+        Assert.Equal("fp-w", completed["wordlist"]);
+    }
+
     /// <summary>字典内容指纹变了（同路径换字典）：阶段跳过整体失效，否则「已耗尽」是错的</summary>
     [Fact]
     public void ChangedDictionaryDisablesStageSkipping()

@@ -148,7 +148,7 @@ namespace ArchivePasswordTestTool
                 if (options.Scan)
                 {
                     LedgerWriter? scanLedger = options.JsonPath is { } scanJsonPath
-                        ? new LedgerWriter(scanJsonPath, options, runId: runId)
+                        ? new LedgerWriter(scanJsonPath, options, runId: runId, expectedTargets: enumeration.Archives.Count)
                         : null;
                     return Scanner.Run(enumeration.Archives, options, scanLedger, runLog);
                 }
@@ -185,7 +185,7 @@ namespace ArchivePasswordTestTool
                     };
 
                 LedgerWriter? ledger = options.JsonPath is { } jsonPath
-                    ? new LedgerWriter(jsonPath, options, fingerprint, manifest, runId)
+                    ? new LedgerWriter(jsonPath, options, fingerprint, manifest, runId, expectedTargets: enumeration.Archives.Count)
                     : null;
 
                 ResumePlan? resume = null;
@@ -390,6 +390,8 @@ namespace ArchivePasswordTestTool
             }
 
             runLog?.WriteSummary(outcomes);
+            // 大批次账本节流后把最后未落盘的目标补写出去
+            ledger?.Flush();
             return outcomes;
         }
 

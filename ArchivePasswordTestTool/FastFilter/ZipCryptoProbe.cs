@@ -108,6 +108,13 @@ namespace ArchivePasswordTestTool
                     target.PackedSize - ZipCryptoCipher.HeaderLength,
                     ProbeSize - ZipCryptoCipher.HeaderLength);
 
+                // 明文比签名还短时，「没命中」不能说明密码错误（内容只是不够长）：
+                // 放弃快筛、交回完整解码，避免把正确密码当作签名不符排除
+                if (payloadBytes < signature.RequiredPrefixLength)
+                {
+                    return null;
+                }
+
                 byte[] cipher = new byte[ZipCryptoCipher.HeaderLength + payloadBytes];
                 stream.Position = target.DataOffset;
                 if (!ReadExactly(stream, cipher))

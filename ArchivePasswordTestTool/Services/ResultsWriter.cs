@@ -30,6 +30,12 @@ namespace ArchivePasswordTestTool
             testOut.WriteLine(string.Format(Resources.TestResultArchiveHash, outcome.ArchiveHash));
             testOut.WriteLine(BuildPasswordLine(outcome.Password, outcome.Encrypted, redactPasswords));
 
+            // 快筛签名否定得到的「未找到」并非逐条完整解密的结果：落盘报告里也写明，避免被当成确认结论
+            if (outcome.Encrypted && string.IsNullOrEmpty(outcome.Password) && outcome.Inconclusive)
+            {
+                testOut.WriteLine(Resources.FastFilterExhausted);
+            }
+
             // 阶梯明细：命中阶段 + 逐阶段状态/已测/耗时（出了"没找到"也能看出停在哪一级）
             if (outcome.Stages is { Count: > 0 } stages)
             {

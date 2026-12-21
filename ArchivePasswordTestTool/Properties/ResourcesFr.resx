@@ -214,6 +214,9 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
   <data name="PasswordNotFound" xml:space="preserve">
     <value>Mot de passe de décompression correct introuvable !</value>
   </data>
+  <data name="PasswordNotFoundInconclusive" xml:space="preserve">
+    <value>Mot de passe introuvable (écarté par le préfiltre de signature de format ; pas de déchiffrement complet, résultat non vérifié — ajoutez -FallbackFullDecode pour revérifier)</value>
+  </data>
   <data name="ArchiveNotEncrypted" xml:space="preserve">
     <value>{0} n'est pas une archive chiffrée.</value>
   </data>

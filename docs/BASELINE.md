@@ -5,14 +5,18 @@
 
 ## 1. 常规基线
 
+> 验证证据口径（STATIC / AUTO / ENV / MANUAL / PENDING）以 [VERIFICATION.md](VERIFICATION.md) 为单一真相源；本节保留 2.12.2 及之前的历史归档记录。
+
 | 项目 | 结果 |
 | --- | --- |
-| 本机全量测试（Debug） | 1215 总数 / 1194 通过 / 21 跳过 / 0 失败（M15 完成后的复测；M0–M10 时期为 1151/1132，M13 时期为 1179/1160，M14 时期为 1209/1190/19；M3–M15 累计：SevenZipHeaderReader golden/拆分 + 架构守卫扩展 + M7 执行层拆分/ExecutionRouterTests + M8 格式能力表/FormatCapabilitiesTests + M9 配置口径收敛/ConfigurationTests/环境变量读取守卫 + M10 可观测性字段与 Job Object/WorkerJobObjectTests + M11 工具清单 + M12 资源上限 + M13 归档头解析鲁棒性 + M14 分卷区间/fail-closed 身份/账本 schema/尝试数统一 + M15 解析器范围不变量/哈希进度/基准/在线测试服务端线程治理） |
-| 本机全量测试（Release） | 1215 总数 / 1194 通过 / 21 跳过 / 0 失败（同上） |
+| 本机全量测试（2.12.3，Release） | 主测试 1241 总数 / 1220 通过 / 21 跳过 / 0 失败；`tools/ProofServer.Tests` 27/27 通过（2026-12-21，本机，SDK 10.0.405） |
+| 本机全量测试（2.12.3，Debug） | 主测试 1241 总数 / 1220 通过 / 21 跳过 / 0 失败；`tools/ProofServer.Tests` 27/27 通过（2026-12-21，本机） |
+| 本机全量测试（2.12.2 历史，Debug） | 1215 总数 / 1194 通过 / 21 跳过 / 0 失败（M15 完成后的复测；M0–M10 时期为 1151/1132，M13 时期为 1179/1160，M14 时期为 1209/1190/19；M3–M15 累计：SevenZipHeaderReader golden/拆分 + 架构守卫扩展 + M7 执行层拆分/ExecutionRouterTests + M8 格式能力表/FormatCapabilitiesTests + M9 配置口径收敛/ConfigurationTests/环境变量读取守卫 + M10 可观测性字段与 Job Object/WorkerJobObjectTests + M11 工具清单 + M12 资源上限 + M13 归档头解析鲁棒性 + M14 分卷区间/fail-closed 身份/账本 schema/尝试数统一 + M15 解析器范围不变量/哈希进度/基准/在线测试服务端线程治理） |
+| 本机全量测试（2.12.2 历史，Release） | 1215 总数 / 1194 通过 / 21 跳过 / 0 失败（同上） |
 | Release 构建 | 0 警告 0 错误 |
 | Native AOT publish + UPX | 5,077,504 字节，`-Check` 退出码 0（M0 首轮实测） |
-| 远端 CI | run `50658048364`、`50660077378` 失败于历史 junk 前缀偶发用例；补诊断后 `50661074803`、`50661959006` 及 3 个临时分支并行运行共 5 次全部通过，无 Node.js 20 弃用警告 |
-| 真机 Hashcat | `APTT_HASHCAT` 12/12 通过（M0 首轮实测） |
+| 远端 CI | 2.12.2：run `50658048364`、`50660077378` 失败于历史 junk 前缀偶发用例；补诊断后 `50661074803`、`50661959006` 及 3 个临时分支并行运行共 5 次全部通过，无 Node.js 20 弃用警告（2.12.3 推送后待回填） |
+| 真机 Hashcat | **MANUAL PASS**：`APTT_HASHCAT` 12/12 通过（M0 首轮人工记录，日期与硬件待考；非 AUTO，CI 中 21 个相关用例为 SKIP） |
 
 测试分组（按文件/特性归类，便于按需挑选）：
 

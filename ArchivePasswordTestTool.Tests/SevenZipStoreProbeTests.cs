@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using ArchivePasswordTestTool.Tests.Infrastructure;
 
 namespace ArchivePasswordTestTool.Tests;
@@ -84,15 +85,47 @@ public sealed class SevenZipStoreProbeTests
     }
 
     /// <summary>
-    /// 小于一个 AES 块的载荷：首块几乎全是 CBC 补齐的零字节，不可能命中 MP4 签名。
-    /// 这里断言的是「不崩、且如实返回 NoMatch」，而不是把它硬判成候选。
+    /// 明文比格式签名还短（MP4 签名需要 8 字节）：正确密码解出来也不可能命中，
+    /// 「没命中」不能说明密码错——必须不建探针、交回完整解码。
     /// </summary>
     [Theory]
     [InlineData(1)]
-    [InlineData(15)]
-    public void PayloadSmallerThanBlockIsRejectedWithoutMatching(int size)
+    [InlineData(4)]
+    [InlineData(7)]
+    public void PayloadShorterThanSignatureIsNotEligible(int size)
     {
         using var sample = new SevenZipStoreSample(size);
+
+        Assert.Null(SevenZipStoreProbe.TryCreate(sample.Path, sample.Info));
+    }
+
+    /// <summary>
+    /// 大于签名所需长度、但小于一个 AES 块（16 字节）的载荷：首块含 CBC 补齐的零字节，
+    /// 不可能命中 MP4 签名。探针可以建立，但必须如实返回 NoMatch 且不崩。
+    /// </summary>
+    [Theory]
+    [InlineData(8)]
+    [InlineData(15)]
+    public void PayloadSmallerThanBlockButCoveringSignatureReturnsNoMatch(int size)
+    {
+        using var sample = new SevenZipStoreSample(size);
+
+        var probe = SevenZipStoreProbe.TryCreate(sample.Path, sample.Info);
+
+        Assert.NotNull(probe);
+        Assert.Equal(PasswordProbeResult.NoMatch, probe!.Probe(CorrectPassword));
+    }
+
+    /// <summary>
+    /// 记录启发式边界：内容与扩展名不符（文本冒名 .mp4）时探针仍建立，正确密码也得到 NoMatch。
+    /// 端到端必须把这种「整份字典被签名否决」标成不确定，而不是当作确认未找到。
+    /// </summary>
+    [Fact]
+    public void MismatchedContentMissesCorrectPassword()
+    {
+        using var sample = new SevenZipStoreSample(
+            payloadSize: 0,
+            payloadFactory: _ => Encoding.ASCII.GetBytes("plain text masquerading as an mp4 file, long enough to cover the header"));
 
         var probe = SevenZipStoreProbe.TryCreate(sample.Path, sample.Info);
 
@@ -290,6 +323,55 @@ public sealed class SevenZipStoreProbeTests
         }
     }
 
+    /// <summary>
+    /// 端到端假阴性回归（7z 变体）：文本内容冒名 Sample.mp4，正确密码在字典里。
+    /// 默认快筛否决 → 结果标成不确定（账本 inconclusive / ExhaustedBySignature）；
+    /// -FallbackFullDecode 走完整解码后由 7-Zip 真正解出密码。
+    /// </summary>
+    [Fact]
+    public void EndToEndMismatchedContentIsInconclusiveByDefaultAndFoundWithFallback()
+    {
+        using var sample = new SevenZipStoreSample(
+            payloadSize: 0,
+            payloadFactory: _ => Encoding.ASCII.GetBytes("plain text masquerading as an mp4 file, long enough to cover the header"));
+
+        string dictPath = Path.ChangeExtension(sample.Path, ".txt");
+        File.WriteAllLines(dictPath, ["wrong1", "wrong2", CorrectPassword, "wrong3"]);
+        string defaultLedger = Path.Combine(Path.GetDirectoryName(sample.Path)!, "mismatch-default.json");
+        string fallbackLedger = Path.Combine(Path.GetDirectoryName(sample.Path)!, "mismatch-fallback.json");
+
+        try
+        {
+            var (defaultExit, defaultText) = TestProcessRunner.RunTool(
+                $"-D \"{dictPath}\" -F \"{sample.Path}\" -NoQuery -NoReport -NoExtract -NoFallback -Json \"{defaultLedger}\"");
+            Assert.Equal(0, defaultExit);
+            Assert.DoesNotContain(CorrectPassword, defaultText);
+            using (JsonDocument ledger = JsonDocument.Parse(File.ReadAllText(defaultLedger)))
+            {
+                JsonElement target = ledger.RootElement.GetProperty("targets")[0];
+                Assert.Equal("not-found", target.GetProperty("status").GetString());
+                Assert.True(target.GetProperty("inconclusive").GetBoolean());
+                Assert.Equal("ExhaustedBySignature", target.GetProperty("stages")[0].GetProperty("status").GetString());
+                Assert.Equal(1, ledger.RootElement.GetProperty("counts").GetProperty("inconclusive").GetInt32());
+            }
+
+            var (fallbackExit, fallbackText) = TestProcessRunner.RunTool(
+                $"-D \"{dictPath}\" -F \"{sample.Path}\" -NoQuery -NoReport -NoExtract -NoFallback -Json \"{fallbackLedger}\" -FallbackFullDecode");
+            Assert.Equal(0, fallbackExit);
+            Assert.Contains(CorrectPassword, fallbackText);
+            using (JsonDocument ledger = JsonDocument.Parse(File.ReadAllText(fallbackLedger)))
+            {
+                JsonElement target = ledger.RootElement.GetProperty("targets")[0];
+                Assert.Equal("found", target.GetProperty("status").GetString());
+                Assert.True(target.GetProperty("stages")[0].GetProperty("fastFilterFallback").GetBoolean());
+            }
+        }
+        finally
+        {
+            File.Delete(dictPath);
+        }
+    }
+
     /// <summary>用 7z.exe 生成的真实样本 + 与之匹配的 <see cref="ArchiveInfo"/></summary>
     private sealed class SevenZipStoreSample : IDisposable
     {
@@ -304,14 +386,15 @@ public sealed class SevenZipStoreProbeTests
             string[]? extraArguments = null,
             bool additionalFile = false,
             bool emptyFirstFile = false,
-            bool partialEncryption = false)
+            bool partialEncryption = false,
+            Func<int, byte[]>? payloadFactory = null)
         {
             _directory = System.IO.Path.Combine(
                 System.IO.Path.GetTempPath(), $"Aptt7z{Guid.NewGuid():N}");
             Directory.CreateDirectory(_directory);
 
             _payloadPath = System.IO.Path.Combine(_directory, entryName);
-            File.WriteAllBytes(_payloadPath, CreateMp4LikePlaintext(payloadSize));
+            File.WriteAllBytes(_payloadPath, payloadFactory?.Invoke(payloadSize) ?? CreateMp4LikePlaintext(payloadSize));
 
             Path = System.IO.Path.Combine(_directory, "Sample.7z");
 

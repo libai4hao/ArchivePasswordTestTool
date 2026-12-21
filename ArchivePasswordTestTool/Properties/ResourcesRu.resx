@@ -214,6 +214,9 @@
   <data name="PasswordNotFound" xml:space="preserve">
     <value>Правильный пароль для распаковки не найден!</value>
   </data>
+  <data name="PasswordNotFoundInconclusive" xml:space="preserve">
+    <value>Пароль не найден (исключён быстрым фильтром по сигнатуре формата; полная расшифровка не выполнялась, результат не подтверждён — добавьте -FallbackFullDecode для перепроверки)</value>
+  </data>
   <data name="ArchiveNotEncrypted" xml:space="preserve">
     <value>{0} не является зашифрованным архивом.</value>
   </data>

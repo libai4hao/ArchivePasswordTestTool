@@ -489,6 +489,42 @@ namespace ArchivePasswordTestTool
             uint cchFilePath,
             uint dwFlags);
 
+        // ---------- 文件系统（重解析点三态查询：区分「不是重解析点」与「查不了」） ----------
+
+        public const int GetFileExInfoStandard = 0;
+        public const uint FileAttributeReparsePoint = 0x400;
+        public const int ErrorFileNotFound = 2;
+        public const int ErrorPathNotFound = 3;
+
+        /// <summary>FILETIME 原生布局：两个 DWORD，4 字节对齐（不能写成 long，否则结构体偏移错位）</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct Win32FileTime
+        {
+            public uint Low;
+            public uint High;
+        }
+
+        /// <summary>GetFileAttributesExW 的输出结构（WIN32_FILE_ATTRIBUTE_DATA，共 36 字节）</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct Win32FileAttributeData
+        {
+            public uint FileAttributes;
+            public Win32FileTime CreationTime;
+            public Win32FileTime LastAccessTime;
+            public Win32FileTime LastWriteTime;
+            public uint FileSizeHigh;
+            public uint FileSizeLow;
+        }
+
+        /// <summary>
+        /// 查询路径本身的属性（不打开、不跟随重解析点）：成功即可判定是否带 REPARSE_POINT 标志，
+        /// 失败时由调用方按 Win32 错误码区分「确实不存在」与「无权限/设备错误等查不了」。
+        /// </summary>
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetFileAttributesExW(
+            string lpFileName, int fInfoLevelId, out Win32FileAttributeData lpFileInformation);
+
         // ---------- COM（PropVariant 生命周期） ----------
 
         /// <summary>

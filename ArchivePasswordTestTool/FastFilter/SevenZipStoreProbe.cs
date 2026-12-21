@@ -16,8 +16,13 @@ namespace ArchivePasswordTestTool
     /// <para>
     /// 这里换一条路：自己派生 7zAES 密钥（<see cref="SevenZipAesKeyDerivation"/>），只解密
     /// 首块比对文件格式签名。错误密码解出的首块是随机字节，命中魔数的概率约 2^-32；
-    /// 命中的候选再交给 7-Zip 完整解包确认，因此<b>绝不会漏掉正确答案</b>。
-    /// KDF 是纯 CPU 且 SMT 有效，可占满全部逻辑核——这正是完整解密做不到的。
+    /// 命中的候选再交给 7-Zip 完整解包确认。KDF 是纯 CPU 且 SMT 有效，可占满全部逻辑核——
+    /// 这正是完整解密做不到的。
+    /// </para>
+    /// <para>
+    /// <b>签名是启发式判据，不是密码学验证</b>：内容与扩展名不符（如改名、自定义二进制）
+    /// 时正确密码也会被判 NoMatch；整份字典被签名否决时调用方必须把结论标成「不确定」，
+    /// 需要逐条完整解密复核时走 <c>-FallbackFullDecode</c>。
     /// </para>
     /// <para>
     /// 适用条件严格限定，任一不满足即返回 null（退回完整测密）：
@@ -128,6 +133,12 @@ namespace ArchivePasswordTestTool
 
             ContentSignature? signature = ContentSignature.ForFileName(layout.EntryName);
             if (signature is null)
+            {
+                return null;
+            }
+
+            // 明文比签名还短时不能拿「没命中」判错：放弃快筛，交回完整解码
+            if (layout.ContentSize < (ulong)signature.RequiredPrefixLength)
             {
                 return null;
             }
