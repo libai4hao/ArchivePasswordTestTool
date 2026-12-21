@@ -911,23 +911,21 @@ csproj 里的 `EnsureResvgToolTask` / `EnsureUpxToolTask` / `EnsureSevenZipDllTa
 - `build/` 在仓库根，**不在任何项目的 `**/*.cs` 通配范围内**，不会被编进程序集（`dotnet msbuild -getItem:Compile` 可验证）。因为这些文件被多个 `UsingTask` 引用，所以没有 namespace —— `RoslynCodeTaskFactory` 按 `TaskName` 全名匹配类型。
 - `RoslynCodeTaskFactory` 的编译参考集较旧：没有 `ProcessStartInfo.ArgumentList`（只能手工拼 `Arguments` 并自行加引号，见 `BuildTaskHelpers.Quote`），也缺部分 .NET Core 后才有的 API。
 
-#### 外部工具的摘要校验
+#### 构建工具清单（版本与摘要单一真相源）
 
-构建期下载的 `7zr.exe`、7-Zip 安装包、`upx.exe`、resvg 的 zip 都会被**直接执行**，而 HTTPS
-只保证通道、不保证对端没被换过。三个下载点统一走 `BuildTaskHelpers.EnforceDigest`：
+仓库根 `tools/manifest.json`（`schemaVersion: 1`，被 `ToolsManifestTests` 守卫）固定三件外部工具的版本与 SHA-256：
 
-| 环境变量 | 对应工具 |
-|----------|----------|
-| `APTT_TOOL_SHA256_7ZR` | 7zr.exe |
-| `APTT_TOOL_SHA256_7Z_INSTALLER` | 7zXXXX-x64.exe 安装包 |
-| `APTT_TOOL_SHA256_UPX` | upx-<ver>-win64.zip |
-| `APTT_TOOL_SHA256_RESVG` | resvg-win-x86_64.zip |
+| 工具 | 清单字段 | 摘要环境变量（仅显式覆盖） | 当前固定 |
+|------|----------|--------------------------|----------|
+| 7-Zip `7zr.exe` | `sevenZip.sha256_7zr` | `APTT_TOOL_SHA256_7ZR` | `26.05` |
+| 7-Zip 安装包 | `sevenZip.sha256_installer` | `APTT_TOOL_SHA256_7Z_INSTALLER` | `26.05` |
+| UPX win64 zip | `upx.sha256` | `APTT_TOOL_SHA256_UPX` | `5.2.1` |
+| resvg win-x64 zip | `resvg.sha256` | `APTT_TOOL_SHA256_RESVG` | `0.49.0` |
 
-- 值可写 `sha256:<64 位十六进制>`，或直接写十六进制；不匹配即**构建失败**并打印期望值与实际值。
-- 未配置时默认只记一条高重要度日志（本地开发不被历史版本摘要卡住），
-  设 `APTT_REQUIRE_TOOL_DIGESTS=1` 则缺失也失败 —— **CI 与发布流水线应开启**。
-- 摘要不硬编码进源码：`-p:UpxVersion=...` / `-p:ResvgVersion=...` 可换版本，
-  硬编码会让换版本构建必挂；版本固定后把摘要配到环境变量或 CI secret 即可。
+- **本地默认构建与 CI/Release 共用一份清单**：`EnsureResvgToolTask` / `EnsureUpxToolTask` / `EnsureSevenZipDllTask` 未显式传 `-p:*Version` 时从 `tools/manifest.json` 读取固定版本（不再默认跟 `releases/latest`），下载后由 `BuildTaskHelpers.EnforceDigest` 强制比对清单摘要（也可用 `APTT_TOOL_SHA256_*` 显式覆盖，值可写 `sha256:<hex>` 或纯十六进制）。摘要来源会打在构建日志里（`来源：工具清单 …`）。
+- 版本缺失/不匹配时：resvg 与启用了 `RequireEmbeddedSevenZip` 的 7-Zip 直接失败；UPX（非强制）与本地 7-Zip 降级为警告/跳过。缺少摘要且 `APTT_REQUIRE_TOOL_DIGESTS=1` 时失败——CI 的 composite action 默认开启该开关；本地不设则只记高重要度日志。
+- **升级工具只改 `tools/manifest.json`**：版本与摘要同处修改，同时 `actions/cache` 的 key 使用 `hashFiles('tools/manifest.json')` 自动失效，工作流不再写死任何版本/摘要。仍可临时用 `-p:SevenZipVersion=...` / `-p:UpxVersion=...` / `-p:ResvgVersion=...` 覆盖（传 `latest` 才跟随上游）；显式换版本时请同步用环境变量覆盖摘要。
+- 为什么用清单而不是源码常量或 workflow `env`：`BuildTasks.cs` 是 `RoslynCodeTaskFactory` 内联任务（旧参考集无 `System.Text.Json`），所以清单用固定结构 JSON 由 `BuildTaskHelpers` 正则读取；集中在 JSON 后本地与两条流水线共享同一真相源，新增工具也只改清单。
 
 ### Native AOT
 
@@ -977,14 +975,13 @@ AOT 产物没有 apphost / bundle 概念，COM 与资源两条链路都需要专
 **必须用 target 动态添加**：项目求值阶段文件可能还不存在（首次构建要现下载），
 字面 `Include` 一个不存在的文件会直接让构建报错。
 
-版本探测走 `releases/latest` 的 **302 重定向**读 tag，不查 GitHub API——未认证配额
-60 次/小时，本地反复构建很容易耗尽（实测撞过 403）。下载失败只警告不失败：
-没有内嵌时程序退回「需自行安装 7-Zip」的原行为。
+版本默认取 `tools/manifest.json`（当前固定 `26.05`，下载后按清单 SHA-256 校验）。
+只有显式传 `-p:SevenZipVersion=latest` 才走 `releases/latest` 的 **302 重定向**读 tag（不查 GitHub API，避免未认证 60 次/小时配额被耗尽）。下载失败只警告不失败：没有内嵌时程序退回「需自行安装 7-Zip」的原行为（CI 传 `RequireEmbeddedSevenZip=true` 时失败）。
 
 | 参数 | 作用 |
 |------|------|
-| `-p:SevenZipVersion=26.05` | 固定版本（产物可重现，CI 推荐） |
-| `-p:SevenZipForceUpdate=true` | 忽略缓存重新探测最新版 |
+| `-p:SevenZipVersion=26.05` | 显式覆盖清单版本（产物可重现）；传 `latest` 跟随上游 |
+| `-p:SevenZipForceUpdate=true` | 忽略缓存，重新获取清单固定版本 |
 | `-p:EnableEmbeddedSevenZip=false` | 不内嵌 |
 | `-p:SevenZipAutoDownload=false` | 禁止下载（本地已有 `tools\7zip\7z.dll` 时仍会内嵌） |
 
@@ -1133,9 +1130,7 @@ git push origin 2.1.0-Release
 - 形态专属检查单独做：两种形态都必须是单文件（语言资源已内嵌），且 **AOT** 还必须被 UPX 压缩过
   （单文件形态不能用 UPX，见上文“单文件形态不用 UPX”）。
 
-另外构建期依赖版本在 `ci.yml` / `release.yml` 的 `env` 里**固定**（`SEVEN_ZIP_VERSION`、
-`UPX_VERSION`）而不是跟 latest：同一 commit 两次构建要能拿到同一份 7z.dll 与 UPX，
-否则产物不可重现。改版本即触发 `actions/cache` 的 key 变化，下次重新下载。
+构建期依赖版本与 SHA-256 摘要统一固定在仓库根 `tools/manifest.json`（M11 起本地构建与 `ci.yml` / `release.yml` 共用同一份清单，不再在 workflow `env` 里重复写版本/摘要）：同一 commit 两次构建拿到同一份 7z.dll / UPX / resvg，否则产物不可重现。改清单即触发 `actions/cache` 的 `hashFiles('tools/manifest.json')` key 变化，下次重新下载。
 
 ## 编码约定
 

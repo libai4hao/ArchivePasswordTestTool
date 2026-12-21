@@ -330,24 +330,18 @@ dotnet publish ArchivePasswordTestTool\ArchivePasswordTestTool.csproj -c Release
 挂两个会让自更新在两种形态间不确定地切换）。
 AOT 需本机装有 MSVC 链接器（Visual Studio「使用 C++ 的桌面开发」）。
 
-**7z.dll 自动内嵌**：首次构建会从 7-Zip 官方 GitHub 发布点（`github.com/ip7z/7zip`，即
-7-zip.org 下载页指向的仓库）取最新版，缓存到 `tools\7zip\` 并编进程序集。缺网也能构建
-（只是不内嵌，运行时回退到「需自行安装 7-Zip」）。固定版本用 `-p:SevenZipVersion=26.05`，
-关闭内嵌用 `-p:EnableEmbeddedSevenZip=false`；CI 与发布额外传 `-p:RequireEmbeddedSevenZip=true`
-让「拿不到 dll」变成构建失败，而不是静默产出不自包含的包。
+**7z.dll 自动内嵌**：首次构建按仓库根 `tools/manifest.json` 固定的版本（当前 7-Zip `26.05`，并校验 SHA-256）从 7-Zip 官方 GitHub 发布点（`github.com/ip7z/7zip`，即 7-zip.org 下载页指向的仓库）取安装包，缓存到 `tools\7zip\` 并编进程序集。缺网也能构建（只是不内嵌，运行时回退到「需自行安装 7-Zip」）。`-p:SevenZipVersion=...` 可覆盖版本（传 `latest` 才跟随上游）；关闭内嵌用 `-p:EnableEmbeddedSevenZip=false`；CI 与发布额外传 `-p:RequireEmbeddedSevenZip=true` 让「拿不到 dll」变成构建失败，而不是静默产出不自包含的包。
 
-**UPX 默认开启**：把 UPX 发行包里的 `upx.exe` 放到 `tools\upx\` 即可（或用 `-p:UpxPath=...`），
-之后每次 AOT 发布都会自动压缩；没放则打警告并跳过（产物约 11.3 MB 未压缩）。
-`-p:EnableUpx=false` 可显式关闭。
+**UPX 默认开启**：按 `tools/manifest.json` 固定的版本（当前 `5.2.1`，并校验 SHA-256）自动下载 `upx.exe` 到 `tools\upx\`（也可手工放入或用 `-p:UpxPath=...`），之后每次 AOT 发布都会自动压缩；下载失败/缺失则打警告并跳过（产物约 11.3 MB 未压缩）。`-p:EnableUpx=false` 可显式关闭，`-p:UpxVersion=...` 可覆盖版本。
 
 **程序图标需要 resvg**：`build\AppIcon.svg` 由 [resvg](https://github.com/linebender/resvg)
-渲染成各尺寸 PNG 再打包成 ICO。首次构建会自动下载 win-x64 版并缓存到 `tools\resvg\`
+渲染成各尺寸 PNG 再打包成 ICO。首次构建会按 `tools/manifest.json` 固定的版本（当前 `0.49.0`，并校验 SHA-256）下载 win-x64 版并缓存到 `tools\resvg\`
 （约 4.3 MB 的单个静态可执行文件，无运行库依赖）。资产地址优先通过 `gh api` 读取发布里
 **真实的资产列表**再按平台挑（上游改过命名，猜文件名不可靠）；装了 [GitHub CLI](https://cli.github.com/)
-并已登录即自动走这条路，否则回退到「跟随 latest 重定向 + 候选文件名」，两者都能构建成功。
+并已登录即自动走这条路，否则按固定版本回退到「release 重定向 + 候选文件名」，两者都能构建成功。
 与 UPX / 7z.dll 不同，**resvg 缺失会让构建失败**——图标是产物的一部分，不能降级。
 离线环境可手工把 `resvg.exe` 放进 `tools\resvg\`，或用 `-p:ResvgPath=...` 指定；
-固定版本用 `-p:ResvgVersion=0.49.0`（带不带 `v` 前缀都行）。
+`-p:ResvgVersion=...` 可覆盖版本（带不带 `v` 前缀都行）。本地构建与 CI/Release 共用同一份工具清单。
 
 构建选项、体积/启动实测数据与取舍见[开发文档](docs/DEVELOPMENT.md#构建与发布)。
 

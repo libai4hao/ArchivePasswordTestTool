@@ -1,6 +1,6 @@
 # 项目总览：设计 · 代码地图 · 进度
 
-> 统计基准：2026-12-21，代码快照 `master @ b07c56b`（第 240 次提交，M0–M10 内部重构 + 架构守卫扩展完成），最新发布 `2.12.1-Release`，工作树干净。
+> 统计基准：2026-12-21，代码快照 `master @ 5f4cf68`（第 242 次提交，M0–M11 内部重构 + 架构守卫扩展完成），最新发布 `2.12.1-Release`，工作树干净。
 > 更细的维护者说明见 [DEVELOPMENT.md](DEVELOPMENT.md)、[HASHCAT-BACKEND.md](HASHCAT-BACKEND.md)、[ARCHITECTURE.md](ARCHITECTURE.md)、[UPSTREAM-PORT.md](UPSTREAM-PORT.md)；使用方式见 [USER_GUIDE.md](USER_GUIDE.md)。
 
 ## 1. 项目设计
@@ -41,9 +41,9 @@ Program.Main
 | 解压安全 | 先落到同级唯一 staging 目录（新建不覆盖、逐层重解析点检查、句柄级复核、链接成员拒绝、资源上限），成功后受控合并；失败清理 staging |
 | 结果与运维 | `-Json` 账本（schemaVersion=2，可选 `runId` 与阶段 worker 异常计数）、`-Log` TSV（可选头部 `runId=`/行尾异常键值列）、`-Check` 自检、`-StrictExitCodes`、`-Scan` 只读扫描、`-Resume` 阶段级续跑（Manifest v2 三层内容级指纹）、多进程 worker 进程树 Job Object 清理 |
 | 在线共享 | PoW（Argon2d + Blake2b，约 33s / 4GiB）防伪；显式 opt-in：`-OnlineLookup` 查询、`-ShareFoundPassword` 回传，默认关闭且未授权零外发，`-NoQuery`/`-NoReport` 仍可显式关闭；不跟随重定向、响应上限 64 KiB；`-RedactPasswords` 统一落盘脱敏；`Proof/*` 协议保持不变 |
-| 架构边界 | `Core` 不依赖 UI/进程/网络/文件系统；基础设施不反向依赖 `Runner`/`BatchRunner`；`Cli` 不引用归档/执行业务类型与 `OnlineService`；失败分类在 `Core/FailureClassifier`；执行路由纯策略在 `Core/ExecutionRouter`；四种格式能力（快筛/导出模式/截断/范围/proof/多进程/GPU 阈值/默认 effort）单一真相源在 `Core/FormatCapabilities`；环境变量（`APTT_*`/`CI`）唯一读取入口在 `Configuration/AppEnvironment`，默认在线服务地址在 `Configuration/ServiceEndpoints`；worker 进程树由 `Interop/WorkerJobObject` 的 `KILL_ON_JOB_CLOSE` Job Object 清理；账本/RunLog 的可选 `runId` 与 worker 异常计数保持旧 JSON/TSV 兼容；由 `ArchitectureTests`、`FormatCapabilitiesTests`、`ConfigurationTests` 与 `WorkerJobObjectTests` 守护 |
+| 架构边界 | `Core` 不依赖 UI/进程/网络/文件系统；基础设施不反向依赖 `Runner`/`BatchRunner`；`Cli` 不引用归档/执行业务类型与 `OnlineService`；失败分类在 `Core/FailureClassifier`；执行路由纯策略在 `Core/ExecutionRouter`；四种格式能力（快筛/导出模式/截断/范围/proof/多进程/GPU 阈值/默认 effort）单一真相源在 `Core/FormatCapabilities`；环境变量（`APTT_*`/`CI`）唯一读取入口在 `Configuration/AppEnvironment`，默认在线服务地址在 `Configuration/ServiceEndpoints`；worker 进程树由 `Interop/WorkerJobObject` 的 `KILL_ON_JOB_CLOSE` Job Object 清理；账本/RunLog 的可选 `runId` 与 worker 异常计数保持旧 JSON/TSV 兼容；构建工具版本与 SHA-256 摘要单一真相源在 `tools/manifest.json`（本地构建/CI/Release 共用）；由 `ArchitectureTests`、`FormatCapabilitiesTests`、`ConfigurationTests`、`WorkerJobObjectTests` 与 `ToolsManifestTests` 守护 |
 | 版本与上游 | 版本唯一真相源是 annotated git tag（`x.y.z-Release`）；fork 不 merge 上游，按层移植并记录在 `UPSTREAM-PORT.md` |
-| 测试 | xUnit；测试项目 120 个 `.cs`（99 个 `*Tests.cs` + 基础设施，819 个 `[Fact]/[Theory]` 展开为 1151 个用例）；共享夹具用 `TestDataCollection`；重型基准/真机 hashcat 用环境变量门控 |
+| 测试 | xUnit；测试项目 121 个 `.cs`（100 个 `*Tests.cs` + 基础设施，822 个 `[Fact]/[Theory]` 展开为 1154 个用例）；共享夹具用 `TestDataCollection`；重型基准/真机 hashcat 用环境变量门控 |
 | 多语言 | 改资源必须同步 en / zh-CN / ja / fr / ru 5 套 + 手写 `Resources.Designer.cs`；中文区域统一回退 zh-CN |
 
 ### 1.4 运行依赖
@@ -54,7 +54,7 @@ Program.Main
 
 ## 2. 代码地图
 
-目录统计（第一方 `.cs`，不含 `bin/obj`，含 `Resources.Designer.cs`）：`Services 52`（含 `Services/Execution/` 7 个文件）、`Hashcat 19`、`Candidates 17`、`Interop 15`、`Formats 13`、`Proof 9`、`Cli 7`、`FastFilter 7`、`Core 5`、`Ui 4`、`Properties 3`、`Acceleration 2`、`Configuration 2`、根 `Program.cs 1`（合计 156）；测试项目 120 个 `.cs`。
+目录统计（第一方 `.cs`，不含 `bin/obj`，含 `Resources.Designer.cs`）：`Services 52`（含 `Services/Execution/` 7 个文件）、`Hashcat 19`、`Candidates 17`、`Interop 15`、`Formats 13`、`Proof 9`、`Cli 7`、`FastFilter 7`、`Core 5`、`Ui 4`、`Properties 3`、`Acceleration 2`、`Configuration 2`、根 `Program.cs 1`（合计 156）；测试项目 121 个 `.cs`。
 
 | 目录 | 主要文件 / 职责 |
 |---|---|
@@ -72,8 +72,8 @@ Program.Main
 | `Acceleration/` | 仅保留 `HashExtraction/ZipAesHashReader.cs`（阶梯默认档判定）与 `HashExtraction/VolumeReader.cs`（截断检测） |
 | `Ui/` | `Ui`、`Banner`、`ConsoleTitle`、`InteractivePrompts` |
 | `Properties/` | 5 语言 `Resources*.resx`、`Resources.Designer.cs`、`EmbeddedResourceManager` |
-| `ArchivePasswordTestTool.Tests/` | 单元/端到端/不变量/标定；`Infrastructure/TestDataFixture` 自动生成样本；`ArchitectureTests`（Core/基础设施/Cli 依赖方向 + 环境变量读取集中守卫）；`FormatCapabilitiesTests`（格式能力表守卫）；`ConfigurationTests`（配置口径契约 3 例）；`WorkerJobObjectTests`（进程树 Job Object 故障注入）；`ExecutionRouterTests`（执行路由纯策略 30 例）；`HashcatInvariantTests` 守护 F1–F8；`Resume*Tests` / `ExtractionSecurityTests` / `StagePipelineTests` / `OptionPriorityTests` / `SevenZipHeaderGoldenTests`；真机用例受 `APTT_HASHCAT` 门控 |
-| `build/`、`.github/workflows/` | 构建期任务（`BuildTasks.cs`、`AppIconTask.cs`）、`verify-workflows.py`、`capture-m0-baseline.ps1`（CLI 行为快照校验）、`measure-perf-smoke.ps1`、`benchmark.ps1`（M5 低负载基准）、`ci.yml`、`release.yml`、`actions/build-verify` |
+| `ArchivePasswordTestTool.Tests/` | 单元/端到端/不变量/标定；`Infrastructure/TestDataFixture` 自动生成样本；`ArchitectureTests`（Core/基础设施/Cli 依赖方向 + 环境变量读取集中守卫）；`FormatCapabilitiesTests`（格式能力表守卫）；`ConfigurationTests`（配置口径契约 3 例）；`WorkerJobObjectTests`（进程树 Job Object 故障注入）；`ToolsManifestTests`（构建工具清单 schema/摘要/工作流去重守卫）；`ExecutionRouterTests`（执行路由纯策略 30 例）；`HashcatInvariantTests` 守护 F1–F8；`Resume*Tests` / `ExtractionSecurityTests` / `StagePipelineTests` / `OptionPriorityTests` / `SevenZipHeaderGoldenTests`；真机用例受 `APTT_HASHCAT` 门控 |
+| `tools/manifest.json`、`build/`、`.github/workflows/` | 构建工具清单（7-Zip / UPX / resvg 固定版本与 SHA-256 摘要单一真相源）；构建期任务（`BuildTasks.cs`、`AppIconTask.cs`）、`verify-workflows.py`、`capture-m0-baseline.ps1`（CLI 行为快照校验）、`measure-perf-smoke.ps1`、`benchmark.ps1`（M5 低负载基准）、`ci.yml`、`release.yml`、`actions/build-verify` |
 
 **核心调用链**
 
@@ -89,7 +89,7 @@ Program.Main
 | 项 | 状态 |
 |---|---|
 | 最新发布 | `2.12.1-Release`（2026-12-20，https://github.com/libai4hao/ArchivePasswordTestTool/releases/tag/2.12.1-Release） |
-| 代码快照 | `master @ b07c56b`，240 次提交；2.12.1 之后完成 M0–M10 内部重构与架构守卫扩展（不改用户可见行为，详见 3.2） |
+| 代码快照 | `master @ 5f4cf68`，242 次提交；2.12.1 之后完成 M0–M11 内部重构与架构守卫扩展（不改用户可见行为，详见 3.2） |
 | 上游关系 | 上游 `dawn-lc/ArchivePasswordTestTool` 2.11.0（`1c1be13`）参考已导出；不 merge 上游，按层移植并核销，详见 `UPSTREAM-PORT.md` |
 | hashcat | 本机已安装 8.1.0 到 `<工具目录>\hashcat-8.1.0`，缓存目录用 junction 指向该处；`-Check` 识别为 cache 8.1.0 |
 
@@ -99,14 +99,14 @@ Program.Main
 |---|---|---|
 | 2.12.1 | 2026-12-20 | 多字典 + `-UseHashcat` 不再绕过 GPU 限制；截断检测瞬时占用异常外抛重试；文档口径统一 |
 | 2.12.0 | 2026-12-20 | 引入 hashcat 后端（8 模式导出、安装/定位/≥8.1.0 门槛、`-UseHashcat`/`-NoHashcat`、掩码 `-a 3`、下载提议、回退语义）；慢速解码预警；退役旧 GPU 实现；上游 2.11 对齐；测试依赖与 actions 升级 |
-| 2.12.x 内部重构（未发布） | 2026-12-21 | M0 基线冻结（golden SHA-256 / CLI 快照 / 重型基准）→ M1 三个 P0（Resume Manifest v2、安全解压 staging、在线显式授权与落盘脱敏）→ M1.5 架构守卫与 `FailureKind` 分类 → M2 Runner 拆分（`Core/StagePipeline`、`CandidateExecutionService`）→ M3 `MultiProcess`/`HashcatRunner`/`Upgrade` 边界拆分 → M4 `Options` 拆分与优先级真值表 → M5 低负载基准 harness → M6 `SevenZipHeaderReader` golden corpus 与按职责拆分 → M7 `CandidateExecutionService` 再分解（`Core/ExecutionRouter` 纯策略、`Services/Execution/*` 后端、`CandidateVerifier`、`GpuDownloadConsentFlow`、`IStageProgress` 进度口）→ M8 格式能力表（`Core/FormatCapabilities` 单一真相源，快筛/导出/截断/范围/proof/多进程/GPU 阈值/默认 effort 分支统一查表，`FormatCapabilitiesTests` 守卫）→ M9 配置口径收敛（`Configuration/AppEnvironment` 集中 `APTT_*`/`CI` 读取、`Configuration/ServiceEndpoints` 提供默认在线地址，`Options` 不再反向引用 `OnlineService`；`ArchitectureTests` 环境变量读取守卫 + `ConfigurationTests` 3 例）→ M10 可观测性与进程树（账本顶层可选 `RunId`、阶段可选 `WorkerFailures`/`RequeuedBatches`/`RequeuedPasswords`，RunLog 头部 `runId=` 与行尾可选异常键值列，保持旧 JSON/TSV 兼容；`MultiProcess` 每个 worker 挂 `KILL_ON_JOB_CLOSE` Windows Job Object；`WorkerJobObjectTests` 与账本/日志/统计测试 7 例） |
+| 2.12.x 内部重构（未发布） | 2026-12-21 | M0 基线冻结（golden SHA-256 / CLI 快照 / 重型基准）→ M1 三个 P0（Resume Manifest v2、安全解压 staging、在线显式授权与落盘脱敏）→ M1.5 架构守卫与 `FailureKind` 分类 → M2 Runner 拆分（`Core/StagePipeline`、`CandidateExecutionService`）→ M3 `MultiProcess`/`HashcatRunner`/`Upgrade` 边界拆分 → M4 `Options` 拆分与优先级真值表 → M5 低负载基准 harness → M6 `SevenZipHeaderReader` golden corpus 与按职责拆分 → M7 `CandidateExecutionService` 再分解（`Core/ExecutionRouter` 纯策略、`Services/Execution/*` 后端、`CandidateVerifier`、`GpuDownloadConsentFlow`、`IStageProgress` 进度口）→ M8 格式能力表（`Core/FormatCapabilities` 单一真相源，快筛/导出/截断/范围/proof/多进程/GPU 阈值/默认 effort 分支统一查表，`FormatCapabilitiesTests` 守卫）→ M9 配置口径收敛（`Configuration/AppEnvironment` 集中 `APTT_*`/`CI` 读取、`Configuration/ServiceEndpoints` 提供默认在线地址，`Options` 不再反向引用 `OnlineService`；`ArchitectureTests` 环境变量读取守卫 + `ConfigurationTests` 3 例）→ M10 可观测性与进程树（账本顶层可选 `RunId`、阶段可选 `WorkerFailures`/`RequeuedBatches`/`RequeuedPasswords`，RunLog 头部 `runId=` 与行尾可选异常键值列，保持旧 JSON/TSV 兼容；`MultiProcess` 每个 worker 挂 `KILL_ON_JOB_CLOSE` Windows Job Object；`WorkerJobObjectTests` 与账本/日志/统计测试 7 例）→ M11 构建工具清单（新增 `tools/manifest.json` 固定 7-Zip 26.05 / UPX 5.2.1 / resvg 0.49.0 版本与 SHA-256，`BuildTasks` 默认读清单版本并强制摘要，CI/Release 删除重复版本/摘要 env 与 action inputs 必填、缓存 key 改为 `hashFiles('tools/manifest.json')`，`ToolsManifestTests` 3 例） |
 | 2.7.0 | 2026-12-11 | `-Resume` 阶段级断点续跑 |
 | 2.6.8–2.6.12 | 2026-12-10 ~ 12-11 | 多文件 store 快筛、SFX/前置杂数据截断检测、瞬时重试、`-Json`/`-StrictExitCodes`/`-Check`、输入治理与 `-Scan`、`-Mask` GPU（已被 2.12 取代） |
 
 ### 3.3 验证状态
 
-- CI（`master @ b07c56b`，run 50733081662）：成功，测试 **1132 通过 / 19 跳过 / 0 失败**（总数 1151）；CLI 行为快照 6 场景 30 文件校验通过（`runId` 归一化）；无 Node.js 20 弃用警告。
-- 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19 → 架构守卫扩展后 1105/1086/19 → M7 执行层拆分后 1135/1116/19 → M8 格式能力表后 1140/1121/19 → M9 配置口径收敛后 1144/1125/19 → M10 可观测性与进程树后 1151/1132/19；Release 构建 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节（M0 记录；M8 CI 产物 5,012,983 字节）并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验（runId 已归一化为 `<RUNID>`）。
+- CI（`master @ 5f4cf68`，run 50735269510）：成功，测试 **1135 通过 / 19 跳过 / 0 失败**（总数 1154）；CLI 行为快照 6 场景 30 文件校验通过（`runId` 归一化）；无 Node.js 20 弃用警告。
+- 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19 → 架构守卫扩展后 1105/1086/19 → M7 执行层拆分后 1135/1116/19 → M8 格式能力表后 1140/1121/19 → M9 配置口径收敛后 1144/1125/19 → M10 可观测性与进程树后 1151/1132/19 → M11 构建工具清单后 1154/1135/19；Release 构建 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节（M0 记录；M8 CI 产物 5,012,983 字节）并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验（runId 已归一化为 `<RUNID>`）。
 - 本机真机 hashcat（`APTT_HASHCAT=<工具目录>\hashcat-8.1.0\hashcat.exe`）：真机标定 + Runner + Install 用例通过（12/12）；覆盖 7z、RAR4 头/存储、RAR5、ZipCrypto（stored/deflate/data descriptor/Zip64）、WinZip AES；`-Check` 识别 cache 8.1.0。
 - 测试门控：重型基准 `APTT_HEAVY_TESTS=1`；真实 hashcat 用例 `APTT_HASHCAT`；真实下载安装用例 `APTT_HASHCAT_INSTALL=1`（本轮已在本机通过）。
 - 详细基线与刷新命令见 [BASELINE.md](BASELINE.md)、[BENCHMARK.md](BENCHMARK.md)。
@@ -114,7 +114,7 @@ Program.Main
 ### 3.4 已完成大项
 
 - 2.12 hashcat 后端全链路（P0 仓库治理 → P1a 导出 → P1b 网络/安装/准备/运行/Backend → P1c Runner/Options/自检接入 → P1d 慢速预估 → P2 2.11 对齐 → P3 发布）。
-- 2.12.x 内部重构 M0–M10：冻结基线（测试/AOT/真机 hashcat/CLI 快照/基准）→ 三项 P0（Resume Manifest v2、安全解压 staging、在线 opt-in 与脱敏）→ 架构守卫与失败分类 → Runner/StagePipeline/CandidateExecutionService 收敛 → MultiProcess/Hashcat/Upgrade 模块边界 → Options 解析与优先级表 → 低负载基准 → SevenZipHeaderReader golden corpus 与拆分 → 执行层再分解（ExecutionRouter 纯策略 + Services/Execution 后端 + 进度口 + 下载交互外移）→ 格式能力表统一（Core/FormatCapabilities 收敛快筛/导出/截断/范围/proof/多进程/GPU 阈值/默认 effort 的格式判断）→ 配置口径收敛（Configuration/AppEnvironment 集中环境变量读取、Configuration/ServiceEndpoints 持有默认在线地址、Options 解除对 OnlineService 反向引用）→ 可观测性与进程树（任务级 RunId、阶段 worker 异常/重投计数可选落账本与 RunLog、worker 进程树 Job Object）。
+- 2.12.x 内部重构 M0–M11：冻结基线（测试/AOT/真机 hashcat/CLI 快照/基准）→ 三项 P0（Resume Manifest v2、安全解压 staging、在线 opt-in 与脱敏）→ 架构守卫与失败分类 → Runner/StagePipeline/CandidateExecutionService 收敛 → MultiProcess/Hashcat/Upgrade 模块边界 → Options 解析与优先级表 → 低负载基准 → SevenZipHeaderReader golden corpus 与拆分 → 执行层再分解（ExecutionRouter 纯策略 + Services/Execution 后端 + 进度口 + 下载交互外移）→ 格式能力表统一（Core/FormatCapabilities 收敛快筛/导出/截断/范围/proof/多进程/GPU 阈值/默认 effort 的格式判断）→ 配置口径收敛（Configuration/AppEnvironment 集中环境变量读取、Configuration/ServiceEndpoints 持有默认在线地址、Options 解除对 OnlineService 反向引用）→ 可观测性与进程树（任务级 RunId、阶段 worker 异常/重投计数可选落账本与 RunLog、worker 进程树 Job Object）→ 构建工具清单（tools/manifest.json 固定版本与摘要，本地/CI/Release 共用）。
 - 文档体系：`ARCHITECTURE.md`、`BASELINE.md`、`BENCHMARK.md`、`HASHCAT-BACKEND.md`、`UPSTREAM-PORT.md`、README/USER_GUIDE/DEVELOPMENT/BUILD 同步。
 - 缺陷修复：英文系统 cp1252 字典被误判 GBK；多字典 GPU 静默漏字典；格式探测瞬时失败被吞导致截断检测误判不适用；格式探测签名首字节落在扫描尾部时的越界异常；CI 在线传输假服务端超时抖动。
 
@@ -124,4 +124,4 @@ Program.Main
 - 规则/内置库/日期/增量候选的 GPU 攻击本版未做，仅 wordlist 与 mask 走 hashcat。
 - 在线服务默认地址仍为占位，生产部署地址与 PoW 端到端验收未在仓库内固化。
 - 若后续继续跟进上游，按 `UPSTREAM-PORT.md` 的同步流程对比 `upstream/master`（当前参考为 2.11.0）。
-- 架构后续候选已按优先级收敛：资源治理、构建工具清单单一真相源（M11）、可选 `IProgressReporter` 替换非 `Ui/` 文件直接 UI 调用（M9 仅做配置/环境变量收敛，UI 输出口另行确认）；格式能力表已在 M8 完成，配置与环境变量口径统一已在 M9 完成，可观测性关联 ID 与多进程进程树 Job Object 已在 M10 完成；评估报告中的目录大搬家/多程序集/全套 Ports 接口不采纳（见 `docs/ARCHITECTURE.md` 与评审记录）。
+- 架构后续候选已按优先级收敛：资源治理、可选 `IProgressReporter` 替换非 `Ui/` 文件直接 UI 调用（M9 仅做配置/环境变量收敛，UI 输出口另行确认）；格式能力表已在 M8 完成，配置与环境变量口径统一已在 M9 完成，可观测性关联 ID 与多进程进程树 Job Object 已在 M10 完成，构建工具清单单一真相源已在 M11 完成；评估报告中的目录大搬家/多程序集/全套 Ports 接口不采纳（见 `docs/ARCHITECTURE.md` 与评审记录）。
