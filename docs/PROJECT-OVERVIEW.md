@@ -72,7 +72,7 @@ Program.Main
 | `Acceleration/` | 仅保留 `HashExtraction/ZipAesHashReader.cs`（阶梯默认档判定）与 `HashExtraction/VolumeReader.cs`（截断检测） |
 | `Ui/` | `Ui`、`Banner`、`ConsoleTitle`、`InteractivePrompts` |
 | `Properties/` | 5 语言 `Resources*.resx`、`Resources.Designer.cs`、`EmbeddedResourceManager` |
-| `ArchivePasswordTestTool.Tests/` | 单元/端到端/不变量/标定；`Infrastructure/TestDataFixture` 自动生成样本；`ArchitectureTests`（Core/基础设施/Cli 依赖方向 + 环境变量读取集中守卫）；`FormatCapabilitiesTests`（格式能力表守卫）；`ConfigurationTests`（配置口径契约 4 例）；`ExecutionRouterTests`（执行路由纯策略 30 例）；`HashcatInvariantTests` 守护 F1–F8；`Resume*Tests` / `ExtractionSecurityTests` / `StagePipelineTests` / `OptionPriorityTests` / `SevenZipHeaderGoldenTests`；真机用例受 `APTT_HASHCAT` 门控 |
+| `ArchivePasswordTestTool.Tests/` | 单元/端到端/不变量/标定；`Infrastructure/TestDataFixture` 自动生成样本；`ArchitectureTests`（Core/基础设施/Cli 依赖方向 + 环境变量读取集中守卫）；`FormatCapabilitiesTests`（格式能力表守卫）；`ConfigurationTests`（配置口径契约 3 例）；`ExecutionRouterTests`（执行路由纯策略 30 例）；`HashcatInvariantTests` 守护 F1–F8；`Resume*Tests` / `ExtractionSecurityTests` / `StagePipelineTests` / `OptionPriorityTests` / `SevenZipHeaderGoldenTests`；真机用例受 `APTT_HASHCAT` 门控 |
 | `build/`、`.github/workflows/` | 构建期任务（`BuildTasks.cs`、`AppIconTask.cs`）、`verify-workflows.py`、`capture-m0-baseline.ps1`（CLI 行为快照校验）、`measure-perf-smoke.ps1`、`benchmark.ps1`（M5 低负载基准）、`ci.yml`、`release.yml`、`actions/build-verify` |
 
 **核心调用链**
@@ -99,7 +99,7 @@ Program.Main
 |---|---|---|
 | 2.12.1 | 2026-12-20 | 多字典 + `-UseHashcat` 不再绕过 GPU 限制；截断检测瞬时占用异常外抛重试；文档口径统一 |
 | 2.12.0 | 2026-12-20 | 引入 hashcat 后端（8 模式导出、安装/定位/≥8.1.0 门槛、`-UseHashcat`/`-NoHashcat`、掩码 `-a 3`、下载提议、回退语义）；慢速解码预警；退役旧 GPU 实现；上游 2.11 对齐；测试依赖与 actions 升级 |
-| 2.12.x 内部重构（未发布） | 2026-12-21 | M0 基线冻结（golden SHA-256 / CLI 快照 / 重型基准）→ M1 三个 P0（Resume Manifest v2、安全解压 staging、在线显式授权与落盘脱敏）→ M1.5 架构守卫与 `FailureKind` 分类 → M2 Runner 拆分（`Core/StagePipeline`、`CandidateExecutionService`）→ M3 `MultiProcess`/`HashcatRunner`/`Upgrade` 边界拆分 → M4 `Options` 拆分与优先级真值表 → M5 低负载基准 harness → M6 `SevenZipHeaderReader` golden corpus 与按职责拆分 → M7 `CandidateExecutionService` 再分解（`Core/ExecutionRouter` 纯策略、`Services/Execution/*` 后端、`CandidateVerifier`、`GpuDownloadConsentFlow`、`IStageProgress` 进度口）→ M8 格式能力表（`Core/FormatCapabilities` 单一真相源，快筛/导出/截断/范围/proof/多进程/GPU 阈值/默认 effort 分支统一查表，`FormatCapabilitiesTests` 守卫）→ M9 配置口径收敛（`Configuration/AppEnvironment` 集中 `APTT_*`/`CI` 读取、`Configuration/ServiceEndpoints` 提供默认在线地址，`Options` 不再反向引用 `OnlineService`；`ArchitectureTests` 环境变量读取守卫 + `ConfigurationTests` 4 例） |
+| 2.12.x 内部重构（未发布） | 2026-12-21 | M0 基线冻结（golden SHA-256 / CLI 快照 / 重型基准）→ M1 三个 P0（Resume Manifest v2、安全解压 staging、在线显式授权与落盘脱敏）→ M1.5 架构守卫与 `FailureKind` 分类 → M2 Runner 拆分（`Core/StagePipeline`、`CandidateExecutionService`）→ M3 `MultiProcess`/`HashcatRunner`/`Upgrade` 边界拆分 → M4 `Options` 拆分与优先级真值表 → M5 低负载基准 harness → M6 `SevenZipHeaderReader` golden corpus 与按职责拆分 → M7 `CandidateExecutionService` 再分解（`Core/ExecutionRouter` 纯策略、`Services/Execution/*` 后端、`CandidateVerifier`、`GpuDownloadConsentFlow`、`IStageProgress` 进度口）→ M8 格式能力表（`Core/FormatCapabilities` 单一真相源，快筛/导出/截断/范围/proof/多进程/GPU 阈值/默认 effort 分支统一查表，`FormatCapabilitiesTests` 守卫）→ M9 配置口径收敛（`Configuration/AppEnvironment` 集中 `APTT_*`/`CI` 读取、`Configuration/ServiceEndpoints` 提供默认在线地址，`Options` 不再反向引用 `OnlineService`；`ArchitectureTests` 环境变量读取守卫 + `ConfigurationTests` 3 例） |
 | 2.7.0 | 2026-12-11 | `-Resume` 阶段级断点续跑 |
 | 2.6.8–2.6.12 | 2026-12-10 ~ 12-11 | 多文件 store 快筛、SFX/前置杂数据截断检测、瞬时重试、`-Json`/`-StrictExitCodes`/`-Check`、输入治理与 `-Scan`、`-Mask` GPU（已被 2.12 取代） |
 
