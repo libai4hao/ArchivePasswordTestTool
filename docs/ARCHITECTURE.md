@@ -30,6 +30,8 @@ Core（纯策略与契约：阶段过滤、执行规划/路由、失败分类）
 - 自更新边界（M3）：`Upgrade`（partial）负责检查/提示/后台流程；`UpgradeTransport` 负责 TLS/重定向/下载；`PendingUpdate` 负责待应用文件与自我替换；`UpgradeVersion` 负责版本比较；模型与源生成 JSON 在 `UpgradeModels.cs`。
 - 选项边界（M4）：`OptionParsers` 只做参数读取/路径与 7z.dll 解析；`OptionPolicies` 只做优先级真值表（GPU、在线、解压、排除/扩展名、严格退出码）；`Options` 负责组装结果。
 - 7z 头解析边界：`Formats/SevenZipHeaderReader` 按职责拆为四个 partial 文件——主入口/proof/StoreLayout（`SevenZipHeaderReader.cs`）、流信息与 folder/coder 链（`.Streams.cs`）、文件信息/名字/摘要与属性跳过（`.Files.cs`）、顺序读取原语（`.Reader.cs`）；hash 导出布局仍在 `.Hashcat.cs`。拆分前已用 `docs/baseline/sevenzip-header-golden.json` 与 `SevenZipHeaderGoldenTests` 固定 7 份仓库内嵌小型归档（plain/store/header 加密/multi 三形态/SFX 前缀）的 proof 输出与 `SevenZipStoreLayout` 字段契约；corpus 不依赖随机盐的现场 TestData。
+- 解压安全边界（M15-1）：安全承诺覆盖「恶意归档成员 + 目标路径/祖先上静态预置的重解析点（junction/symlink）」；`SafeExtraction.MergeStaging` 从 staging 合并到目标目录仍是检查后 `File.Move` 的路径式操作，**不把本机同权限并发写者在检查与移动之间替换目录/文件视为已防御的威胁**（与同用户 ACL 信任边界一致，已知边界与触发条件见 `docs/DEVELOPMENT.md`「解压威胁模型与已知边界」）。若未来将该写者纳入威胁模型，再引入句柄相对操作并补 Windows 并发竞态集成测试。
+- 解析器范围不变量（M15-4）：7z hash 导出、ZIP 中央目录/本地头扫描、RAR4/5 头解析产出的每个 `offset + size` 都必须落在输入流范围内，畸形归档只能返回失败/跳过条目，不得向下游暴露越界区间或溢出的长度字段；由 `HeaderParsingRobustnessTests` 的固定种子变异语料与显式畸形用例守护。
 
 ## 失败分类契约
 

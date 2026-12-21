@@ -7,8 +7,8 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 本机全量测试（Debug） | 1209 总数 / 1190 通过 / 19 跳过 / 0 失败（M14 正确性硬化完成后的复测；M0–M10 时期为 1151/1132，M13 时期为 1179/1160；M3–M14 累计：SevenZipHeaderReader golden/拆分 + 架构守卫扩展 + M7 执行层拆分/ExecutionRouterTests + M8 格式能力表/FormatCapabilitiesTests + M9 配置口径收敛/ConfigurationTests/环境变量读取守卫 + M10 可观测性字段与 Job Object/WorkerJobObjectTests + M11 工具清单 + M12 资源上限 + M13 归档头解析鲁棒性 + M14 分卷区间/fail-closed 身份/账本 schema/尝试数统一） |
-| 本机全量测试（Release） | 1209 总数 / 1190 通过 / 19 跳过 / 0 失败（同上） |
+| 本机全量测试（Debug） | 1215 总数 / 1194 通过 / 21 跳过 / 0 失败（M15 完成后的复测；M0–M10 时期为 1151/1132，M13 时期为 1179/1160，M14 时期为 1209/1190/19；M3–M15 累计：SevenZipHeaderReader golden/拆分 + 架构守卫扩展 + M7 执行层拆分/ExecutionRouterTests + M8 格式能力表/FormatCapabilitiesTests + M9 配置口径收敛/ConfigurationTests/环境变量读取守卫 + M10 可观测性字段与 Job Object/WorkerJobObjectTests + M11 工具清单 + M12 资源上限 + M13 归档头解析鲁棒性 + M14 分卷区间/fail-closed 身份/账本 schema/尝试数统一 + M15 解析器范围不变量/哈希进度/基准/在线测试服务端线程治理） |
+| 本机全量测试（Release） | 1215 总数 / 1194 通过 / 21 跳过 / 0 失败（同上） |
 | Release 构建 | 0 警告 0 错误 |
 | Native AOT publish + UPX | 5,077,504 字节，`-Check` 退出码 0（M0 首轮实测） |
 | 远端 CI | run `50658048364`、`50660077378` 失败于历史 junk 前缀偶发用例；补诊断后 `50661074803`、`50661959006` 及 3 个临时分支并行运行共 5 次全部通过，无 Node.js 20 弃用警告 |
@@ -49,7 +49,8 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 - 采集脚本：`build/capture-m0-baseline.ps1`；每次运行先校验 `TestData/Secret.7z` 存在，再计算 SHA-256。
 - **稳定性边界**：`TestData` 不入库，由 `TestDataFixture` 现场生成。7z/ZIP/SFX 夹具由 7z CLI 带随机盐生成，`NotAnArchive.exe`/SFX stub 取自本机 `notepad.exe`，`Payload.bin` 与 `MultiPayload` 使用 `Random.Shared`，因此**重建 TestData 后哈希会变化**；RAR 样本的盐/IV 固定，但内容依赖随机 `Payload.bin`。所以该清单是当前快照的参考记录，适合排查夹具差异，不作为跨机器/跨重建的硬门禁。7z 头解析器的严格 golden 回归已另行采用仓库内自包含的小型 corpus（见下），不依赖该随机夹具清单。
 - **解析器 golden corpus**：`docs/baseline/sevenzip-header-golden.json` 自包含 7 份由 7-Zip 26.05 生成的小型归档（plain、store、header 加密、multi solid/nonsolid/plain、4096 字节前缀的 SFX），内嵌 base64 字节并固定其签名偏移、proof 头长度/SHA-256、sample 区间，以及 store 样本的 `SevenZipStoreLayout` 全字段（含固定 AES 属性）；字节在仓库内固定，不依赖现场重建的 TestData（其盐/IV 与 payload 随机），由 `SevenZipHeaderGoldenTests` 在每次测试时逐字段校验。
-- **解析器异常输入鲁棒性（M13）**：`HeaderParsingRobustnessTests` 用固定种子 SplitMix64 对上述 7z golden corpus、内存构造的最小 ZIP、随机/截断字节与 RAR4/RAR5 头做确定性变异，断言 4 种格式解析入口只返回失败/空结果且字段不越界；不引入外部 fuzz 框架、不使用时间/机器相关的随机种子。
+- **解析器异常输入鲁棒性（M13/M15-4）**：`HeaderParsingRobustnessTests` 用固定种子 SplitMix64 对上述 7z golden corpus、内存构造的最小 ZIP、随机/截断字节与 RAR4/RAR5 头做确定性变异，断言 4 种格式解析入口只返回失败/空结果；M15-4 起每个解析结果都校验偏移/长度在输入流内且不超过解析上限，显式覆盖 RAR5 第 10 字节 vint 溢出与 ZIP 中央目录越界 packedSize，修复了 7z PackPos/打包大小累加溢出、RAR5 头/extra/数据区越界、ZIP 本地头偏移与大小越界等缺陷；不引入外部 fuzz 框架、不使用时间/机器相关的随机种子。
+- **M15-2 扩展性基准**：`M15BenchmarkTests`（`APTT_HEAVY_TESTS=1`，不进 CI）实测账本整写 100/1,000/10,000 目标与 256 MiB 流式哈希吞吐；数据与「暂不引入 JSONL journal / 不做哈希缓存」的决策见 `docs/BENCHMARK.md`「M15-2 扩展性基准」，默认运行多出 2 个跳过用例。
 
 ## 4. CLI 行为快照
 

@@ -51,6 +51,7 @@ ArchivePasswordTestTool/
 │                    Services/Execution/（执行后端：FastFilterStageRunner / GpuStageRunner / CpuStageRunner、
 │                    CandidateVerifier 7z 权威确认、GpuExportResolver 导出缓存、GpuDownloadConsentFlow 下载授权交互、
 │                    IStageProgress / SpectreStageProgress 进度呈现）、ProgressFactory（进度条外观）、
+│                    HashingProgress（M15-3：归档身份/字典内容摘要哈希的交互终端进度，重定向不输出）、
 │                    Ladder（回退阶梯构建）、FailureLog（失败清单 JSONL）、
 │                    ArchiveEnumerator（文件/文件夹展开）、Planner（执行规划）、
 │                    MultiProcess（多进程主进程调度/重投/超时）、MultiProcessWorker（工作进程入口）、
@@ -203,7 +204,7 @@ ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBat
 - `ArchiveContext.Extract` 经独立 COM 回调（`ComCallbacks.FileOutStream` / `ExtractToFileCallback`）逐成员写盘，`ExtractOutcome(Destination, FileCount, TotalBytes, Skipped, Error)`。
 - `MemberPathGuard.TryResolve` 写盘前判定成员名安全并解析出落在解压根内的绝对路径：照 archpass `extract.py`（统一分隔符、拒绝对路径/盘符、拒 `..`、前缀校验）+ Windows 特有规则（ADS 冒号、保留设备名、尾点/尾空格）。
 - **安全落盘（staging）**：解压先落到目标同级唯一目录 `.<名>.aptt-staging-<随机>`。目标路径（含祖先）逐层检查 junction/符号链接；文件用 `CREATE_NEW + FILE_FLAG_OPEN_REPARSE_POINT` 打开（不覆盖、不跟随链接），打开后按句柄 `GetFinalPathNameByHandleW` 复核真实路径仍在 staging 内；链接/重解析点成员按非法成员处理（`-StrictMembers` 整包失败）；每个成员在 `SetOperationResult` 立刻释放句柄；资源上限（文件数 / 单文件 / 总字节声明+实际 / 深度 64 / 路径长度 1024，CLI 可配文件数与 MB 上限）超限即失败；全部成功后再合并进目标目录，合并前再复核目标路径与已存在目标的重解析点；任何失败清理 staging（目标保持原样；`-Overwrite` 合并中途失败时已合并文件无法回滚）。Hashcat 安装包解压 `ArchiveExtractor` 复用同一套 `MemberPathGuard` + `SafeExtraction` 原语与资源上限。
-- **解压威胁模型与已知边界**：防护承诺覆盖「恶意归档成员 + 目标路径/祖先上静态预置的重解析点」——成员路径护栏拒绝绝对路径/`..`/ADS/保留名/链接成员，目标逐层检查（`FindReparsePointOnPath` 读取异常时 fail-closed），staging 内写入用句柄级最终路径复核。合并阶段（`SafeExtraction.MergeStaging` 的检查 → `File.Move`）仍是路径式检查后再移动；若本机存在与当前用户同等目录写权限的并发进程，在检查与移动之间替换目标路径重解析点属于**已知未覆盖边界**（与同用户 ACL 信任边界一致），不纳入当前防护承诺。`IsReparsePoint` 在 `GetFileAttributes` 异常时按 `false` 处理（历史行为，主路径上的 `FindReparsePointOnPath` 不受影响）；如 M15 决定把本地并发写者纳入威胁模型，再统一三态化并改为句柄相对操作，同时补可重复的并发竞态测试。
+- **解压威胁模型与已知边界**：防护承诺覆盖「恶意归档成员 + 目标路径/祖先上静态预置的重解析点」——成员路径护栏拒绝绝对路径/`..`/ADS/保留名/链接成员，目标逐层检查（`FindReparsePointOnPath` 读取异常时 fail-closed），staging 内写入用句柄级最终路径复核。合并阶段（`SafeExtraction.MergeStaging` 的检查 → `File.Move`）仍是路径式检查后再移动；若本机存在与当前用户同等目录写权限的并发进程，在检查与移动之间替换目标路径重解析点属于**已知未覆盖边界**（与同用户 ACL 信任边界一致），不纳入当前防护承诺。`IsReparsePoint` 在 `GetFileAttributes` 异常时按 `false` 处理（历史行为，主路径上的 `FindReparsePointOnPath` 不受影响）。**M15-1 决策**：不把本地同权限并发写者纳入威胁模型（与同用户 ACL 信任边界一致），当前以文档边界 + 既有 `ExtractionSecurityTests` 回归（静态重解析目标/成员链接/目录链接/合并拒绝）守护；若未来把并发写者纳入，则需统一 `IsReparsePoint` 三态化、合并阶段改为句柄相对/原子替换操作，并补可重复并发竞态测试后再承诺。
 - 目标非空停手（`-Overwrite` 逐文件覆盖、不清空目录）；空间不足跳过；非法成员默认跳过（`-StrictMembers` 整包失败）。**解压失败不影响退出码**。
 
 ## 性能边界与隐式不变量
@@ -227,6 +228,11 @@ ArchivePasswordTestTool.exe -D wrong2000.txt -NoFallback -F Secret.7z -NoGpu -No
 **必须区分两个数**：hashcat 内部候选率 ≈468k/s 是**内核速率**，不是端到端。端到端还受
 stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限制，实测落在 3,900 量级。
 把 468k/s 当端到端会得出「GPU 已 4500×」的错误结论。
+
+### M15-2 扩展性基准与决策（2026-12-21 本机 Release 实测）
+
+- **账本整写扩展性**：100 目标 214 ms / 累计写入 6.26 MB；1,000 目标 3.44 s / 614 MB；10,000 目标 180.6 s / 61.35 GB（最终账本 12.27 MB，峰值工作集 397.8 MB），呈近似 \(O(N^2)\)。决策：**保持 JSON 快照格式，暂不引入 JSONL journal**；常态单批超过 ~1,000 目标或出现明显保存卡顿时再评估，重跑 `M15BenchmarkTests` 做前后对比。
+- **流式哈希**：256 MiB 文件 `HashFileContent` 1466.5 MiB/s、`ArchiveIdentity.TryCompute` 1362.6 MiB/s、`ContentFingerprint` 1403.5 MiB/s；顺序流式已足够快，不做缓存/并行分块，只由 M15-3 `HashingProgress` 在真实交互终端显示进度。完整数据与运行方式见 `docs/BENCHMARK.md`「M15-2 扩展性基准」。
 
 ### 为什么单密码成本降不下来
 
@@ -309,6 +315,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E24 | ZIP64 里 locator 声明的 EOCD64 偏移超过归档实际长度时**判残缺**（两种偏移写法下都不成立，只能是记录被截）；结构在窗口里对不上则「不属于残缺」但保留 `Applies=true`，不退回不适用。理由：ZIP64 分支返回 `default` 等于把整个 ZIP 完整性检查关掉，而 `Applies` 是「这套检查是否适用」的唯一标记 | `ZipTruncation.TryReadCentralDirectoryRange` | `ZipTruncationTests.Zip64EndRecordBeyondFileIsDetected` |
 | E25 | 掩码阶段（`-Mask` 与内建 `mask-*`）整条交给 `hashcat -a 3`，不经 stdin：键空间 10⁶–10¹¹ 逐条传输会把 GPU 优势吃光。进度取 `--status-json` 的 `progress[0]`（要求 hashcat ≥ 8.1.0）。自定义字符集经 `-Charset1..4` 透传为 `-1..-4`，`?b` 与 hashcat 有一字节差异（1–255 vs 0–255），由 7z.dll 确认兜住 | `HashcatBackend.RunMask` / `HashcatPreparation.TryPrepareMask` / `HashcatRunner.BuildArguments` / `GpuStageRunner.RunMask` | `HashcatBackendTests` / `HashcatInvariantTests` / `GpuMaskTests` |
 | E26 | 断点续跑只到「目标 × 阶段」，不做逐候选偏移：候选生成不完全可复现（增量源吃运行时参数、日期源吃当前年份），逐候选续跑必须额外维护游标状态，而阶段级的最大漏做面只是重跑一个阶段。**Manifest v2（三层指纹，缺一即 fail-closed）**：① 目标级——`found` 整包跳过要求 `targetIdentity`（整文件或整个分卷集合「名+长度+内容+顺序」的 SHA-256）一致；② 任务级——`manifest` 记录阶段目录版本、候选计划指纹（掩码/字符集/范围/增量/规则/内置库/effort/阶梯开关）、字典内容摘要（流式内容 SHA-256，同长度同时间戳改内容也能识别），任一不一致阶段跳过整体失效；③ 阶段级——只认 `StageId` + `InputFingerprint` 与 `not-found` 目标上 `Exhausted` 的阶段（`timeout`/`error` 重跑）。旧版账本（schema<2/无 manifest）只读历史、不跳过任何目标或阶段；账本缺字段/身份计算失败一律不跳过。被跳过的阶段要**并回账本**并累加尝试数，否则下一次续跑链条断掉。账本缺失/损坏降级为新批次而非中止 | `ResumeManifest` / `ArchiveIdentity` / `ResumePlan` / `BatchRunner.RunBatch` / `Runner.RunCore` / `Ladder.Build` / `Ledger.Build` | `ResumeTests` / `ResumeIdentityTests` / `ResumeEndToEndTests` |
+| E27 | 启动阶段的流式内容哈希（归档身份与字典内容摘要在 `-Json`/`-Resume` 时计算）只有真实交互终端显示进度条；重定向输出（脚本/CI/CLI 快照）零新增输出。进度回调按累计已读字节严格递增、不超过总字节，且不改变摘要结果 | `HashingProgress` / `ResumeManifest.HashFileContent` / `ArchiveIdentity.TryCompute` / `ResumePlan.ContentFingerprint` | `HashingProgressTests` |
 
 ### 最容易被误解的几条
 
@@ -758,7 +765,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `SourceEncodingTests` | 全仓源码文件为 UTF-8 无 BOM |
 | `ConsoleInitializationTests` | 控制台初始化早于更新检查、备用缓冲区进入后首帧前再修字体、退出双路径还原、字体写入读回校验、两种结构声明都在 |
 | `FormatCapabilitiesTests` | 格式能力表（M8）：四种格式 CLSID 映射与未知格式全不支持、快筛探针类型、hashcat 导出模式与 `HashcatModeCatalog.Exportable` 完全一致、截断/范围/proof/多进程资格、GPU 阈值档与默认 effort 规则 |
-| `HeaderParsingRobustnessTests` | 归档头异常输入鲁棒性（M13）：固定种子 SplitMix64 变异 7z golden corpus（含文件入口）、ZIP 中央目录与本地头、RAR4 布局、RAR5 头/加密参数/vint/extra，覆盖截断/位翻转/随机字节/超大字段；显式回归 `nextHeaderOffset + nextHeaderSize` 越过 `long.MaxValue` 的溢出路径 |
+| `HeaderParsingRobustnessTests` | 归档头异常输入鲁棒性（M13/M15-4）：固定种子 SplitMix64 变异 7z golden corpus（含文件入口）、ZIP 中央目录与本地头、RAR4 布局、RAR5 头/加密参数/vint/extra，覆盖截断/位翻转/随机字节/超大字段；显式回归 `nextHeaderOffset + nextHeaderSize` 越过 `long.MaxValue` 的溢出路径；M15-4 起对每个解析结果断言 `offset + size` 落在输入流内、长度字段非负且不超过解析上限，并显式回归 RAR5 第 10 字节 vint 溢出 |
 | `ConfigurationTests` | 配置口径（M9）：`AppEnvironment` 变量名与 README 外部契约一致、`PositiveInt`/`NonNegativeInt`/`IsSetToOne` 既有语义（动态读取）、`ServiceEndpoints` 默认占位地址与 `Sync.IsConfigured` 口径 |
 | `FastFilterTests` / `FastFilterEndToEndTests` | 快筛适用边界（AES / 压缩条目 / 未知扩展名 / 非 ASCII 密码一律退回完整解密）、候选上限是保险丝、探针异常退回复核；端到端对照 `APTT_NO_FAST_FILTER`、`-FallbackFullDecode` 与「按签名排除」提示 |
 | `SevenZipStoreProbeTests` / `Rar4FastFilterTests` | 7z 与 RAR4 两档的探针判定与端到端：正确/错误密码、非 Copy 编码与 `-mhe` 一律不适用、多文件 store（含 LZMA 编码头、`-mhc=off` 明文头、首个条目为空流时按下一条目映射）、RAR4 多文件取首个条目、部分加密（明文 + 加密条目，走真实 `ArchiveContext` 断言 `SupportsQuickTest` 且不建探针）、`APTT_NO_FAST_FILTER` 对照、全错字典给出「按签名排除」提示 |
@@ -773,7 +780,9 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `WorkerJobObjectTests` | 进程树清理（M10）：`KILL_ON_JOB_CLOSE` Job Object 关闭后已分配子进程被内核终止（真实子进程故障注入） |
 | `DictionaryEncodingTests` | 字典编码探测（GBK/UTF-8/BOM/截断尾字符）与真实密码可读性 |
 | `ResultsWriterTests` | 结果文件密码行三态；保存询问按"已探测"而非"已加密"守卫；`-RedactPasswords` 下命中密码行与整份结果文件写 `<redacted>`（未找到/未加密语义行不变） |
-| `OnlineServiceTests` / `OnlineTransportTests` / `RedactionEndToEndTests` | 在线共享（opt-in）：只给 `-Api` 未给开关时零网络请求；`-OnlineLookup` 只查不回传、`-ShareFoundPassword` 才回传（PoW 可验）；`-NoQuery` 优先于 `-OnlineLookup`；非 http(s) 地址本地化告警且不发请求；3xx 不跟随（查询与回传两条路径，重定向目标零请求）；响应体超 64 KiB 拒绝；`-RedactPasswords` 下账本/运行日志/失败清单与 `-Resume` 跳过输出均不含明文（控制台仍显示），不加开关保持旧版明文落盘 |
+| `OnlineServiceTests` / `OnlineTransportTests` / `RedactionEndToEndTests` | 在线共享（opt-in）：只给 `-Api` 未给开关时零网络请求；`-OnlineLookup` 只查不回传、`-ShareFoundPassword` 才回传（PoW 可验）；`-NoQuery` 优先于 `-OnlineLookup`；非 http(s) 地址本地化告警且不发请求；3xx 不跟随（查询与回传两条路径，重定向目标零请求）；响应体超 64 KiB 拒绝；`-RedactPasswords` 下账本/运行日志/失败清单与 `-Resume` 跳过输出均不含明文（控制台仍显示），不加开关保持旧版明文落盘；环路假服务端用独立后台线程收发（不占线程池），避免并行全量测试线程池饥饿把 5 秒超时打成偶发失败 |
+| `HashingProgressTests` | M15-3：归档身份与字典内容指纹的流式哈希进度回调严格递增、终值等于总字节数、不改变摘要结果（多卷/多字典跨文件累计） |
+| `M15BenchmarkTests` | M15-2 重型基准（`APTT_HEAVY_TESTS=1` 手动跑）：账本逐包整体重写随目标数扩展、归档身份/字典指纹哈希吞吐，只打印实测数据不设墙钟阈值 |
 | `LedgerTests` / `ExitCodesTests` / `SelfCheckTests` | P1 自动化层：账本状态口径与计数（found/not-found/skipped/password-mismatch/error）、camelCase 字段契约、原子写无残留、逐包重写、`-Json` 参数校验、可选 `runId` 与阶段 worker 异常计数（0/缺失省略，兼容旧账本）；默认退出码逐条锁定（0 含未找到）与 `-StrictExitCodes` 四码矩阵（错误优先、跳过不计未命中）；自检行序与 `[check]` 前缀、dll 不可用回落内嵌、原因压单行 |
 | `DictionaryPlannerTests` / `DictHistoryTests` | P2 字典治理：目录递归只收 `*.txt`、四档排序语义（given/name/size/hitrate）、去重、空目录报错；历史文件缺失/损坏不阻塞、runs/hits 速率、大小写不敏感、camelCase 无 BOM、无变更不落盘 |
 | `ArchiveSelectionTests` | P2 输入治理：通配与子串排除、大小写不敏感、`-Ext` 归一化与非法值、分卷按基础扩展名放行、目录扫描计入 `Excluded`、显式文件不受过滤、`-FileList` 注释/相对路径/缺失条目/空清单 |

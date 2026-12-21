@@ -43,7 +43,7 @@ Program.Main
 | 在线共享 | PoW（Argon2d + Blake2b，约 33s / 4GiB）防伪；显式 opt-in：`-OnlineLookup` 查询、`-ShareFoundPassword` 回传，默认关闭且未授权零外发，`-NoQuery`/`-NoReport` 仍可显式关闭；不跟随重定向、响应上限 64 KiB；`-RedactPasswords` 统一落盘脱敏；`Proof/*` 协议保持不变 |
 | 架构边界 | `Core` 不依赖 UI/进程/网络/文件系统；基础设施不反向依赖 `Runner`/`BatchRunner`；`Cli` 不引用归档/执行业务类型与 `OnlineService`；失败分类在 `Core/FailureClassifier`；执行路由纯策略在 `Core/ExecutionRouter`；四种格式能力（快筛/导出模式/截断/范围/proof/多进程/GPU 阈值/默认 effort）单一真相源在 `Core/FormatCapabilities`；环境变量（`APTT_*`/`CI`）唯一读取入口在 `Configuration/AppEnvironment`，默认在线服务地址在 `Configuration/ServiceEndpoints`，并发/GPU 预算口径（`APTT_PARALLELISM`/`APTT_WORKERS`/`APTT_GPU_MIN`/30 秒预算）统一在 `Configuration/ResourceLimits`；worker 进程树由 `Interop/WorkerJobObject` 的 `KILL_ON_JOB_CLOSE` Job Object 清理；账本/RunLog 的可选 `runId` 与 worker 异常计数保持旧 JSON/TSV 兼容；构建工具版本与 SHA-256 摘要单一真相源在 `tools/manifest.json`（本地构建/CI/Release 共用）；由 `ArchitectureTests`、`FormatCapabilitiesTests`、`ConfigurationTests`、`ResourceLimitsTests`、`WorkerJobObjectTests` 与 `ToolsManifestTests` 守护 |
 | 版本与上游 | 版本唯一真相源是 annotated git tag（`x.y.z-Release`）；fork 不 merge 上游，按层移植并记录在 `UPSTREAM-PORT.md` |
-| 测试 | xUnit；测试项目 124 个 `.cs`（103 个 `*Tests.cs` + 基础设施，展开为 1209 个用例）；共享夹具用 `TestDataCollection`；重型基准/真机 hashcat 用环境变量门控 |
+| 测试 | xUnit；测试项目 126 个 `.cs`（105 个 `*Tests.cs` + 基础设施，展开为 1215 个用例）；共享夹具用 `TestDataCollection`；重型基准/真机 hashcat 用环境变量门控 |
 | 多语言 | 改资源必须同步 en / zh-CN / ja / fr / ru 5 套 + 手写 `Resources.Designer.cs`；中文区域统一回退 zh-CN |
 
 ### 1.4 运行依赖
@@ -106,7 +106,7 @@ Program.Main
 ### 3.3 验证状态
 
 - CI（`master @ 07603cc`，run 50796524286）：成功，测试 **1190 通过 / 19 跳过 / 0 失败**（总数 1209）；CLI 行为快照 6 场景 30 文件校验通过（`runId` 归一化），单文件与 Native AOT + UPX 产物均发布并通过真实解密冒烟；无 Node.js 20 弃用警告。
-- 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19 → 架构守卫扩展后 1105/1086/19 → M7 执行层拆分后 1135/1116/19 → M8 格式能力表后 1140/1121/19 → M9 配置口径收敛后 1144/1125/19 → M10 可观测性与进程树后 1151/1132/19 → M11 构建工具清单后 1154/1135/19 → M12 资源上限口径收敛后 1174/1155/19 → M13 归档头解析鲁棒性后 1179/1160/19 → M14 正确性硬化后 1209/1190/19；Release 构建 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节（M0 记录；M8 CI 产物 5,012,983 字节）并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验（runId 已归一化为 `<RUNID>`）。
+- 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19 → 架构守卫扩展后 1105/1086/19 → M7 执行层拆分后 1135/1116/19 → M8 格式能力表后 1140/1121/19 → M9 配置口径收敛后 1144/1125/19 → M10 可观测性与进程树后 1151/1132/19 → M11 构建工具清单后 1154/1135/19 → M12 资源上限口径收敛后 1174/1155/19 → M13 归档头解析鲁棒性后 1179/1160/19 → M14 正确性硬化后 1209/1190/19 → M15 解析器范围不变量/哈希进度/扩展性基准后 1215/1194/21；Release 构建 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节（M0 记录；M8 CI 产物 5,012,983 字节）并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验（runId 已归一化为 `<RUNID>`）。
 - 本机真机 hashcat（`APTT_HASHCAT=<工具目录>\hashcat-8.1.0\hashcat.exe`）：真机标定 + Runner + Install 用例通过（12/12）；覆盖 7z、RAR4 头/存储、RAR5、ZipCrypto（stored/deflate/data descriptor/Zip64）、WinZip AES；`-Check` 识别 cache 8.1.0。
 - 测试门控：重型基准 `APTT_HEAVY_TESTS=1`；真实 hashcat 用例 `APTT_HASHCAT`；真实下载安装用例 `APTT_HASHCAT_INSTALL=1`（本轮已在本机通过）。
 - 详细基线与刷新命令见 [BASELINE.md](BASELINE.md)、[BENCHMARK.md](BENCHMARK.md)。
