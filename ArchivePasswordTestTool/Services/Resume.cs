@@ -36,10 +36,21 @@ namespace ArchivePasswordTestTool
             return Convert.ToHexString(hash, 0, 16).ToLowerInvariant();
         }
 
-        public static string HashFileContent(string path)
+        public static string HashFileContent(string path, Action<long>? progress = null)
         {
             using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.SequentialScan);
-            return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] buffer = new byte[1024 * 1024];
+            long total = 0;
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                hash.AppendData(buffer, 0, read);
+                total += read;
+                progress?.Invoke(total);
+            }
+
+            return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
         }
 
         /// <summary>
@@ -192,11 +203,17 @@ namespace ArchivePasswordTestTool
     /// </summary>
     internal sealed record ArchiveIdentity(string Fingerprint, IReadOnlyList<LedgerVolume> Volumes)
     {
+        public static ArchiveIdentity? TryCompute(string archivePath, Action<long>? progress) =>
+            TryCompute(archivePath, Directory.EnumerateFiles, progress);
+
         public static ArchiveIdentity? TryCompute(string archivePath) =>
-            TryCompute(archivePath, Directory.EnumerateFiles);
+            TryCompute(archivePath, Directory.EnumerateFiles, progress: null);
 
         /// <summary>允许测试注入目录枚举委托：枚举失败必须 fail-closed（返回 null），不得退化为只凭首卷算身份</summary>
-        internal static ArchiveIdentity? TryCompute(string archivePath, Func<string, IEnumerable<string>> enumerateFiles)
+        internal static ArchiveIdentity? TryCompute(
+            string archivePath,
+            Func<string, IEnumerable<string>> enumerateFiles,
+            Action<long>? progress = null)
         {
             try
             {
@@ -209,6 +226,7 @@ namespace ArchivePasswordTestTool
                 var volumes = new List<LedgerVolume>(paths.Count);
                 var canonical = new StringBuilder();
                 canonical.Append(ResumeManifest.TargetIdentityScheme).Append('\n');
+                long hashedBytes = 0;
 
                 foreach (string path in paths)
                 {
@@ -218,7 +236,11 @@ namespace ArchivePasswordTestTool
                         return null;
                     }
 
-                    string contentHash = ResumeManifest.HashFileContent(path);
+                    long baseBytes = hashedBytes;
+                    string contentHash = ResumeManifest.HashFileContent(
+                        path,
+                        progress is null ? null : bytes => progress(baseBytes + bytes));
+                    hashedBytes += Math.Max(0, info.Length);
                     volumes.Add(new LedgerVolume { Name = info.Name, Length = info.Length });
                     canonical.Append(info.Name).Append('|').Append(info.Length.ToString(CultureInfo.InvariantCulture))
                         .Append('|').Append(contentHash).Append('\n');
@@ -500,7 +522,7 @@ namespace ArchivePasswordTestTool
         /// 再对「长度 + 内容摘要」序列求短摘要。只改内容而保持长度/时间戳不变也会被识别。
         /// 空列表、文件缺失或读取失败返回 null（调用方按 fail-closed 处理）。
         /// </summary>
-        public static string? ContentFingerprint(IEnumerable<string> paths)
+        public static string? ContentFingerprint(IEnumerable<string> paths, Action<long>? progress = null)
         {
             var list = paths.ToList();
             if (list.Count == 0)
@@ -512,6 +534,7 @@ namespace ArchivePasswordTestTool
             {
                 var canonical = new StringBuilder();
                 canonical.Append("dictionary-set-v2\n");
+                long hashedBytes = 0;
                 foreach (string path in list)
                 {
                     var info = new FileInfo(path);
@@ -520,7 +543,11 @@ namespace ArchivePasswordTestTool
                         return null;
                     }
 
-                    string contentHash = ResumeManifest.HashFileContent(path);
+                    long baseBytes = hashedBytes;
+                    string contentHash = ResumeManifest.HashFileContent(
+                        path,
+                        progress is null ? null : bytes => progress(baseBytes + bytes));
+                    hashedBytes += Math.Max(0, info.Length);
                     canonical.Append(info.Length.ToString(CultureInfo.InvariantCulture))
                         .Append('|').Append(contentHash).Append('\n');
                 }

@@ -190,6 +190,9 @@
   <data name="AnalyzingArchiveInformation" xml:space="preserve">
     <value>アーカイブ情報を解析中...</value>
   </data>
+  <data name="AnalyzingDictionaryContents" xml:space="preserve">
+    <value>辞書の内容を解析中...</value>
+  </data>
   <data name="FullyEncryptedArchiveWarning" xml:space="preserve">
     <value>注意: アーカイブは完全暗号化されているため、クイックテストは使用できません！</value>
   </data>

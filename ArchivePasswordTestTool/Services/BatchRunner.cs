@@ -166,8 +166,14 @@ namespace ArchivePasswordTestTool
                 // 字典指纹：写进账本（兼容/展示字段），v2 续跑改用内容摘要（ResumeContext / Manifest）
                 string? fingerprint = dictionary is null ? null : ResumePlan.Fingerprint(dictionary.Paths);
 
-                // v2 续跑上下文与任务级 manifest：字典内容摘要是惰性计算、跨处复用同一份缓存值
-                string? dictionaryContentFingerprint = dictionary?.ContentFingerprint;
+                // v2 续跑上下文与任务级 manifest：字典内容摘要是惰性计算、跨处复用同一份缓存值。
+                // 交互终端下显示哈希进度；重定向输出保持原样（HashingProgress 内部按终端判断退化）
+                string? dictionaryContentFingerprint = dictionary is null
+                    ? null
+                    : HashingProgress.Run(
+                        Resources.AnalyzingDictionaryContents,
+                        HashingProgress.TotalBytes(dictionary.Paths),
+                        progress => dictionary.GetContentFingerprint(progress));
                 ResumeContext resumeContext = ResumeContext.For(options, dictionaryContentFingerprint, dictionary is not null);
                 LedgerManifest? manifest = options.JsonPath is null
                     ? null
@@ -306,9 +312,17 @@ namespace ArchivePasswordTestTool
                 Ui.WriteBatchPosition(i + 1, archives.Count, archivePath);
 
                 // 归档身份（内容级）：续跑与账本都需要；算不出来（null）时续跑侧 fail-closed，不跳过
-                ArchiveIdentity? identity = ledger is not null || resume is not null
-                    ? ArchiveIdentity.TryCompute(archivePath)
-                    : null;
+                ArchiveIdentity? identity = null;
+                if (ledger is not null || resume is not null)
+                {
+                    long identityBytes = VolumeSet.TryCollectPaths(archivePath, out IReadOnlyList<string> volumePaths, out _)
+                        ? HashingProgress.TotalBytes(volumePaths)
+                        : 0;
+                    identity = HashingProgress.Run(
+                        Resources.AnalyzingArchiveInformation,
+                        identityBytes,
+                        progress => ArchiveIdentity.TryCompute(archivePath, progress));
+                }
 
                 // 上次已找到且归档身份一致：整包跳过。结果文件与命中率统计也一并跳过——那两件事上一轮
                 // 已经做过一次，重复 append / 重复计数都会把统计口径弄脏

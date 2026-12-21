@@ -190,6 +190,9 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
   <data name="AnalyzingArchiveInformation" xml:space="preserve">
     <value>Analyse des informations de l'archive...</value>
   </data>
+  <data name="AnalyzingDictionaryContents" xml:space="preserve">
+    <value>Analyse du contenu du dictionnaire...</value>
+  </data>
   <data name="FullyEncryptedArchiveWarning" xml:space="preserve">
     <value>Remarque : l'archive est entièrement chiffrée, le test rapide ne peut pas être utilisé !</value>
   </data>

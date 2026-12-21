@@ -190,6 +190,9 @@ Please download and install 7-Zip first.</value>
   <data name="AnalyzingArchiveInformation" xml:space="preserve">
     <value>Analyzing archive information...</value>
   </data>
+  <data name="AnalyzingDictionaryContents" xml:space="preserve">
+    <value>Analyzing dictionary contents...</value>
+  </data>
   <data name="FullyEncryptedArchiveWarning" xml:space="preserve">
     <value>Note: Archive is fully encrypted, quick test cannot be used!</value>
   </data>

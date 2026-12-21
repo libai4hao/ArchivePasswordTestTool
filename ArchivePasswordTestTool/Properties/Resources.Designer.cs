@@ -68,6 +68,17 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
+        ///   查找类似 Analyzing dictionary contents... 的本地化字符串。
+        /// </summary>
+        public static string AnalyzingDictionaryContents
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("AnalyzingDictionaryContents", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 https://github.com/dawn-lc/ArchivePasswordTestTool 的本地化字符串。
         /// </summary>
         public static string AppHomePage

@@ -190,6 +190,9 @@
   <data name="AnalyzingArchiveInformation" xml:space="preserve">
     <value>Анализ информации об архиве...</value>
   </data>
+  <data name="AnalyzingDictionaryContents" xml:space="preserve">
+    <value>Анализ содержимого словаря...</value>
+  </data>
   <data name="FullyEncryptedArchiveWarning" xml:space="preserve">
     <value>Внимание: архив полностью зашифрован, быстрый тест недоступен!</value>
   </data>

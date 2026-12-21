@@ -190,6 +190,9 @@
   <data name="AnalyzingArchiveInformation" xml:space="preserve">
     <value>正在分析压缩包信息...</value>
   </data>
+  <data name="AnalyzingDictionaryContents" xml:space="preserve">
+    <value>正在分析字典内容...</value>
+  </data>
   <data name="FullyEncryptedArchiveWarning" xml:space="preserve">
     <value>注意：压缩包完全加密，无法使用快速测试！</value>
   </data>

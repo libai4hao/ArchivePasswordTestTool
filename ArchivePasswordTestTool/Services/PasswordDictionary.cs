@@ -62,17 +62,17 @@ namespace ArchivePasswordTestTool
         /// 字典集合内容指纹（流式内容 SHA-256，见 <see cref="ResumePlan.ContentFingerprint"/>）。
         /// 惰性计算并缓存：只有写账本/续跑校验时才需要，普通运行不额外读一遍字典。
         /// </summary>
-        public string? ContentFingerprint
+        public string? ContentFingerprint => GetContentFingerprint();
+
+        /// <summary>带进度回调的字典内容指纹：首次计算时通过回调报告累计已哈希字节数</summary>
+        public string? GetContentFingerprint(Action<long>? progress = null)
         {
-            get
+            if (!contentFingerprintComputed)
             {
-                if (!contentFingerprintComputed)
-                {
-                    contentFingerprint = ResumePlan.ContentFingerprint(Paths);
-                    contentFingerprintComputed = true;
-                }
-                return contentFingerprint;
+                contentFingerprint = ResumePlan.ContentFingerprint(Paths, progress);
+                contentFingerprintComputed = true;
             }
+            return contentFingerprint;
         }
 
         /// <summary>
