@@ -1,6 +1,6 @@
 # 项目总览：设计 · 代码地图 · 进度
 
-> 统计基准：2026-12-21，代码快照 `master`（M0–M15 内部重构 + 正确性硬化完成并发布 `2.12.2-Release`；M13 业务基线 `f71bbd8`），工作树干净。
+> 统计基准：2026-12-21，代码快照 `master`（M0–M15 内部重构 + 2.12.3 正确性与安全硬化完成并发布 `2.12.3-Release`；M13 业务基线 `f71bbd8`），工作树干净。
 > 更细的维护者说明见 [DEVELOPMENT.md](DEVELOPMENT.md)、[HASHCAT-BACKEND.md](HASHCAT-BACKEND.md)、[ARCHITECTURE.md](ARCHITECTURE.md)、[UPSTREAM-PORT.md](UPSTREAM-PORT.md)；使用方式见 [USER_GUIDE.md](USER_GUIDE.md)。
 
 ## 1. 项目设计
@@ -88,8 +88,8 @@ Program.Main
 
 | 项 | 状态 |
 |---|---|
-| 最新发布 | `2.12.2-Release`（2026-12-21，https://github.com/libai4hao/ArchivePasswordTestTool/releases/tag/2.12.2-Release） |
-| 代码快照 | `master @ ac4d6dc`：在 `e348e77` 基础上完成 2.12.3（Correctness & Security Hardening，详见 3.2/3.4）、回填 CI 结果与真机 hashcat/账本节流后基准复测；2.12.2-Release 为最近已发布版本（commit `1a221d9`） |
+| 最新发布 | `2.12.3-Release`（2026-12-21，https://github.com/libai4hao/ArchivePasswordTestTool/releases/tag/2.12.3-Release，资产 `ArchivePasswordTestTool.exe` 5,135,360 字节，SHA-256 `0613ef6e3c1c7b8eae54b237963c6b7fcdeea71d741cd39d8a7cd0c08c198eff`） |
+| 代码快照 | 发布 tag `2.12.3-Release` → commit `8bba184`（`master` 在 `ac4d6dc` 后另有发布记录提交）：在 `e348e77` 基础上完成 2.12.3（Correctness & Security Hardening，详见 3.2/3.4）、回填 CI 结果与真机 hashcat/账本节流后基准复测 |
 | 上游关系 | 上游 `dawn-lc/ArchivePasswordTestTool` 2.11.0（`1c1be13`）参考已导出；不 merge 上游，按层移植并核销，详见 `UPSTREAM-PORT.md` |
 | hashcat | 本机已安装 8.1.0 到 `<工具目录>\hashcat-8.1.0`，缓存目录用 junction 指向该处；`-Check` 识别为 cache 8.1.0 |
 
@@ -99,7 +99,7 @@ Program.Main
 |---|---|---|
 | 2.12.1 | 2026-12-20 | 多字典 + `-UseHashcat` 不再绕过 GPU 限制；截断检测瞬时占用异常外抛重试；文档口径统一 |
 | 2.12.0 | 2026-12-20 | 引入 hashcat 后端（8 模式导出、安装/定位/≥8.1.0 门槛、`-UseHashcat`/`-NoHashcat`、掩码 `-a 3`、下载提议、回退语义）；慢速解码预警；退役旧 GPU 实现；上游 2.11 对齐；测试依赖与 actions 升级 |
-| 2.12.3（未发布） | 2026-12-21 | Correctness & Security Hardening（H1–H8）：FastFilter 假阴性结果语义（`ExhaustedBySignature` / `TestOutcome.Inconclusive` / 短载荷不建探针 / 账本 `inconclusive` 等 additive 字段）、SafeExtraction 三态 fail-closed、联网行为文档与网络行为表、`global.json` + `packages.lock.json` + CI `--locked-mode`、ProofServer 本地参考实现加固（候选/票数 + 流式上限/超时/并发/限流/字段限制）与 `ProofServer.Tests` 入 CI、账本 >200 目标自动节流（25 条/5 s）、`docs/VERIFICATION.md` 与文档计数修正；主测试 1241 用例（1220 通过/21 跳过）+ ProofServer.Tests 27 通过；CI run 50832878044 通过（无 Node 20 警告）；未打 tag、未发 Release |
+| 2.12.3（已发布 `2.12.3-Release`） | 2026-12-21 | Correctness & Security Hardening（H1–H8）：FastFilter 假阴性结果语义（`ExhaustedBySignature` / `TestOutcome.Inconclusive` / 短载荷不建探针 / 账本 `inconclusive` 等 additive 字段）、SafeExtraction 三态 fail-closed、联网行为文档与网络行为表、`global.json` + `packages.lock.json` + CI `--locked-mode`、ProofServer 本地参考实现加固（候选/票数 + 流式上限/超时/并发/限流/字段限制）与 `ProofServer.Tests` 入 CI、账本 >200 目标自动节流（25 条/5 s）、`docs/VERIFICATION.md` 与文档计数修正；主测试 1241 用例（1220 通过/21 跳过）+ ProofServer.Tests 27 通过；CI run `50832878044`/`50836302225` 与 Release run `50837973678` 均通过（无 Node 20 警告），GitHub Release 已发布（Latest），资产 Native AOT + UPX 5,135,360 字节 |
 | 2.12.2 | 2026-12-21 | M0–M15 内部重构与正确性硬化（详见 3.4），含 M14 分卷缺失区间化/续跑分卷身份 fail-closed/账本 schema 校验/尝试数口径统一、M15 解析器范围不变量与越界溢出修复/交互终端哈希进度/扩展性基准、P3 在线测试稳定性和 CLI 快照版本归一化；1215 用例，Release 资产 AOT + UPX 5,130,752 字节 | M0 基线冻结（golden SHA-256 / CLI 快照 / 重型基准）→ M1 三个 P0（Resume Manifest v2、安全解压 staging、在线显式授权与落盘脱敏）→ M1.5 架构守卫与 `FailureKind` 分类 → M2 Runner 拆分（`Core/StagePipeline`、`CandidateExecutionService`）→ M3 `MultiProcess`/`HashcatRunner`/`Upgrade` 边界拆分 → M4 `Options` 拆分与优先级真值表 → M5 低负载基准 harness → M6 `SevenZipHeaderReader` golden corpus 与按职责拆分 → M7 `CandidateExecutionService` 再分解（`Core/ExecutionRouter` 纯策略、`Services/Execution/*` 后端、`CandidateVerifier`、`GpuDownloadConsentFlow`、`IStageProgress` 进度口）→ M8 格式能力表（`Core/FormatCapabilities` 单一真相源，快筛/导出/截断/范围/proof/多进程/GPU 阈值/默认 effort 分支统一查表，`FormatCapabilitiesTests` 守卫）→ M9 配置口径收敛（`Configuration/AppEnvironment` 集中 `APTT_*`/`CI` 读取、`Configuration/ServiceEndpoints` 提供默认在线地址，`Options` 不再反向引用 `OnlineService`；`ArchitectureTests` 环境变量读取守卫 + `ConfigurationTests` 3 例）→ M10 可观测性与进程树（账本顶层可选 `RunId`、阶段可选 `WorkerFailures`/`RequeuedBatches`/`RequeuedPasswords`，RunLog 头部 `runId=` 与行尾可选异常键值列，保持旧 JSON/TSV 兼容；`MultiProcess` 每个 worker 挂 `KILL_ON_JOB_CLOSE` Windows Job Object；`WorkerJobObjectTests` 与账本/日志/统计测试 7 例）→ M11 构建工具清单（新增 `tools/manifest.json` 固定 7-Zip 26.05 / UPX 5.2.1 / resvg 0.49.0 版本与 SHA-256，`BuildTasks` 默认读清单版本并强制摘要，CI/Release 删除重复版本/摘要 env 与 action inputs 必填、缓存 key 改为 `hashFiles('tools/manifest.json')`，`ToolsManifestTests` 3 例）→ M12 资源上限口径收敛（`Configuration/ResourceLimits` 统一线程/快筛/worker 并发上限、`APTT_GPU_MIN` 覆盖与 GPU 30 秒预算；删除 `Services/ParallelismLimit`；`ResourceLimitsTests` 20 例）→ M13 归档头解析异常输入鲁棒性（固定种子 SplitMix64 变异 7z golden/ZIP/RAR4/RAR5 + 显式溢出回归，`HeaderParsingRobustnessTests` 5 例；修复 7z nextHeaderOffset+Size long 溢出导致流 Position 抛异常，新增安全范围检查） |
 | 2.7.0 | 2026-12-11 | `-Resume` 阶段级断点续跑 |
 | 2.6.8–2.6.12 | 2026-12-10 ~ 12-11 | 多文件 store 快筛、SFX/前置杂数据截断检测、瞬时重试、`-Json`/`-StrictExitCodes`/`-Check`、输入治理与 `-Scan`、`-Mask` GPU（已被 2.12 取代） |
@@ -108,7 +108,7 @@ Program.Main
 
 > 各类证据的来源与口径（STATIC / AUTO / ENV / MANUAL / PENDING）以 [VERIFICATION.md](VERIFICATION.md) 为单一真相源；本节只留版本节点摘要。
 
-- 2.12.3（2026-12-21）：本机 Release 主测试 **1241 总数 / 1220 通过 / 21 跳过 / 0 失败**（2m30s），Debug 同口径（3m17s）；`ProofServer.Tests` **27/27 通过**；CLI 行为基线 6 场景 30 文件通过。GitHub CI（`master @ 8139744`，run 50832878044；最新 `ac4d6dc`，run 50836302225 复核通过）：成功，主测试 **1220 通过 / 21 跳过 / 0 失败**（总数 1241），`ProofServer.Tests` **27/27**，locked-mode restore 与 CLI 快照通过，单文件 13,766,762 字节 / Native AOT + UPX 5,135,360 字节（开发版 v0.0.0）均发布并通过真实解密冒烟，**无 Node.js 20 弃用警告**；真机 hashcat 12/12 与账本节流后基准已复测（MANUAL/重型，见 VERIFICATION.md）；`2.12.3-Release` tag 与 GitHub Release 尚未创建。
+- 2.12.3（2026-12-21）：本机 Release 主测试 **1241 总数 / 1220 通过 / 21 跳过 / 0 失败**（2m30s），Debug 同口径（3m17s）；`ProofServer.Tests` **27/27 通过**；CLI 行为基线 6 场景 30 文件通过。GitHub CI（`master @ 8139744`，run 50832878044；`ac4d6dc`，run 50836302225 复核通过）：成功，主测试 **1220 通过 / 21 跳过 / 0 失败**（总数 1241），`ProofServer.Tests` **27/27**，locked-mode restore 与 CLI 快照通过，单文件 13,766,762 字节 / Native AOT + UPX 5,135,360 字节（开发版 v0.0.0）均发布并通过真实解密冒烟，**无 Node.js 20 弃用警告**。Release（tag `2.12.3-Release` @ `8bba184`，run 50837973678）：成功，GitHub Release 已发布（Latest），注入版本 2.12.3，测试 1220 通过 / 21 跳过 / 0 失败（总数 1241）+ `ProofServer.Tests` 27/27，CLI 快照 30 文件通过，单文件 13,766,780 字节（v2.12.3）/ AOT+UPX 5,135,360 字节冒烟通过，无 Node.js 20 弃用警告；真机 hashcat 12/12 与账本节流后基准已复测（MANUAL/重型，见 VERIFICATION.md）。
 - CI（`master @ 1a221d9`，run 50809286466）：成功，测试 **1194 通过 / 21 跳过 / 0 失败**（总数 1215）；CLI 行为快照 6 场景 30 文件校验通过（`runId` 与注入版本均归一化），单文件与 Native AOT + UPX 产物均发布并通过真实解密冒烟；无 Node.js 20 弃用警告。（2.12.2 历史记录）
 - Release（tag `2.12.2-Release` @ `1a221d9`，run 50809323061）：成功，GitHub Release 已发布（Latest），资产 `ArchivePasswordTestTool.exe` 5,130,752 字节（Native AOT + UPX）；测试 1194 通过 / 21 跳过 / 0 失败（总数 1215），CLI 快照（注入版本 2.12.2）通过，两种发布形态冒烟通过；无 Node.js 20 弃用警告。
 - 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19 → 架构守卫扩展后 1105/1086/19 → M7 执行层拆分后 1135/1116/19 → M8 格式能力表后 1140/1121/19 → M9 配置口径收敛后 1144/1125/19 → M10 可观测性与进程树后 1151/1132/19 → M11 构建工具清单后 1154/1135/19 → M12 资源上限口径收敛后 1174/1155/19 → M13 归档头解析鲁棒性后 1179/1160/19 → M14 正确性硬化后 1209/1190/19 → M15 解析器范围不变量/哈希进度/扩展性基准后 1215/1194/21；Release 构建 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节（M0 记录；M8 CI 产物 5,012,983 字节）并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验（runId 已归一化为 `<RUNID>`）。
