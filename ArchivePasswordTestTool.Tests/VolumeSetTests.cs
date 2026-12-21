@@ -241,7 +241,14 @@ public sealed class VolumeSetTests : IDisposable
         Assert.Equal(1, exitCode);
         // 控制台输出会按窗口宽度折行（CI 与本地宽度可能不同）：去掉空白后再比对区间文本
         static string Squash(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
-        Assert.Contains(Squash("huge.7z.002 – huge.7z.999999998"), Squash(output));
+        static string EscapePreview(string text, int start, int length) => string.Concat(
+            text.Skip(start).Take(length).Select(c => c < 0x20 || c > 0x7e ? $"\\u{(int)c:X4}" : c.ToString()));
+        string squashed = Squash(output);
         Assert.True(output.Length < 8192, $"错误输出应保持有界（实际 {output.Length} 字符）");
+        string expectedRange = Squash("huge.7z.002 – huge.7z.999999998");
+        Assert.True(
+            squashed.Contains(expectedRange, StringComparison.Ordinal),
+            $"未找到缺失区间。exit={exitCode}; rawLen={output.Length}; squashedLen={squashed.Length}; "
+            + $"head={EscapePreview(squashed, 0, 200)}; tail={EscapePreview(squashed, Math.Max(0, squashed.Length - 200), 200)}");
     }
 }
