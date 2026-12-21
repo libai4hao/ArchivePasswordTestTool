@@ -19,23 +19,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# 构建供应链版本：固定而非跟 latest。
-# 跟随 latest 时，同一 commit 的两次构建可能拿到不同的 7z.dll / UPX，产物不可重现；
-# 上游发新版也会在没有任何代码变更的情况下改变产物大小与哈希。
-# 升级方式：改这里两个值（同时会让 tools 缓存失效，下次重新下载）。
-env:
-  SEVEN_ZIP_VERSION: '26.05'
-  UPX_VERSION: '5.2.1'
-  RESVG_VERSION: '0.49.0'
-  # 构建期强制校验外部工具摘要：版本固定在上面，摘要必须与之同步固定。
-  # 上游改版或被投毒时，构建在这里失败，而不是静默换掉 7z.dll / UPX / resvg。
-  # 升级版本时：改上面三个值 → 从对应 Release 的资产 digest 抄下面四个摘要。
-  APTT_REQUIRE_TOOL_DIGESTS: '1'
-  APTT_TOOL_SHA256_7ZR: '9bf582b894dfa665f852d7e9112b02290a1c303c2d95a21fcdc41ffcb03143b7'
-  APTT_TOOL_SHA256_7Z_INSTALLER: 'fd99e86f57d8f429ef5ed045bf98315af962e2309b0f1ba87a147a44c71647d0'
-  APTT_TOOL_SHA256_UPX: 'eabc6792a347d45e945be7748423e7868fd01b0d2bcaa2f4b1031fd71ff69bda'
-  APTT_TOOL_SHA256_RESVG: '38af9631b37e61118a32a5ef31e6be6af083eda63b4c17ffc4fdc63e449277df'
-
+# 构建供应链版本与 SHA-256 摘要的单一真相源是仓库根 tools/manifest.json：
+# 本地默认构建与 CI/Release 共用同一份固定版本，不在工作流里重复硬编码；
+# 升级工具时只改 manifest（同时让 tools 缓存 key 失效，下次重新下载），
+# 上游改版或被投毒时构建在下载校验处失败，而不是静默换掉产物。
 permissions:
   contents: read
 
@@ -60,7 +47,8 @@ jobs:
       # tools\ 被 .gitignore 排除（7z.dll / upx.exe 不入库），所以缓存要显式做。
       # 不缓存的话每个 job 都要重新下载 7zr.exe + 7-Zip 安装包 + UPX 发行包，
       # 网络抖动就直接变成一次构建失败（本仓库碰过多次间歇性 TLS 断连）。
-      # key 里带版本：升级版本时自然失效，不会拿到旧版本的缓存。
+      # key 里带 tools/manifest.json 内容哈希：清单里的版本/摘要一升级就自然失效，
+      # 不会拿到旧版本缓存，也不需要和工作流 env 手工保持同步。
       - name: Cache build tools
         uses: actions/cache@v6
         with:
@@ -68,19 +56,10 @@ jobs:
             tools/upx
             tools/7zip
             tools/resvg
-          key: build-tools-${{ runner.os }}-7z${{ env.SEVEN_ZIP_VERSION }}-upx${{ env.UPX_VERSION }}-resvg${{ env.RESVG_VERSION }}
+          key: build-tools-${{ runner.os }}-${{ hashFiles('tools/manifest.json') }}
 
       - name: Build and verify
         uses: ./.github/actions/build-verify
-        with:
-          sevenZipVersion: ${{ env.SEVEN_ZIP_VERSION }}
-          upxVersion: ${{ env.UPX_VERSION }}
-          resvgVersion: ${{ env.RESVG_VERSION }}
-          requireToolDigests: ${{ env.APTT_REQUIRE_TOOL_DIGESTS }}
-          sevenZrDigest: ${{ env.APTT_TOOL_SHA256_7ZR }}
-          sevenZipInstallerDigest: ${{ env.APTT_TOOL_SHA256_7Z_INSTALLER }}
-          upxDigest: ${{ env.APTT_TOOL_SHA256_UPX }}
-          resvgDigest: ${{ env.APTT_TOOL_SHA256_RESVG }}
 
       - name: Upload test results
         if: always()

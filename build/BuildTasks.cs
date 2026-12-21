@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
@@ -72,30 +73,105 @@ public static class BuildTaskHelpers
     public const string ToolDigestEnvVarPrefix = "APTT_TOOL_SHA256_";
 
     /// <summary>
-    /// 校验下载内容的 SHA-256（供应链完整性）。
+    /// 读取 tools/manifest.json 里某个工具段的固定版本（文件/段/键缺失返回 null）。
     /// <para>
-    /// 构建期会下载并**直接执行** 7zr.exe / 7z 安装包 / upx.exe / resvg 的 zip：
-    /// HTTPS 只保证通道，不保证对端没被换过。期望摘要由环境变量提供（版本一变摘要就变，
-    /// 硬编码在源码里会让换版本构建必挂）；未提供时仅在 <see cref="RequireDigestsEnvVar"/>=1
-    /// 下失败，否则打一条高重要度日志说明"本次未校验"，把选择权显式交给构建者。
+    /// 为什么手写正则而不引 JSON 库：RoslynCodeTaskFactory 的旧参考集不保证带
+    /// System.Text.Json；清单结构固定且只有一层键值，用 <c>"name": { ... }</c> 提取足够可靠。
     /// </para>
     /// </summary>
-    public static byte[] EnforceDigest(byte[] payload, string toolKey, Action<string> log)
+    public static string ReadManifestVersion(string manifestPath, string section)
+    {
+        return ReadManifestString(manifestPath, section, "version");
+    }
+
+    /// <summary>读取清单中某个工具段的字符串键（清单/段/键缺失或无文件时返回 null）</summary>
+    public static string ReadManifestString(string manifestPath, string section, string key)
+    {
+        if (string.IsNullOrEmpty(manifestPath) || !File.Exists(manifestPath))
+        {
+            return null;
+        }
+
+        string text = File.ReadAllText(manifestPath);
+        Match sectionMatch = Regex.Match(
+            text,
+            "\"" + Regex.Escape(section) + "\"\\s*:\\s*\\{([^}]*)\\}",
+            RegexOptions.Singleline);
+        if (!sectionMatch.Success)
+        {
+            return null;
+        }
+
+        Match keyMatch = Regex.Match(
+            sectionMatch.Groups[1].Value,
+            "\"" + Regex.Escape(key) + "\"\\s*:\\s*\"([^\"]*)\"");
+        return keyMatch.Success ? keyMatch.Groups[1].Value.Trim() : null;
+    }
+
+    /// <summary>工具键 → 清单里的 (段名, 键名)。</summary>
+    public static bool TryGetManifestDigestLocation(string toolKey, out string section, out string key)
+    {
+        switch (toolKey.ToUpperInvariant())
+        {
+            case "RESVG":
+                section = "resvg";
+                key = "sha256";
+                return true;
+            case "UPX":
+                section = "upx";
+                key = "sha256";
+                return true;
+            case "7ZR":
+                section = "sevenZip";
+                key = "sha256_7zr";
+                return true;
+            case "7Z_INSTALLER":
+                section = "sevenZip";
+                key = "sha256_installer";
+                return true;
+            default:
+                section = null;
+                key = null;
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// 校验下载内容的 SHA-256（供应链完整性）。
+    /// <para>
+    /// 期望摘要来源优先级：环境变量 <c>APTT_TOOL_SHA256_&lt;KEY&gt;</c>（显式覆盖/临时换版本）→
+    /// 仓库工具清单 <c>tools/manifest.json</c>（默认单一真相源）。
+    /// </para>
+    /// <para>
+    /// 未找到任何摘要时：<see cref="RequireDigestsEnvVar"/>=1 直接失败（CI 门禁）；
+    /// 否则打一条高重要度日志说明"本次未校验"。
+    /// </para>
+    /// </summary>
+    public static byte[] EnforceDigest(byte[] payload, string toolKey, string manifestPath, Action<string> log)
     {
         string variable = ToolDigestEnvVarPrefix + toolKey.ToUpperInvariant();
         string expected = NormalizeDigest(Environment.GetEnvironmentVariable(variable));
+        string source = variable;
+
+        if (expected == null
+            && TryGetManifestDigestLocation(toolKey, out string section, out string key))
+        {
+            expected = NormalizeDigest(ReadManifestString(manifestPath, section, key));
+            source = "工具清单 " + manifestPath + "（" + section + "." + key + "）";
+        }
 
         if (expected == null)
         {
             if (Environment.GetEnvironmentVariable(RequireDigestsEnvVar) == "1")
             {
                 throw new InvalidOperationException(
-                    toolKey + " 未配置 SHA-256 摘要（" + variable + "），但 " + RequireDigestsEnvVar + "=1 要求强制校验。");
+                    toolKey + " 未配置 SHA-256 摘要（" + variable + " 或工具清单 " + manifestPath
+                    + "），但 " + RequireDigestsEnvVar + "=1 要求强制校验。");
             }
 
             if (log != null)
             {
-                log(toolKey + " 未配置 SHA-256 摘要（" + variable + "），本次跳过完整性校验。");
+                log(toolKey + " 未配置 SHA-256 摘要（" + variable + " 与工具清单均无），本次跳过完整性校验。");
             }
 
             return payload;
@@ -105,13 +181,13 @@ public static class BuildTaskHelpers
         if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                toolKey + " 摘要不匹配：期望 " + expected + "，实际 " + actual
-                + "（下载内容可能被篡改，或该版本已重新发布）。");
+                toolKey + " 摘要不匹配：期望 " + expected + "（来源：" + source + "），实际 " + actual
+                + "（下载内容可能被篡改，或该版本已重新发布/清单需同步）。");
         }
 
         if (log != null)
         {
-            log(toolKey + " 摘要校验通过：" + actual);
+            log(toolKey + " 摘要校验通过：" + actual + "（来源：" + source + "）");
         }
 
         return payload;
@@ -567,6 +643,7 @@ public class EnsureResvgToolTask : Task
     public string ExplicitPath { get; set; }
     public string ToolDirectory { get; set; }
     public string RequestedVersion { get; set; }
+    public string ManifestPath { get; set; }
     public bool AutoDownload { get; set; }
     public bool ForceUpdate { get; set; }
 
@@ -623,7 +700,21 @@ public class EnsureResvgToolTask : Task
         string cachedExe = Path.Combine(ToolDirectory, "resvg.exe");
         string versionFile = Path.Combine(ToolDirectory, ".version");
         string cachedVersion = BuildTaskHelpers.ReadVersionMarker(versionFile);
-        bool wantPinned = BuildTaskHelpers.IsPinned(RequestedVersion, out string pinned);
+        string requestedVersion = RequestedVersion;
+        if (string.IsNullOrEmpty(requestedVersion))
+        {
+            requestedVersion = BuildTaskHelpers.ReadManifestVersion(ManifestPath, "resvg");
+            if (string.IsNullOrEmpty(requestedVersion))
+            {
+                Log.LogError("未指定 ResvgVersion，且工具清单缺少 resvg.version：" + (ManifestPath ?? "(未提供 ToolsManifestPath)") + "。"
+                             + " 请恢复 tools/manifest.json，或用 -p:ResvgVersion=x.y.z 指定版本。");
+                return false;
+            }
+
+            Log.LogMessage(MessageImportance.High, "使用工具清单固定的 resvg 版本 " + requestedVersion + "。");
+        }
+
+        bool wantPinned = BuildTaskHelpers.IsPinned(requestedVersion, out string pinned);
 
         // 2) 缓存命中（跟随最新时视缓存为最新；固定版本时须一致）
         if (!ForceUpdate && File.Exists(cachedExe))
@@ -743,7 +834,7 @@ public class EnsureResvgToolTask : Task
                 Directory.CreateDirectory(ToolDirectory);
 
                 // 校验下载的 zip 再解包执行：resvg 是构建期直接调用的可执行文件
-                payload = BuildTaskHelpers.EnforceDigest(payload, "RESVG", RetryLog);
+                payload = BuildTaskHelpers.EnforceDigest(payload, "RESVG", ManifestPath, RetryLog);
 
                 if (!BuildTaskHelpers.TryExtractFromZip(payload, "resvg.exe", cachedExe))
                 {
@@ -781,6 +872,7 @@ public class EnsureUpxToolTask : Task
     public string ExplicitPath { get; set; }
     public string ToolDirectory { get; set; }
     public string RequestedVersion { get; set; }
+    public string ManifestPath { get; set; }
     public bool AutoDownload { get; set; }
     public bool ForceUpdate { get; set; }
 
@@ -832,7 +924,20 @@ public class EnsureUpxToolTask : Task
         string cachedExe = Path.Combine(ToolDirectory, "upx.exe");
         string versionFile = Path.Combine(ToolDirectory, ".version");
         string cachedVersion = BuildTaskHelpers.ReadVersionMarker(versionFile);
-        bool wantPinned = BuildTaskHelpers.IsPinned(RequestedVersion, out string pinned);
+        string requestedVersion = RequestedVersion;
+        if (string.IsNullOrEmpty(requestedVersion))
+        {
+            requestedVersion = BuildTaskHelpers.ReadManifestVersion(ManifestPath, "upx");
+            if (string.IsNullOrEmpty(requestedVersion))
+            {
+                Log.LogWarning("未指定 UpxVersion，且工具清单缺少 upx.version：" + (ManifestPath ?? "(未提供 ToolsManifestPath)") + "，跳过 UPX 压缩。");
+                return true;
+            }
+
+            Log.LogMessage(MessageImportance.High, "使用工具清单固定的 UPX 版本 " + requestedVersion + "。");
+        }
+
+        bool wantPinned = BuildTaskHelpers.IsPinned(requestedVersion, out string pinned);
 
         // 2) 缓存命中（跟随最新时视缓存为最新；固定版本时须一致）
         if (!ForceUpdate && File.Exists(cachedExe))
@@ -872,7 +977,7 @@ public class EnsureUpxToolTask : Task
                 Log.LogMessage(MessageImportance.High, $"下载 UPX {version}：{zipUrl}");
 
                 byte[] payload = BuildTaskHelpers.EnforceDigest(
-                    BuildTaskHelpers.GetBytesWithRetry(http, zipUrl, RetryLog), "UPX", RetryLog);
+                    BuildTaskHelpers.GetBytesWithRetry(http, zipUrl, RetryLog), "UPX", ManifestPath, RetryLog);
 
                 Directory.CreateDirectory(ToolDirectory);
 
@@ -917,6 +1022,7 @@ public class EnsureSevenZipDllTask : Task
 {
     public string ToolDirectory { get; set; }
     public string RequestedVersion { get; set; }
+    public string ManifestPath { get; set; }
     public bool AutoDownload { get; set; }
     public bool ForceUpdate { get; set; }
 
@@ -977,7 +1083,20 @@ public class EnsureSevenZipDllTask : Task
         string cachedLicense = Path.Combine(ToolDirectory, "License.txt");
         string versionFile = Path.Combine(ToolDirectory, ".version");
         string cachedVersion = BuildTaskHelpers.ReadVersionMarker(versionFile);
-        bool wantPinned = BuildTaskHelpers.IsPinned(RequestedVersion, out string pinned);
+        string requestedVersion = RequestedVersion;
+        if (string.IsNullOrEmpty(requestedVersion))
+        {
+            requestedVersion = BuildTaskHelpers.ReadManifestVersion(ManifestPath, "sevenZip");
+            if (string.IsNullOrEmpty(requestedVersion))
+            {
+                return FailOrWarn("未指定 SevenZipVersion，且工具清单缺少 sevenZip.version：" + (ManifestPath ?? "(未提供 ToolsManifestPath)") + "。"
+                                  + " 请恢复 tools/manifest.json，或用 -p:SevenZipVersion=x.xx 指定版本。");
+            }
+
+            Log.LogMessage(MessageImportance.High, "使用工具清单固定的 7-Zip 版本 " + requestedVersion + "。");
+        }
+
+        bool wantPinned = BuildTaskHelpers.IsPinned(requestedVersion, out string pinned);
 
         // 1) 缓存命中
         if (!ForceUpdate && File.Exists(cachedDll))
@@ -1093,7 +1212,7 @@ public class EnsureSevenZipDllTask : Task
     private void Download(HttpClient http, string url, string destination, string toolKey)
     {
         byte[] payload = BuildTaskHelpers.EnforceDigest(
-            BuildTaskHelpers.GetBytesWithRetry(http, url, RetryLog), toolKey, RetryLog);
+            BuildTaskHelpers.GetBytesWithRetry(http, url, RetryLog), toolKey, ManifestPath, RetryLog);
         File.WriteAllBytes(destination, payload);
     }
 

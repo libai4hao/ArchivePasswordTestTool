@@ -14,38 +14,40 @@ inputs:
     description: 版本类型 Release/Preview/Beta 等（不传则为 Dev，更新检查按「未识别类型」保守处理）
     required: false
     default: 'Dev'
-  # 下面两个版本由工作流传入（见 ci.yml / release.yml 的 env），用于：
-  #   ① 保证产物可重现（跟随 latest 时同一 commit 两次构建可能不同）；
-  #   ② 作为 actions/cache 的 key，命中时不必每次重新下载。
+  # 工具版本与 SHA-256 摘要默认来自仓库根 tools/manifest.json（本地/CI/Release 单一真相源）。
+  # 下面 inputs 仅作显式覆盖（临时换版本或热修摘要）；留空即走 manifest。
   sevenZipVersion:
-    description: 内嵌 7z.dll 的 7-Zip 版本（'latest' 则跟随上游）
-    required: true
-  upxVersion:
-    description: UPX 版本（'latest' 则跟随上游；仅 AOT 发布用到）
-    required: true
-  resvgVersion:
-    description: resvg 版本（SVG 栅格化，用于生成程序图标；图标必需，缺失会让构建失败）
-    required: true
-  # 供应链摘要：版本固定在这里，摘要必须同时固定。
-  # composite action 内的 step 拿不到调用方 workflow 的 env，因此必须经 inputs 显式下传。
-  requireToolDigests:
-    description: 传 '1' 时构建期强制校验下面四个摘要（缺失或不匹配直接失败；CI 与 Release 都传 1）
+    description: 可选覆盖：内嵌 7z.dll 的 7-Zip 版本（留空读 tools/manifest.json；'latest' 则跟随上游）
     required: false
     default: ''
+  upxVersion:
+    description: 可选覆盖：UPX 版本（留空读 tools/manifest.json；仅 AOT 发布用到）
+    required: false
+    default: ''
+  resvgVersion:
+    description: 可选覆盖：resvg 版本（留空读 tools/manifest.json；图标必需，缺失会让构建失败）
+    required: false
+    default: ''
+  # 供应链摘要：默认读 manifest；显式传入时覆盖 manifest 中的对应摘要。
+  # composite action 内的 step 拿不到调用方 workflow 的 env，因此覆盖值必须经 inputs 显式下传。
+  requireToolDigests:
+    description: 传 '1' 时构建期强制要求拿到摘要（缺失或不匹配直接失败；默认 '1'）
+    required: false
+    default: '1'
   sevenZrDigest:
-    description: 7zr.exe 的 sha256（十六进制，与 Release 资产 digest 一致）
+    description: 可选覆盖：7zr.exe 的 sha256（留空读 tools/manifest.json）
     required: false
     default: ''
   sevenZipInstallerDigest:
-    description: 7-Zip 安装包（7z<版本>-x64.exe）的 sha256
+    description: 可选覆盖：7-Zip 安装包（7z<版本>-x64.exe）的 sha256（留空读 tools/manifest.json）
     required: false
     default: ''
   upxDigest:
-    description: UPX win64 压缩包的 sha256
+    description: 可选覆盖：UPX win64 压缩包的 sha256（留空读 tools/manifest.json）
     required: false
     default: ''
   resvgDigest:
-    description: resvg win-x64 压缩包的 sha256
+    description: 可选覆盖：resvg win-x64 压缩包的 sha256（留空读 tools/manifest.json）
     required: false
     default: ''
 
