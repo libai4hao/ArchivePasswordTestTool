@@ -71,7 +71,7 @@ namespace ArchivePasswordTestTool
 
             bool wordlistStage = stage.FastFilterEligible && stage.Mask is null;
             bool maskStage = stage.Mask is not null;
-            bool gpuBudgetOk = remaining is null || remaining >= 30;
+            bool gpuBudgetOk = ResourceLimits.GpuBudgetAllows(remaining);
             bool singleSourceDictionary = dictionary is { Sources.Count: 1 };
             bool gpuThresholdMet = wordlistStage
                 ? singleSourceDictionary && Planner.GpuWouldBeUsed(info, dictionary!.WordCount)

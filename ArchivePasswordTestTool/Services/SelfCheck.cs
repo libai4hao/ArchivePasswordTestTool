@@ -79,7 +79,7 @@ namespace ArchivePasswordTestTool
                 EmbeddedSevenZip.CacheDirectory,
                 HashcatInstallLocator.Locate(),
                 Environment.ProcessorCount,
-                ParallelismLimit.Apply(Environment.ProcessorCount),
+                ResourceLimits.LogicalParallelism,
                 CultureInfo.CurrentUICulture.Name is { Length: > 0 } name ? name : "invariant");
         }
 

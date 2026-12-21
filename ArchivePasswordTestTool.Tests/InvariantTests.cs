@@ -309,15 +309,15 @@ public sealed class InvariantTests : IDisposable
     [InlineData(null, 16, 16)]
     public void M5_ParallelismCapOnlyTightens(string? cap, int baseline, int expected)
     {
-        string? old = Environment.GetEnvironmentVariable(ParallelismLimit.EnvVar);
+        string? old = Environment.GetEnvironmentVariable(ResourceLimits.EnvVar);
         try
         {
-            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, cap);
-            Assert.Equal(expected, ParallelismLimit.Apply(baseline));
+            Environment.SetEnvironmentVariable(ResourceLimits.EnvVar, cap);
+            Assert.Equal(expected, ResourceLimits.Apply(baseline));
         }
         finally
         {
-            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, old);
+            Environment.SetEnvironmentVariable(ResourceLimits.EnvVar, old);
         }
     }
 
@@ -334,18 +334,18 @@ public sealed class InvariantTests : IDisposable
     public void M6_ExplicitWorkerCountHonoursParallelismCap(string workers, string? cap, int expected)
     {
         string? oldWorkers = Environment.GetEnvironmentVariable(MultiProcess.WorkersEnvVar);
-        string? oldCap = Environment.GetEnvironmentVariable(ParallelismLimit.EnvVar);
+        string? oldCap = Environment.GetEnvironmentVariable(ResourceLimits.EnvVar);
         try
         {
             Environment.SetEnvironmentVariable(MultiProcess.WorkersEnvVar, workers);
-            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, cap);
+            Environment.SetEnvironmentVariable(ResourceLimits.EnvVar, cap);
 
             Assert.Equal(expected, MultiProcess.ResolveWorkerCount());
         }
         finally
         {
             Environment.SetEnvironmentVariable(MultiProcess.WorkersEnvVar, oldWorkers);
-            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, oldCap);
+            Environment.SetEnvironmentVariable(ResourceLimits.EnvVar, oldCap);
         }
     }
 
@@ -354,18 +354,18 @@ public sealed class InvariantTests : IDisposable
     public void M6_InvalidWorkerCountFallsBackToCappedDefault()
     {
         string? oldWorkers = Environment.GetEnvironmentVariable(MultiProcess.WorkersEnvVar);
-        string? oldCap = Environment.GetEnvironmentVariable(ParallelismLimit.EnvVar);
+        string? oldCap = Environment.GetEnvironmentVariable(ResourceLimits.EnvVar);
         try
         {
             Environment.SetEnvironmentVariable(MultiProcess.WorkersEnvVar, "0");
-            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, "2");
+            Environment.SetEnvironmentVariable(ResourceLimits.EnvVar, "2");
 
             Assert.Equal(Math.Min(Environment.ProcessorCount, 2), MultiProcess.ResolveWorkerCount());
         }
         finally
         {
             Environment.SetEnvironmentVariable(MultiProcess.WorkersEnvVar, oldWorkers);
-            Environment.SetEnvironmentVariable(ParallelismLimit.EnvVar, oldCap);
+            Environment.SetEnvironmentVariable(ResourceLimits.EnvVar, oldCap);
         }
     }
 

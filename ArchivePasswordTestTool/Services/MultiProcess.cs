@@ -103,16 +103,7 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public static int ResolveWorkerCount()
         {
-            if (AppEnvironment.Workers is int explicitWorkers)
-            {
-                // 显式进程数同样受 APTT_PARALLELISM 截断：它对用户承诺的是「总并发上限」，
-                // 若这里直接返回，设了 APTT_PARALLELISM=1 仍可能因残留的 APTT_WORKERS 起 8 个进程
-                return ParallelismLimit.Apply(explicitWorkers);
-            }
-
-            int workers = ParallelismLimit.Apply(Environment.ProcessorCount);
-
-            return workers;
+            return ResourceLimits.WorkerCount;
         }
 
         /// <summary>

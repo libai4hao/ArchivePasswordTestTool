@@ -37,8 +37,8 @@ namespace ArchivePasswordTestTool
             }
 
             // 快筛是纯 CPU 的密钥派生，SMT 有效：用逻辑核数（与上游实测一致），
-            // 仍受 APTT_PARALLELISM 总并发上限约束
-            int parallelism = ParallelismLimit.Apply(Math.Max(1, Environment.ProcessorCount));
+            // 仍受 APTT_PARALLELISM 总并发上限约束（口径统一在 ResourceLimits）
+            int parallelism = ResourceLimits.LogicalParallelism;
             long tested = 0;
             string? found = null;
 

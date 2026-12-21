@@ -3,7 +3,7 @@ namespace ArchivePasswordTestTool
     /// <summary>
     /// 进程外部配置（环境变量）的唯一读取入口。变量名与取值语义属外部契约（见 README「环境变量」），
     /// 不随内部重构改名。业务模块读取配置一律通过本类；优先级判断等纯逻辑仍在
-    /// <see cref="OptionPolicies"/>、<see cref="ParallelismLimit"/> 等纯函数中，本类只负责读取与基础类型化。
+    /// <see cref="OptionPolicies"/>、<see cref="ResourceLimits"/> 等纯函数中，本类只负责读取与基础类型化。
     /// <para>
     /// 每次访问都实时读取环境变量（不缓存），保留「进程内改变量立即生效」的既有语义。
     /// </para>
