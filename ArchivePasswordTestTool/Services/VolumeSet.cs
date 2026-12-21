@@ -33,6 +33,12 @@ namespace ArchivePasswordTestTool
         /// <summary>数字卷号的最大位数：再长就超出 int，按普通扩展名看待</summary>
         private const int MaxNumericDigits = 9;
 
+        /// <summary>
+        /// 缺失卷提示最多返回的条目数（含区间标签）；超出时最后一项为省略号。
+        /// 上限只约束提示展示，不改变「缺了哪些卷」的判定：任何非空结果都意味着不完整。
+        /// </summary>
+        internal const int MaxMissingDisplayItems = 16;
+
         /// <summary>RAR 分卷名：<c>stem.partN.rar</c>（大小写不敏感）</summary>
         [GeneratedRegex(@"^(?<stem>.+)\.part(?<num>\d+)\.rar$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
         private static partial Regex RarPartName();
@@ -51,7 +57,14 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
-        /// 返回缺失的分卷文件名（不含目录），按序号升序；完整或不是分卷时返回空列表。
+        /// 返回缺失分卷的展示条目（不含目录），按序号升序；完整或不是分卷时返回空列表。
+        /// <para>
+        /// 只对实际存在的卷号排序后扫描相邻区间，复杂度 O(n log n)，绝不按「首卷到最大卷号」
+        /// 逐个编号遍历：卷号允许 9 位（上限 999999999），稀疏高位卷号下逐个枚举会耗尽时间与内存。
+        /// 单个缺失仍输出精确文件名（保持既有提示）；连续缺失输出区间标签
+        /// （<c>name.002 – name.999999998</c>），不物化区间内的每个文件名。
+        /// 条目数上限 <see cref="MaxMissingDisplayItems"/>，超出时末项为 <c>…</c>。
+        /// </para>
         /// </summary>
         internal static IReadOnlyList<string> FindMissing(string firstPath)
         {
@@ -68,25 +81,72 @@ namespace ArchivePasswordTestTool
                     return [];
                 }
 
-                int max = present.Max();
-                var missing = new List<string>();
-
-                for (int number = naming.First; number <= max; number++)
-                {
-                    if (!present.Contains(number))
-                    {
-                        missing.Add(naming.NameOf(number));
-                    }
-                }
-
-                return missing;
+                return BuildMissingItems(naming, present);
             }
             catch (Exception)
             {
                 // 检查失败不应该阻断测密：宁可退回「7-Zip 自己去报错」的旧行为
+                // （续跑身份路径另走 TryCollectPaths 的 fail-closed 契约，不依赖本方法）
                 return [];
             }
         }
+
+        /// <summary>把现存卷号转成缺失区间并格式化为有界展示条目（纯函数，排序后单次扫描）</summary>
+        private static List<string> BuildMissingItems(Naming naming, IReadOnlyCollection<int> present)
+        {
+            var sorted = new List<int>(present);
+            sorted.Sort();
+
+            var ranges = new List<(int Start, int End)>();
+            int next = naming.First;
+
+            foreach (int number in sorted)
+            {
+                if (number < next)
+                {
+                    // 首卷编号之前的同族文件（如 .001 序列目录里的 .000）不参与缺失判定
+                    continue;
+                }
+
+                if (number > next)
+                {
+                    ranges.Add((next, number - 1));
+                }
+
+                next = number + 1;
+            }
+
+            if (ranges.Count == 0)
+            {
+                return [];
+            }
+
+            int shown = Math.Min(ranges.Count, MaxMissingDisplayItems);
+            var items = new List<string>(Math.Min(shown + 1, MaxMissingDisplayItems));
+
+            // 超出上限时留一项给省略号，避免列表「看起来恰好完整」
+            if (ranges.Count > MaxMissingDisplayItems)
+            {
+                shown = MaxMissingDisplayItems - 1;
+            }
+
+            for (int i = 0; i < shown; i++)
+            {
+                (int start, int end) = ranges[i];
+                items.Add(DescribeMissingRange(naming, start, end));
+            }
+
+            if (ranges.Count > MaxMissingDisplayItems)
+            {
+                items.Add("…");
+            }
+
+            return items;
+        }
+
+        private static string DescribeMissingRange(Naming naming, int start, int end) => start == end
+            ? naming.NameOf(start)
+            : $"{naming.NameOf(start)} – {naming.NameOf(end)}";
 
         /// <summary>
         /// 按命名规则列出「第一分卷所在序列里实际存在」的全部卷（升序，允许中间有洞）。

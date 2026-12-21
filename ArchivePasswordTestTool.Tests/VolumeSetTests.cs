@@ -167,4 +167,79 @@ public sealed class VolumeSetTests : IDisposable
         Assert.Equal(1, exitCode);
         Assert.Contains("gap.part2.rar", output);
     }
+
+    /// <summary>
+    /// 9 位稀疏高位卷号：只扫描现存卷号之间的区间，不按首卷到最大卷号逐个枚举
+    /// （旧实现会尝试生成近十亿个文件名，导致长时间无响应乃至内存耗尽）。
+    /// </summary>
+    [Fact]
+    public void SparseNumericHighVolumeUsesRangeWithoutAllocatingEveryGap()
+    {
+        string first = Touch("sparse.7z.001", "sparse.7z.999999999");
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        IReadOnlyList<string> missing = VolumeSet.FindMissing(first);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(["sparse.7z.002 – sparse.7z.999999998"], missing);
+        Assert.True(allocated < 1024 * 1024, $"缺失区间计算不应物化所有文件名（实际分配 {allocated} 字节）");
+    }
+
+    /// <summary>RAR partN 命名同样支持 9 位卷号，稀疏高位只输出区间标签</summary>
+    [Fact]
+    public void SparseRarHighPartUsesRange()
+    {
+        string first = Touch("big.part1.rar", "big.part999999999.rar");
+
+        Assert.Equal(["big.part2.rar – big.part999999998.rar"], VolumeSet.FindMissing(first));
+    }
+
+    /// <summary>位宽自然增长：.001 到 .1000 之间缺 .002–.999，区间端点按各自位宽格式化</summary>
+    [Fact]
+    public void WideGapRespectsVolumeWidth()
+    {
+        string first = Touch("v.7z.001", "v.7z.1000");
+
+        Assert.Equal(["v.7z.002 – v.7z.999"], VolumeSet.FindMissing(first));
+    }
+
+    /// <summary>大量分散缺口时展示条目数有上限，超出部分以省略号收尾</summary>
+    [Fact]
+    public void ManySeparateGapsAreCappedForDisplay()
+    {
+        // 1, 3, 5, ... 41：缺 2, 4, ... 40 共 20 个单卷缺口
+        string[] names = Enumerable.Range(0, 21)
+            .Select(i => $"cap.7z.{(i * 2 + 1):D3}")
+            .ToArray();
+        string first = Touch(names);
+
+        IReadOnlyList<string> missing = VolumeSet.FindMissing(first);
+
+        Assert.Equal(VolumeSet.MaxMissingDisplayItems, missing.Count);
+        Assert.Equal("cap.7z.002", missing[0]);
+        Assert.Equal("cap.7z.030", missing[^2]);
+        Assert.Equal("…", missing[^1]);
+        Assert.DoesNotContain("cap.7z.032", missing);
+    }
+
+    /// <summary>
+    /// 端到端：高位稀疏卷号仍以「分卷不完整」快速失败（exit 1），错误消息只含压缩区间，
+    /// 不会把近十亿个缺失文件名拼进输出。
+    /// </summary>
+    [Fact]
+    public void SparseVolumeFailsFastWithRangeMessage()
+    {
+        string first = Touch("huge.7z.001", "huge.7z.999999999");
+        string dict = Path.Combine(directory, "dict.txt");
+        File.WriteAllText(dict, "wrong1\n");
+
+        var (exitCode, output) = TestProcessRunner.RunTool(
+            $"-D \"{dict}\" -F \"{first}\" -NoGpu -NoQuery -NoReport",
+            new SilentTestOutput(),
+            timeoutMs: 15_000);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("huge.7z.002 – huge.7z.999999998", output);
+        Assert.True(output.Length < 8192, $"错误输出应保持有界（实际 {output.Length} 字符）");
+    }
 }
