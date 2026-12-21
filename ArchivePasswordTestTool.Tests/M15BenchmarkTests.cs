@@ -22,6 +22,7 @@ public sealed class M15BenchmarkTests(ITestOutputHelper output)
         {
             foreach (int count in sizes)
             {
+                // 与 BatchRunner 的生产接线一致：传入总目标数，>200 时启用节流（每 25 条或每 5 秒落盘）
                 var writer = new LedgerWriter(
                     Path.Combine(dir, $"ledger-{count}.json"),
                     new Options(),
@@ -32,15 +33,34 @@ public sealed class M15BenchmarkTests(ITestOutputHelper output)
                         CandidatePlanFingerprint = "0123456789abcdef",
                         DictionarySetFingerprint = "fedcba9876543210",
                     },
-                    runId: "m15bench");
+                    runId: "m15bench",
+                    expectedTargets: count);
 
                 long bytesWritten = 0;
+                int writes = 0;
+                DateTime? lastWriteUtc = null;
                 long allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
                 var stopwatch = Stopwatch.StartNew();
                 for (int i = 0; i < count; i++)
                 {
                     writer.Add(CreateOutcome(i));
+
+                    // 只在文件确实被重写（修改时间变化或首次创建）时累计逻辑写入量
+                    DateTime? stamp = File.Exists(writer.Path) ? File.GetLastWriteTimeUtc(writer.Path) : null;
+                    if (stamp is not null && stamp != lastWriteUtc)
+                    {
+                        bytesWritten += new FileInfo(writer.Path).Length;
+                        writes++;
+                        lastWriteUtc = stamp;
+                    }
+                }
+
+                // 批次结束强制落盘：把节流攒下的最后一批计入耗时与实际写入
+                writer.Flush();
+                if (File.Exists(writer.Path))
+                {
                     bytesWritten += new FileInfo(writer.Path).Length;
+                    writes++;
                 }
 
                 stopwatch.Stop();
@@ -50,8 +70,8 @@ public sealed class M15BenchmarkTests(ITestOutputHelper output)
                 process.Refresh();
 
                 output.WriteLine(
-                    $"ledger targets={count} elapsedMs={stopwatch.ElapsedMilliseconds} "
-                    + $"avgMsPerWrite={stopwatch.Elapsed.TotalMilliseconds / count:F3} "
+                    $"ledger targets={count} throttled={writer.Throttled} writes={writes} elapsedMs={stopwatch.ElapsedMilliseconds} "
+                    + $"avgMsPerWrite={stopwatch.Elapsed.TotalMilliseconds / Math.Max(1, writes):F3} "
                     + $"bytesWritten={bytesWritten} finalBytes={finalBytes} "
                     + $"allocatedMB={allocated / 1048576.0:F1} peakWorkingSetMB={process.PeakWorkingSet64 / 1048576.0:F1}");
             }

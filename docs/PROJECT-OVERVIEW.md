@@ -112,7 +112,7 @@ Program.Main
 - CI（`master @ 1a221d9`，run 50809286466）：成功，测试 **1194 通过 / 21 跳过 / 0 失败**（总数 1215）；CLI 行为快照 6 场景 30 文件校验通过（`runId` 与注入版本均归一化），单文件与 Native AOT + UPX 产物均发布并通过真实解密冒烟；无 Node.js 20 弃用警告。（2.12.2 历史记录）
 - Release（tag `2.12.2-Release` @ `1a221d9`，run 50809323061）：成功，GitHub Release 已发布（Latest），资产 `ArchivePasswordTestTool.exe` 5,130,752 字节（Native AOT + UPX）；测试 1194 通过 / 21 跳过 / 0 失败（总数 1215），CLI 快照（注入版本 2.12.2）通过，两种发布形态冒烟通过；无 Node.js 20 弃用警告。
 - 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19 → 架构守卫扩展后 1105/1086/19 → M7 执行层拆分后 1135/1116/19 → M8 格式能力表后 1140/1121/19 → M9 配置口径收敛后 1144/1125/19 → M10 可观测性与进程树后 1151/1132/19 → M11 构建工具清单后 1154/1135/19 → M12 资源上限口径收敛后 1174/1155/19 → M13 归档头解析鲁棒性后 1179/1160/19 → M14 正确性硬化后 1209/1190/19 → M15 解析器范围不变量/哈希进度/扩展性基准后 1215/1194/21；Release 构建 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节（M0 记录；M8 CI 产物 5,012,983 字节）并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验（runId 已归一化为 `<RUNID>`）。
-- 本机真机 hashcat（`APTT_HASHCAT=<工具目录>\hashcat-8.1.0\hashcat.exe`）：真机标定 + Runner + Install 用例通过（12/12）；覆盖 7z、RAR4 头/存储、RAR5、ZipCrypto（stored/deflate/data descriptor/Zip64）、WinZip AES；`-Check` 识别 cache 8.1.0。**口径：MANUAL PASS（M0 首轮人工记录，日期与硬件待考）；CI 上相关 21 个用例为 SKIP，不计入 AUTO PASS。**
+- 本机真机 hashcat（`APTT_HASHCAT=<hashcat>\hashcat.exe`）：**MANUAL PASS 12/12（2026-12-21 复测，hashcat v8.1.0，AMD Radeon RX 6650 XT / OpenCL 2.0 / 8 GiB）**——`HashcatCalibrationTests` 9 例 + `HashcatRunnerTests` 3 例；覆盖 7z、RAR4 头/存储、RAR5、ZipCrypto（stored/deflate/data descriptor/Zip64）、WinZip AES；`-Check` 可识别缓存 8.1.0。CI 上相关 21 个用例为 SKIP，不计入 AUTO PASS；M0 首轮 12/12 记录日期与硬件待考。
 - 测试门控：重型基准 `APTT_HEAVY_TESTS=1`；真实 hashcat 用例 `APTT_HASHCAT`；真实下载安装用例 `APTT_HASHCAT_INSTALL=1`（本轮已在本机通过）。
 - 详细基线与刷新命令见 [BASELINE.md](BASELINE.md)、[BENCHMARK.md](BENCHMARK.md)。
 
@@ -125,10 +125,10 @@ Program.Main
 
 ### 3.5 待办 / 未验证
 
-- 真机 hashcat 验收目前在本机完成；CI 仍无 hashcat，相关 19 个用例在 CI 跳过，需在有显卡/授权环境时按需复跑。
+- 真机 hashcat 已在本机复测 12/12（见 3.3，MANUAL）；CI 仍无 hashcat，相关用例在 CI 跳过，更换显卡 / hashcat 版本时需手动复跑。
 - 规则/内置库/日期/增量候选的 GPU 攻击本版未做，仅 wordlist 与 mask 走 hashcat。
 - 在线服务默认地址仍为占位；公网服务端不在本仓交付范围（`tools/ProofServer` 仅本机回环参考实现）；PoW 生产参数的真实端到端验收只在历史人工记录中完成过（MANUAL），自动测试使用缩小参数。
 - 排后 backlog：Actions 固定完整 commit SHA + dependabot、Release SBOM/SHA256SUMS、EXE 代码签名（需要证书与密钥流程）。
-- 节流后账本 1,000/10,000 目标的新基准尚未重跑（见 VERIFICATION.md PENDING）。
+- 节流后账本基准已复测（1,000 / 10,000 目标 = 270 ms / 8.49 s，见 `BENCHMARK.md` / `VERIFICATION.md`）。
 - 若后续继续跟进上游，按 `UPSTREAM-PORT.md` 的同步流程对比 `upstream/master`（当前参考为 2.11.0）。
 - 架构后续候选已按优先级收敛：可选 `IProgressReporter` 替换非 `Ui/` 文件直接 UI 调用（M9/M12 仅做配置与资源口径收敛，UI 输出口另行确认）；格式能力表已在 M8 完成，配置与环境变量口径统一已在 M9 完成，可观测性关联 ID 与多进程进程树 Job Object 已在 M10 完成，构建工具清单单一真相源已在 M11 完成，资源上限口径已在 M12 完成，归档头解析异常输入鲁棒性（固定种子 fuzz/溢出回归）已在 M13 完成；多进程随机 kill 概率循环仍作为后续独立项（避免 CI 抖动）；评估报告中的目录大搬家/多程序集/全套 Ports 接口/`IResourceGovernor` 不采纳（见 `docs/ARCHITECTURE.md` 与评审记录）。

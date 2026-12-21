@@ -16,7 +16,8 @@
 | Release 构建 | 0 警告 0 错误 |
 | Native AOT publish + UPX | 5,077,504 字节，`-Check` 退出码 0（M0 首轮实测） |
 | 远端 CI | 2.12.2：run `50658048364`、`50660077378` 失败于历史 junk 前缀偶发用例；补诊断后 `50661074803`、`50661959006` 及 3 个临时分支并行运行共 5 次全部通过，无 Node.js 20 弃用警告（2.12.3 推送后待回填） |
-| 真机 Hashcat | **MANUAL PASS**：`APTT_HASHCAT` 12/12 通过（M0 首轮人工记录，日期与硬件待考；非 AUTO，CI 中 21 个相关用例为 SKIP） |
+| 真机 Hashcat | **MANUAL PASS（2.12.3 复测，2026-12-21）**：`APTT_HASHCAT` 12/12 通过（hashcat v8.1.0，AMD Radeon RX 6650 XT / OpenCL 2.0 / 8 GiB；`HashcatCalibrationTests` 9 + `HashcatRunnerTests` 3）。非 AUTO，CI 中 21 个相关用例为 SKIP；M0 首轮 12/12 人工记录日期与硬件待考 |
+| 账本扩展性（2.12.3 节流后复测） | 本机 Release `APTT_HEAVY_TESTS=1`：100 / 1,000 / 10,000 目标 = 198 ms / 270 ms / 8.49 s，累计逻辑写入 6.26 MB / 26.39 MB / 2.47 GB（节流前 1,000 / 10,000 为 3.435 s / 180.6 s、614 MB / 61.35 GB）；详见 `BENCHMARK.md` |
 
 测试分组（按文件/特性归类，便于按需挑选）：
 
