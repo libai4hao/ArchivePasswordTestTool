@@ -203,6 +203,7 @@ ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBat
 - `ArchiveContext.Extract` 经独立 COM 回调（`ComCallbacks.FileOutStream` / `ExtractToFileCallback`）逐成员写盘，`ExtractOutcome(Destination, FileCount, TotalBytes, Skipped, Error)`。
 - `MemberPathGuard.TryResolve` 写盘前判定成员名安全并解析出落在解压根内的绝对路径：照 archpass `extract.py`（统一分隔符、拒绝对路径/盘符、拒 `..`、前缀校验）+ Windows 特有规则（ADS 冒号、保留设备名、尾点/尾空格）。
 - **安全落盘（staging）**：解压先落到目标同级唯一目录 `.<名>.aptt-staging-<随机>`。目标路径（含祖先）逐层检查 junction/符号链接；文件用 `CREATE_NEW + FILE_FLAG_OPEN_REPARSE_POINT` 打开（不覆盖、不跟随链接），打开后按句柄 `GetFinalPathNameByHandleW` 复核真实路径仍在 staging 内；链接/重解析点成员按非法成员处理（`-StrictMembers` 整包失败）；每个成员在 `SetOperationResult` 立刻释放句柄；资源上限（文件数 / 单文件 / 总字节声明+实际 / 深度 64 / 路径长度 1024，CLI 可配文件数与 MB 上限）超限即失败；全部成功后再合并进目标目录，合并前再复核目标路径与已存在目标的重解析点；任何失败清理 staging（目标保持原样；`-Overwrite` 合并中途失败时已合并文件无法回滚）。Hashcat 安装包解压 `ArchiveExtractor` 复用同一套 `MemberPathGuard` + `SafeExtraction` 原语与资源上限。
+- **解压威胁模型与已知边界**：防护承诺覆盖「恶意归档成员 + 目标路径/祖先上静态预置的重解析点」——成员路径护栏拒绝绝对路径/`..`/ADS/保留名/链接成员，目标逐层检查（`FindReparsePointOnPath` 读取异常时 fail-closed），staging 内写入用句柄级最终路径复核。合并阶段（`SafeExtraction.MergeStaging` 的检查 → `File.Move`）仍是路径式检查后再移动；若本机存在与当前用户同等目录写权限的并发进程，在检查与移动之间替换目标路径重解析点属于**已知未覆盖边界**（与同用户 ACL 信任边界一致），不纳入当前防护承诺。`IsReparsePoint` 在 `GetFileAttributes` 异常时按 `false` 处理（历史行为，主路径上的 `FindReparsePointOnPath` 不受影响）；如 M15 决定把本地并发写者纳入威胁模型，再统一三态化并改为句柄相对操作，同时补可重复的并发竞态测试。
 - 目标非空停手（`-Overwrite` 逐文件覆盖、不清空目录）；空间不足跳过；非法成员默认跳过（`-StrictMembers` 整包失败）。**解压失败不影响退出码**。
 
 ## 性能边界与隐式不变量
