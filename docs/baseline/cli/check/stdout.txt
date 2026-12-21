@@ -1,5 +1,5 @@
 Environment check — this run does not test any archive.
-[check] Version: 0.0.0
+[check] Version: <VERSION>
 [check] 7z.dll: <PATH> (loadable)
 [check] hashcat: <ENV>
 [check] CPU: <N> logical cores, parallelism cap <N>

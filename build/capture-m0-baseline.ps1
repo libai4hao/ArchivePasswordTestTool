@@ -166,6 +166,13 @@ function ConvertTo-CommonNormalizedText {
     # 任务级 runId（随机生成）归一化，避免每次采集漂移
     $result = [regex]::Replace($result, '\brunId=[A-Za-z0-9_-]+', 'runId=<RUNID>')
 
+    # 版本号由构建注入（开发版 0.0.0 / 发布版 x.y.z），快照只比较语义文本，
+    # 否则 Release 流水线（tag 注入版本）会与开发版基线整体不一致
+    $result = [regex]::Replace($result, '(?m)^(\[check\] Version: )[^\r\n]+', '${1}<VERSION>')
+    $result = [regex]::Replace($result, '(─+\s+v)\d+\.\d+\.\d+(?=\s+·)', '${1}<VERSION>')
+    $result = [regex]::Replace($result, '("version":\s*")[^"]*(")', '${1}<VERSION>${2}')
+    $result = [regex]::Replace($result, '(?m)^(# ArchivePasswordTestTool[ \t]+)[^\t\r\n]+', '${1}<VERSION>')
+
     # 进度行属于交互渲染噪音，快照中剔除
     $result = [regex]::Replace($result, '(?m)^\s*Testing password: \d+%\s*$', '')
 
