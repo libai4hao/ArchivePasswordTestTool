@@ -34,4 +34,6 @@ Core（纯策略与契约：阶段过滤、执行规划、失败分类）
 
 - `ArchivePasswordTestTool.Tests/ArchitectureTests.cs`：
   - 反射检查 `Core` 命名空间类型的字段/属性/构造参数/方法签名不得出现禁止的基础设施类型。
-  - 文本扫描 `ArchivePasswordTestTool/Core/*.cs` 不得使用禁止的 API/类型（注释已剔除）。
+  - 文本扫描 `ArchivePasswordTestTool/Core/*.cs` 不得使用禁止的 API/类型（注释已剔除，含 `Ui.` 命名空间）。
+  - 文本扫描基础设施目录（`Hashcat`、`Interop`、`Formats`、`FastFilter`、`Proof`、`Candidates`）不得引用 `Runner`/`BatchRunner`。
+  - 文本扫描 `Cli/*.cs` 不得引用归档/执行业务类型（`ArchiveContext`、`ArchiveFormatDetector`、`HashcatExporter`、`HashcatBackend`、`HashcatRunner`、`HashcatInstallLocator`、`Planner`、`LedgerWriter`、`ResumePlan`、`Sync.`、`StagePipeline` 等）。

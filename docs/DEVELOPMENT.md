@@ -7,14 +7,17 @@
 ```text
 ArchivePasswordTestTool/
 ├─ Program.cs        程序入口：启动模式路由 + 版本号（从程序集元数据读取）
+├─ Core/             纯策略与契约（不依赖 UI/进程/网络/文件系统）：StagePipeline（续跑过滤/预算/阶段状态迁移）、
+│                    TestFailure（FailureKind）、FailureClassifier；规则见 docs/ARCHITECTURE.md，ArchitectureTests 守卫
 ├─ Acceleration/     已退役的旧加速实现（仅保留 ZipAesHashReader 给阶梯默认档判定、VolumeReader 给截断检测；旧 GPU 流程已由 Hashcat/ 取代）
 ├─ Hashcat/          hashcat 后端：Export 8 模式导出（HashcatExporter + 7z/RAR4/RAR5/ZIP 导出器）、
 │                    Install 下载/解压/定位（HashcatInstaller / HashcatInstallLocator / ArchiveExtractor）、
 │                    Prepare 输入准备（HashcatPreparation / HashcatDictionaryFile）、
-│                    Run 执行与编排（HashcatRunner / HashcatBackend / HashcatDownloadConsent）、
-│                    根级 HashcatMode / HashcatExport / HashcatSession（结果模型）/ HashcatAdvisor / HashcatDeviceProbe
+│                    Run 执行与编排（HashcatRunner / HashcatBackend / HashcatDownloadConsent / HashcatStatusParser 状态 JSON 解析）、
+│                    根级 HashcatMode / HashcatExport / HashcatSession / HashcatRunModels（结果与进度模型）/ HashcatAdvisor / HashcatDeviceProbe
 │                    （见 docs/HASHCAT-BACKEND.md）
-├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance / ExitCodes / ConfigFile）
+├─ Cli/              参数解析与进程模式分流（Options / Arguments / Instance / ExitCodes / ConfigFile /
+│                    OptionParsers 参数读取 / OptionPolicies 优先级真值表）
 ├─ Candidates/     候选生成：ICandidateSource / ICandidateCursor 契约与各种源
 │                    （Literal/Mask/NumericRange/Incremental/Rules/Date/Chain/Wordlist/Wordlists/BuiltinLibraries）、
 │                    MaskSpec（掩码整条交给 hashcat -a 3 的规格）、
@@ -38,10 +41,12 @@ ArchivePasswordTestTool/
 ├─ Proof/            在线共享防伪（PoW）：Argon2d / Blake2b / MemoryHardPow / MerkleCommitment、
 │                    PowSeed / ProofCanonical / ProofFormat / ProofMaterial（算法层）、
 │                    ProofMaterialReader（从归档里取材料；供 Sync/OnlineService 使用）
-├─ Services/         业务核心：BatchRunner（批量编排与下一轮）、Runner（单包测密 + 阶梯编排）、
+├─ Services/         业务核心：BatchRunner（批量编排与下一轮）、Runner（单包测密编排与状态持有）、
+│                    CandidateExecutionService（单阶段候选执行：快筛/GPU/多进程/线程）、ProgressFactory（进度展示封装）、
 │                    Ladder（回退阶梯构建）、FailureLog（失败清单 JSONL）、
 │                    ArchiveEnumerator（文件/文件夹展开）、Planner（执行规划）、
-│                    MultiProcess（多进程引擎）、ParallelismLimit（APTT_PARALLELISM 唯一口径）、
+│                    MultiProcess（多进程主进程调度/重投/超时）、MultiProcessWorker（工作进程入口）、
+│                    MultiProcessProtocol（-Worker 行协议与回复 JSON）、ParallelismLimit（APTT_PARALLELISM 唯一口径）、
 │                    VolumeSet（分卷命名唯一判据）、ArchiveTruncation / ZipTruncation / RarTruncation（7z / ZIP / RAR 截断检测）、
 │                    ArchiveChecks（开测前完整性检查 + 探测快照，测密与 -Scan 共用）、
 │                    ArchiveExtent（归档范围与 `[clean]` 拷贝）、ExpectAnswers（-ExpectFile 解析）、
@@ -49,16 +54,19 @@ ArchivePasswordTestTool/
 │                    PasswordDictionary（多字典合并）、DictionaryEncoding（字典编码探测）、
 │                    DictionaryPlanner（-D 目录展开 / -DictOrder 排序）、DictHistory（命中率历史）、
 │                    ArchiveSelection（-Exclude/-Ext）与 ArchiveFileList（-FileList）、
-│                    ResultsWriter、SecretRedaction（-RedactPasswords 落盘脱敏统一入口）、HttpTransport、GitHubRelease / GitHubAuth / AssetDownloader / RedirectPolicy、Upgrade、OnlineService、CostEstimate（慢速解码预警）、
+│                    ResultsWriter、SecretRedaction（-RedactPasswords 落盘脱敏统一入口）、HttpTransport、GitHubRelease / GitHubAuth / AssetDownloader / RedirectPolicy、
+│                    Upgrade（检查/提示/后台流程）、UpgradeTransport（TLS/重定向/下载）、PendingUpdate（待应用更新与自我替换）、
+│                    UpgradeVersion（版本比较）、UpgradeModels（DTO/JSON 源生成）、OnlineService、CostEstimate（慢速解码预警）、
 │                    Ledger（-Json 账本：状态口径/原子写/逐包重写）、SelfCheck（-Check 环境自检）、
 │                    Scanner（-Scan 只读扫描）、RunLog（-Log 运行日志）、TransientRetry（只读判读的瞬时重试）、
 │                    Resume（-Resume 断点续跑 Manifest v2：账本读取 / 三层指纹（任务清单·归档身份·阶段输入）/ 阶段过滤 / 轨迹合并）
 ├─ Ui/               界面输出与交互引导（Spectre.Console：Ui / Banner / ConsoleTitle / InteractivePrompts）
 └─ Properties/       多语言资源（resx，en/zh-CN/ja/fr/ru）
 
-ArchivePasswordTestTool.Tests/   xUnit 测试（样本自动生成）
+ArchivePasswordTestTool.Tests/   xUnit 测试（样本自动生成；ArchitectureTests 架构守卫）
 
-build/                          构建期工具：BuildTasks.cs / AppIconTask.cs（csproj 里 UsingTask 的源码）、verify-workflows.py
+build/                          构建期工具：BuildTasks.cs / AppIconTask.cs（csproj 里 UsingTask 的源码）、verify-workflows.py、
+                                capture-m0-baseline.ps1、measure-perf-smoke.ps1、benchmark.ps1
 ```
 
 ## 多字典与批量处理
@@ -67,7 +75,8 @@ build/                          构建期工具：BuildTasks.cs / AppIconTask.cs
 
 ```
 BatchRunner   参数解析（一次）→ ArchiveEnumerator → 逐包 Runner → 汇总 + 失败清单 → 下一轮
-Runner        单个压缩包：打开 → 在线密码 stage-0 → Ladder.Build → 逐阶段测密 → 解压 → 返回 TestOutcome
+Runner        单个压缩包：打开/探测 → 在线密码 stage-0 → Ladder.Build → StagePipeline（续跑过滤/预算/状态机）
+              → CandidateExecutionService 执行单阶段 → 解压 → 返回 TestOutcome
 Ladder        按 effort 与格式构建阶段表（显式候选 → 字典 → 规则变体 → 内置库 → 日期/PIN/掩码/增量）
 ```
 
@@ -148,7 +157,7 @@ ICandidateCursor   消费侧：Name / long? Total / long Tested / Pop() / PopBat
 
 ### hashcat 退出码口径
 
-2.12 起不再使用 `--runtime`，由 `Runner` 的 `CancellationTokenSource.CancelAfter` 触发取消：
+2.12 起不再使用 `--runtime`，由 `CandidateExecutionService` 的 `CancellationTokenSource.CancelAfter` 触发取消：
 
 | 退出码 | 含义 | 处理 |
 |--------|------|------|
@@ -241,7 +250,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | B3 | `Materialized.Dispose` 不释放字典（调用方持有，跨包复用） | `MaterializedCursor.Dispose` | `C3` |
 | B4 | `Streaming.Prepend` 抛 `NotSupportedException`（在线密码走独立 stage-0） | `StreamingCursor.Prepend` | `C4` |
 | B5 | 生成源在消费边界过滤 `\r`/`\n`；字典源不过滤（兼容旧版） | `StreamingCursor.ProduceAsync` | `C5` |
-| B6 | `Total == null` → 进度 indeterminate、Plan 取 `long.MaxValue` | `StreamingCursor` / `Runner` | `C6` |
+| B6 | `Total == null` → 进度 indeterminate、Plan 取 `long.MaxValue` | `StreamingCursor` / `CandidateExecutionService` | `C6` |
 | C1 | GPU 边界 7z ≥ 25,000、ZIP ≥ 500,000（含等号）；`APTT_GPU_MIN` 可覆盖 | `Planner.GpuWouldBeUsed` | `P1`/`P2`/`P3` |
 | C2 | 多进程仅 7z && count ≥ 256 && workers > 1 | `Planner.Plan` | `M2` + 既有 Planner 测试 |
 | C3 | 批大小 `clamp(ceil(count/(workers×4)), 8, 64)` | `MultiProcess.ResolveBatchSize` | `M1` |
@@ -249,7 +258,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | D1 | worker 无回复退出 = 异常（stderr 为空也要报错） | `IsUnexpectedWorkerExit` | `M3` |
 | D2 | 收尾仍有未消费重投 → 必须报错，不得输出「未找到」 | `HasUnconsumedRetries` | `M4` |
 | D3 | ⚠ 全局是 **at-least-once**：崩溃整批重投、GPU 失败新建游标从头重跑 | `WorkerLoop` / `Runner` | 既有 `MultiProcessFailureTests` |
-| D4 | GPU 候选必须经 7z.dll 确认；ZIP AES 有 1/65536 假阳性，复核失败按 `Failed` 回退 CPU | `HashcatBackend.MapRunResult` / `Runner.CreateConfirm` | `HashcatBackendTests` + 真机标定 |
+| D4 | GPU 候选必须经 7z.dll 确认；ZIP AES 有 1/65536 假阳性，复核失败按 `Failed` 回退 CPU | `HashcatBackend.MapRunResult` / `CandidateExecutionService.CreateConfirm` | `HashcatBackendTests` + 真机标定 |
 | D5 | hashcat 退出码 4/255/其他 = `Failed` 回退 CPU；2/3 中止仅在调用方取消时记 `Timeout`（不回退）；0/1 为跑完 | `HashcatRunner` / `HashcatBackend` | `HashcatInvariantTests.F3` / `HashcatBackendTests` |
 | D6 | 无进展看门狗已移除；阶段限时由调用方 `CancellationToken` 取消（`--runtime` 不再使用），runner 另有 6 小时硬上限兜底 | `HashcatRunner` / `Runner` | `HashcatInvariantTests.F3/F4` |
 | E1 | ⚠ 跨阶段**不去重**：字典词与内置库重叠会各测一次 | `Ladder.Build` | `L1_CrossStageNotDeduped_CORRECTION` |
@@ -266,7 +275,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E12 | 格式检测缓存只收「检测真跑完」的结论：`Detect` 不再吞异常，读取失败（被独占/权限/瞬时 IO）直接返回"无法识别"且**不入缓存**，否则一次瞬时失败会把该文件在本进程内永久记成非压缩包 | `ArchiveFormatDetector.DetectArchiveFormat` | `FormatDetectionTests.TransientReadFailureIsNotCached` |
 | E13 | `-ExpectFile` 解析口径唯一（`ExpectAnswers`：首个空格/制表符分隔、名与密码都非空才算一行）：文件存在但**一行可用都没有**在参数阶段报错（否则每个包都静默跳过校验）；文件有行但本包无条目时照常跑完，找到密码时提示「未做校验」，「校验通过」不能是假象 | `ExpectAnswers` / `Options.Parse` / `Runner.ResolveExpect` | `ExpectAnswersTests` |
 | E14 | 自更新只在「本进程最后一次退出」生效：后台下载全程静默（不与 Spectre Live 抢控制台）、替换排在备用屏退出之后、重定向场景不替换不重启、带 `-UpdateRestarted` 的新进程只报版本号**不重跑**测密；无就绪更新时 Ctrl+C 保持系统默认中断 | `Upgrade.CheckAndDownload` / `BatchRunner.OnCancelKeyPress` | `UpgradeTests.BuildRestartArgs*` / `RestartWaitsForAlternateScreenAndSkipsRedirected` / `CancelKeyPressTakesOverOnlyWithReadyUpdate` |
-| E15 | 快筛只排除、不认定：签名命中必须由 7-Zip 完整解包确认；整段字典被否决时默认不再逐条完整解密，但必须明确告知（`FastFilterExhausted`）并继续其余来源，`-FallbackFullDecode` 才复核；三档各自的可适用条件是白名单，任一不满足即退回完整解密（7z 只认「明文头或仅 LZMA 编码头 + 每 folder 一条打包流 + AES→Copy + 可识别扩展名」，多文件按子流顺序映射文件名；RAR4 只认「未加密文件名 + 存储 + 首个条目 + 扩展名可识别」，ZipCrypto 只认「ASCII 密码 + store + 已知扩展名」，压缩编码 / `-mhe` / AES 一律不适用） | `FastFilter` / `PasswordProbeFactory` / `Runner.RunFastFilter` | `FastFilterTests` / `FastFilterEndToEndTests` / `SevenZipStoreProbeTests` / `Rar4FastFilterTests` |
+| E15 | 快筛只排除、不认定：签名命中必须由 7-Zip 完整解包确认；整段字典被否决时默认不再逐条完整解密，但必须明确告知（`FastFilterExhausted`）并继续其余来源，`-FallbackFullDecode` 才复核；三档各自的可适用条件是白名单，任一不满足即退回完整解密（7z 只认「明文头或仅 LZMA 编码头 + 每 folder 一条打包流 + AES→Copy + 可识别扩展名」，多文件按子流顺序映射文件名；RAR4 只认「未加密文件名 + 存储 + 首个条目 + 扩展名可识别」，ZipCrypto 只认「ASCII 密码 + store + 已知扩展名」，压缩编码 / `-mhe` / AES 一律不适用） | `FastFilter` / `PasswordProbeFactory` / `CandidateExecutionService.RunFastFilter` | `FastFilterTests` / `FastFilterEndToEndTests` / `SevenZipStoreProbeTests` / `Rar4FastFilterTests` |
 | E16 | 引导用户打开发布页时，只有「元数据来自认证通道」且 `html_url` 是 https 绝对地址才采信它；空 SNI 通道（tag/digest/html_url 同源、可被整段改写）一律打开硬编码 `ReleasesPageUrl`，`file:`/UNC/自定义协议即使来自认证通道也回落 | `Upgrade.ChooseReleasesUrl` | `UpgradeTests.ChooseReleasesUrlTrustsHtmlUrlOnlyOverAuthenticatedHttps` / `GuideToReleasesPageUsesChosenUrlNotRawHtmlUrl` |
 | E17 | 退出码默认语义不可静默改动（`0` 含「未找到」），细分只在 `-StrictExitCodes` 下生效（0 全命中 / 1 部分 / 2 全未命中含全部跳过 / **3 优先于一切命中统计**）；未加密包计 `skipped`、不进可测集合；所有机器可读状态（账本 `status`、`counts`、失败清单 kind）由同一份 `TestOutcome` 推导，不各算一遍 | `Cli/ExitCodes` / `Services/Ledger.StatusOf` | `ExitCodesTests` / `LedgerTests` / `EndToEndTests.StrictExitCodes*` / `JsonLedgerRecordsFoundOutcome` |
 | E18 | `-Json` 账本每完成一个包整体重写（原子改名、临时名带进程号），写失败只警告一次且**不中断整批**；`-Check` 只报告环境、不测包不写盘、缺 hashcat/7z.dll 仍返回 0；两者都必须在主屏输出（备用屏会整块丢弃） | `LedgerWriter` / `SelfCheck` / `BatchRunner.Run` | `LedgerTests.WriterRewritesAfterEachTarget` / `SelfCheckTests` / `EndToEndTests.CheckReportsEnvironmentWithoutInputs` |
@@ -276,7 +285,7 @@ stdin 喂词、outfile 轮询、以及「每个候选都过 7z.dll 确认」限�
 | E22 | `-Log` 是跨运行追加的 TSV 流水（与账本的「快照重写」分工明确），制表符/换行在写入前替换成空格，写失败只提示一次；`-Scan` 走独立分支（不建字典、不进备用屏，输出即交付物），账本 `status=scanned` 单独成类，严格模式扫描错误返回 3 | `RunLogWriter` / `Scanner` / `BatchRunner` | `RunLogTests` / `ScanTests` / `LedgerTests.ScannedOutcomeHasOwnStatusAndCount` |
 | E23 | 只读判读（`ZipTruncation` / `ArchiveTruncation` / `RarTruncation` / 格式探测）对**瞬时占用**（`IOException` / `UnauthorizedAccessException`）统一走 `TransientRetry`：3 次尝试、40/80 ms 退避；**内层 catch 必须加 `when (!TransientRetry.IsTransient(e))`**，否则会把瞬时异常吞成「不适用」，外层重试永远接不到（2.6.11 就是这样写着、实际没生效）。结构解析失败仍按「不适用」 | `TransientRetry` / `ZipTruncation.Inspect` / `ArchiveTruncation.Inspect` / `RarTruncation.Inspect` / `ArchiveFormatDetector` | `TransientRetryTests` / `ZipTruncationTests` / `ArchiveTruncationTests` / `RarTruncationTests` |
 | E24 | ZIP64 里 locator 声明的 EOCD64 偏移超过归档实际长度时**判残缺**（两种偏移写法下都不成立，只能是记录被截）；结构在窗口里对不上则「不属于残缺」但保留 `Applies=true`，不退回不适用。理由：ZIP64 分支返回 `default` 等于把整个 ZIP 完整性检查关掉，而 `Applies` 是「这套检查是否适用」的唯一标记 | `ZipTruncation.TryReadCentralDirectoryRange` | `ZipTruncationTests.Zip64EndRecordBeyondFileIsDetected` |
-| E25 | 掩码阶段（`-Mask` 与内建 `mask-*`）整条交给 `hashcat -a 3`，不经 stdin：键空间 10⁶–10¹¹ 逐条传输会把 GPU 优势吃光。进度取 `--status-json` 的 `progress[0]`（要求 hashcat ≥ 8.1.0）。自定义字符集经 `-Charset1..4` 透传为 `-1..-4`，`?b` 与 hashcat 有一字节差异（1–255 vs 0–255），由 7z.dll 确认兜住 | `HashcatBackend.RunMask` / `HashcatPreparation.TryPrepareMask` / `HashcatRunner.BuildArguments` / `Runner.RunGpuMask` | `HashcatBackendTests` / `HashcatInvariantTests` / `GpuMaskTests` |
+| E25 | 掩码阶段（`-Mask` 与内建 `mask-*`）整条交给 `hashcat -a 3`，不经 stdin：键空间 10⁶–10¹¹ 逐条传输会把 GPU 优势吃光。进度取 `--status-json` 的 `progress[0]`（要求 hashcat ≥ 8.1.0）。自定义字符集经 `-Charset1..4` 透传为 `-1..-4`，`?b` 与 hashcat 有一字节差异（1–255 vs 0–255），由 7z.dll 确认兜住 | `HashcatBackend.RunMask` / `HashcatPreparation.TryPrepareMask` / `HashcatRunner.BuildArguments` / `CandidateExecutionService.RunGpuMask` | `HashcatBackendTests` / `HashcatInvariantTests` / `GpuMaskTests` |
 | E26 | 断点续跑只到「目标 × 阶段」，不做逐候选偏移：候选生成不完全可复现（增量源吃运行时参数、日期源吃当前年份），逐候选续跑必须额外维护游标状态，而阶段级的最大漏做面只是重跑一个阶段。**Manifest v2（三层指纹，缺一即 fail-closed）**：① 目标级——`found` 整包跳过要求 `targetIdentity`（整文件或整个分卷集合「名+长度+内容+顺序」的 SHA-256）一致；② 任务级——`manifest` 记录阶段目录版本、候选计划指纹（掩码/字符集/范围/增量/规则/内置库/effort/阶梯开关）、字典内容摘要（流式内容 SHA-256，同长度同时间戳改内容也能识别），任一不一致阶段跳过整体失效；③ 阶段级——只认 `StageId` + `InputFingerprint` 与 `not-found` 目标上 `Exhausted` 的阶段（`timeout`/`error` 重跑）。旧版账本（schema<2/无 manifest）只读历史、不跳过任何目标或阶段；账本缺字段/身份计算失败一律不跳过。被跳过的阶段要**并回账本**并累加尝试数，否则下一次续跑链条断掉。账本缺失/损坏降级为新批次而非中止 | `ResumeManifest` / `ArchiveIdentity` / `ResumePlan` / `BatchRunner.RunBatch` / `Runner.RunCore` / `Ladder.Build` / `Ledger.Build` | `ResumeTests` / `ResumeIdentityTests` / `ResumeEndToEndTests` |
 
 ### 最容易被误解的几条
@@ -401,7 +410,7 @@ batchSize = clamp(ceil(count / (workers × 4)), 8, 64)
 
 ### 语义
 
-- **签名命中不等于找到密码**：候选一律交 7-Zip 完整解包确认（`Runner.ConfirmCandidate`），
+- **签名命中不等于找到密码**：候选一律交 7-Zip 完整解包确认（`CandidateExecutionService.ConfirmCandidate`），
   快筛永远只是排除手段。
 - **整段字典被否决时默认不做逐条完整解密**（与上游同口径）：否则用户要为「反正不在字典里」的
   结论再付一遍全量解密代价。此时打印 `FastFilterExhausted`，并继续跑阶梯里的**其余**候选来源
