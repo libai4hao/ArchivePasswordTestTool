@@ -320,7 +320,7 @@
     <value>Сбой отправки пароля: {0}</value>
   </data>
   <data name="OnlineNotConfigured" xml:space="preserve">
-    <value>Онлайн-сервис ещё не настроен (измените OnlineService.DefaultServiceUrl или укажите -Api).</value>
+    <value>Онлайн-сервис ещё не настроен (измените ServiceEndpoints.DefaultOnlineServiceUrl или укажите -Api).</value>
   </data>
   <data name="OnlineInsecureTransport" xml:space="preserve">
     <value>Адрес онлайн-сервиса работает не по HTTPS ({0}): материал доказательства и пароль в открытом виде передаются без шифрования. Используйте только в доверенной сети.</value>

@@ -41,8 +41,7 @@ namespace ArchivePasswordTestTool
         private const string ConfigFolderName = "ArchivePasswordTestTool";
         private const string ConfigFileName = "config.json";
 
-        /// <summary>禁用启动检查的环境变量（设为 1 即完全跳过）</summary>
-        private const string DisableEnvVar = "APTT_NO_UPGRADE_CHECK";
+        /// <summary>启动更新检查开关见 <see cref="AppEnvironment.UpgradeCheckDisabled"/>（APTT_NO_UPGRADE_CHECK=1 完全跳过）</summary>
 
         /// <summary>
         /// GitHub Release 资产摘要的算法前缀：API 的 <c>digest</c> 字段形如 <c>sha256:hex</c>。
@@ -124,7 +123,7 @@ namespace ArchivePasswordTestTool
         {
             try
             {
-                if (Environment.GetEnvironmentVariable(DisableEnvVar) == "1")
+                if (AppEnvironment.UpgradeCheckDisabled)
                 {
                     return;
                 }

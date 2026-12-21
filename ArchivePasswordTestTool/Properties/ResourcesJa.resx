@@ -320,7 +320,7 @@
     <value>パスワードの報告に失敗しました: {0}</value>
   </data>
   <data name="OnlineNotConfigured" xml:space="preserve">
-    <value>オンラインサービスがまだ設定されていません（OnlineService.DefaultServiceUrl を編集するか、-Api を指定してください）。</value>
+    <value>オンラインサービスがまだ設定されていません（ServiceEndpoints.DefaultOnlineServiceUrl を編集するか、-Api を指定してください）。</value>
   </data>
   <data name="OnlineInsecureTransport" xml:space="preserve">
     <value>オンラインサービスのアドレスが HTTPS ではありません（{0}）：検証素材と平文パスワードが暗号化されずに送信されます。信頼できるネットワークでのみ使用してください。</value>

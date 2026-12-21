@@ -320,7 +320,7 @@ Please download and install 7-Zip first.</value>
     <value>Password report failed: {0}</value>
   </data>
   <data name="OnlineNotConfigured" xml:space="preserve">
-    <value>Online service is not configured yet (edit OnlineService.DefaultServiceUrl or pass -Api).</value>
+    <value>Online service is not configured yet (edit ServiceEndpoints.DefaultOnlineServiceUrl or pass -Api).</value>
   </data>
   <data name="OnlineInsecureTransport" xml:space="preserve">
     <value>Online service is not using HTTPS ({0}): the proof material and the plaintext password are sent unencrypted. Use it only on a trusted network.</value>

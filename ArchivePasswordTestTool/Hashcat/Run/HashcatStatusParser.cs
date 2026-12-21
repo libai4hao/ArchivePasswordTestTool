@@ -58,7 +58,7 @@ namespace ArchivePasswordTestTool.Hashcat
         private const int MaxDiagnostics = 20;
 
         /// <summary>调试用：把每个状态 JSON 原样追写到该文件（未设则不写）。</summary>
-        private static readonly string? TracePath = Environment.GetEnvironmentVariable("APTT_HASHCAT_STATUS_LOG");
+        private static readonly string? TracePath = AppEnvironment.HashcatStatusLogPath;
 
         private string lastError = Resources.HashcatNoOutput;
 

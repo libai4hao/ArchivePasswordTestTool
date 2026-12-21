@@ -320,7 +320,7 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
     <value>Échec du signalement du mot de passe : {0}</value>
   </data>
   <data name="OnlineNotConfigured" xml:space="preserve">
-    <value>Le service en ligne n'est pas encore configuré (modifiez OnlineService.DefaultServiceUrl ou passez -Api).</value>
+    <value>Le service en ligne n'est pas encore configuré (modifiez ServiceEndpoints.DefaultOnlineServiceUrl ou passez -Api).</value>
   </data>
   <data name="OnlineInsecureTransport" xml:space="preserve">
     <value>Le service en ligne n'utilise pas HTTPS ({0}) : le matériel de preuve et le mot de passe en clair sont transmis sans chiffrement. À n'utiliser que sur un réseau de confiance.</value>

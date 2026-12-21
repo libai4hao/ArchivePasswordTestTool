@@ -320,7 +320,7 @@
     <value>密码回传失败：{0}</value>
   </data>
   <data name="OnlineNotConfigured" xml:space="preserve">
-    <value>在线服务地址尚未配置（修改 OnlineService.DefaultServiceUrl 或使用 -Api 指定）。</value>
+    <value>在线服务地址尚未配置（修改 ServiceEndpoints.DefaultOnlineServiceUrl 或使用 -Api 指定）。</value>
   </data>
   <data name="OnlineInsecureTransport" xml:space="preserve">
     <value>在线服务地址未启用 HTTPS（{0}）：验证材料与明文密码将以明文传输，请仅在可信网络下使用。</value>

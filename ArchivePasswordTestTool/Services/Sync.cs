@@ -52,7 +52,7 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public static bool IsConfigured(string url)
         {
-            return url != OnlineService.DefaultServiceUrl;
+            return ServiceEndpoints.IsOnlineServiceConfigured(url);
         }
 
         /// <summary>

@@ -57,7 +57,7 @@ namespace ArchivePasswordTestTool
         private static bool IsInteractiveTerminal() =>
             !Console.IsInputRedirected
             && !Console.IsOutputRedirected
-            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"));
+            && !AppEnvironment.IsContinuousIntegration;
 
         private static HashcatDeviceInfo SafeDetectDevice()
         {

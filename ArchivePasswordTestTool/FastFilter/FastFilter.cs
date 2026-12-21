@@ -23,11 +23,6 @@ namespace ArchivePasswordTestTool
     internal static class FastFilter
     {
         /// <summary>
-        /// 诊断开关：置 1 时关闭快速筛选，退回完整测密（排查筛选逻辑怀疑误判时用）
-        /// </summary>
-        private const string DisableEnvVar = "APTT_NO_FAST_FILTER";
-
-        /// <summary>
         /// 单轮最多收集的候选数，达到即停止本轮扫描（调用方确认完会接着扫剩余部分）。
         /// <para>
         /// 全错字典下每个候选的误报率：兜底签名表里最弱的是 3 字节魔数（2⁻²⁴，
@@ -43,7 +38,8 @@ namespace ArchivePasswordTestTool
         /// <summary>进度汇报粒度：每测这么多条回调一次，避免每密码刷新一次进度条</summary>
         private const int ProgressBatch = 64;
 
-        public static bool IsEnabled => Environment.GetEnvironmentVariable(DisableEnvVar) != "1";
+        /// <summary>是否启用快筛（诊断开关 APTT_NO_FAST_FILTER=1 可整体关闭）</summary>
+        public static bool IsEnabled => !AppEnvironment.FastFilterDisabled;
 
         /// <summary>
         /// 并行筛选整个字典（消费式，与完整测密共用 <see cref="PasswordDictionary.Pop"/>）。

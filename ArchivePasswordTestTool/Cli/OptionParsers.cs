@@ -99,7 +99,7 @@ namespace ArchivePasswordTestTool
         internal static Effort? ParseEffortOption(string[] args, string? configEffort)
         {
             string? raw = Arguments.GetParameter<string>(args, "Effort")
-                ?? Environment.GetEnvironmentVariable("APTT_EFFORT")
+                ?? AppEnvironment.Effort
                 ?? configEffort;
             return string.IsNullOrWhiteSpace(raw) ? null : Ladder.ParseEffort(raw);
         }
@@ -180,7 +180,7 @@ namespace ArchivePasswordTestTool
         {
             // 诊断开关：跳过"已安装 7-Zip"，强制走内嵌版。
             // 用途 ① 验证内置 dll 本身可用；② 机器上装的 7-Zip 损坏/版本过旧时临时绕开。
-            bool forceEmbedded = Environment.GetEnvironmentVariable("APTT_FORCE_EMBEDDED_7Z") == "1";
+            bool forceEmbedded = AppEnvironment.ForceEmbeddedSevenZip;
 
             // ① 系统已安装的 7-Zip
             string? installed = forceEmbedded ? null : SevenZip.LocateInstalledLibrary();

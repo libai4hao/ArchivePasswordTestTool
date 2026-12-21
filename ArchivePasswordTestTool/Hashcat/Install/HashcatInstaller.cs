@@ -81,9 +81,9 @@ namespace ArchivePasswordTestTool.Hashcat
         /// </summary>
         private static readonly string[] RequiredEntries = [ExecutableName, "modules", "OpenCL"];
 
-        /// <summary>缓存根目录：默认 <c>%LOCALAPPDATA%\ArchivePasswordTestTool\hashcat</c></summary>
+        /// <summary>缓存根目录：默认 <c>%LOCALAPPDATA%\ArchivePasswordTestTool\hashcat</c>，可被 APTT_HASHCAT_CACHE 覆盖</summary>
         internal static string CacheRoot =>
-            Environment.GetEnvironmentVariable("APTT_HASHCAT_CACHE") is { Length: > 0 } custom
+            AppEnvironment.HashcatCacheRoot is { Length: > 0 } custom
                 ? custom
                 : Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

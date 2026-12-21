@@ -24,16 +24,17 @@ namespace ArchivePasswordTestTool
     internal static class GitHubAuth
     {
         /// <summary>本程序专用环境变量（优先级最高）</summary>
-        internal const string TokenEnvironmentVariable = "APTT_GITHUB_TOKEN";
+        internal const string TokenEnvironmentVariable = AppEnvironment.GitHubTokenVariable;
 
         /// <summary>通用环境变量（CI 与 gh 生态的惯例名）</summary>
-        internal const string FallbackTokenEnvironmentVariable = "GITHUB_TOKEN";
+        internal const string FallbackTokenEnvironmentVariable = AppEnvironment.FallbackGitHubTokenVariable;
 
         /// <summary>
         /// 当前可用的 token；没有则返回 <see langword="null"/>。
         /// 每次读取环境变量而不缓存：进程内改变量（测试就是这么做的）要能立即生效。
         /// </summary>
-        internal static string? Token => Read(TokenEnvironmentVariable) ?? Read(FallbackTokenEnvironmentVariable);
+        internal static string? Token =>
+            Normalize(AppEnvironment.GitHubToken) ?? Normalize(AppEnvironment.FallbackGitHubToken);
 
         /// <summary>是否配置了凭证</summary>
         internal static bool HasToken => Token is not null;
@@ -53,7 +54,5 @@ namespace ArchivePasswordTestTool
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             }
         }
-
-        private static string? Read(string name) => Normalize(Environment.GetEnvironmentVariable(name));
     }
 }

@@ -19,7 +19,7 @@ namespace ArchivePasswordTestTool
     /// 两个功能均为尽力而为：失败（网络/超时/服务端错误）只给出黄色提示，
     /// 不影响本地测试流程。两者都是<b>显式 opt-in</b>：查询需 <c>-OnlineLookup</c>，
     /// 回传需 <c>-ShareFoundPassword</c>（<c>-NoQuery</c> / <c>-NoReport</c> 仍可显式关闭且优先），
-    /// 未授权时不会发出任何外发请求。地址可用 -Api 参数覆盖，默认地址在 <see cref="DefaultServiceUrl"/> 一处修改。
+    /// 未授权时不会发出任何外发请求。地址可用 -Api 参数覆盖，默认地址在 <see cref="ServiceEndpoints.DefaultOnlineServiceUrl"/> 一处修改。
     /// </para>
     /// 服务端契约：
     /// - 查询  GET {url}?id={proofId} → 200 + {"password":"..."}（404/空=无记录）
@@ -27,12 +27,6 @@ namespace ArchivePasswordTestTool
     /// </summary>
     internal static class OnlineService
     {
-        /// <summary>
-        /// 在线服务默认地址。部署实际服务后在此一处修改；
-        /// 当前占位地址指向本机保留端口（连接立即失败），保证离线时快速回退到本地字典。
-        /// </summary>
-        public const string DefaultServiceUrl = "http://127.0.0.1:1";
-
         /// <summary>请求超时：两个功能都是尽力而为，宁可快速放弃也不要拖慢测密</summary>
         private const int RequestTimeoutSeconds = 5;
 

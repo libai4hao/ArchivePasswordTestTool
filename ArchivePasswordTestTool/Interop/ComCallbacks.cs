@@ -28,7 +28,7 @@ namespace ArchivePasswordTestTool
     internal sealed unsafe partial class FileInStream : IInStream, IArchiveSourceStream
     {
         // APTT_TRACE=1 时输出 COM 回调跟踪到 stderr（仅诊断用）
-        internal static readonly bool TraceEnabled = Environment.GetEnvironmentVariable("APTT_TRACE") == "1";
+        internal static readonly bool TraceEnabled = AppEnvironment.TraceEnabled;
 
         internal static void ComTrace(string message)
         {

@@ -18,8 +18,8 @@ namespace ArchivePasswordTestTool
         /// <summary>压缩包或文件夹输入（按出现顺序；文件夹会在执行前递归展开）</summary>
         public IReadOnlyList<string> ArchiveInputs { get; init; } = [];
 
-        /// <summary>在线服务地址（-Api 覆盖，默认 OnlineService.DefaultServiceUrl）</summary>
-        public string OnlineServiceUrl { get; init; } = OnlineService.DefaultServiceUrl;
+        /// <summary>在线服务地址（-Api 覆盖，默认 ServiceEndpoints.DefaultOnlineServiceUrl）</summary>
+        public string OnlineServiceUrl { get; init; } = ServiceEndpoints.DefaultOnlineServiceUrl;
 
         /// <summary>
         /// 测试前是否请求在线字典。显式 opt-in：只有给出 <c>-OnlineLookup</c> 才开启，
@@ -325,7 +325,7 @@ namespace ArchivePasswordTestTool
                 OptionParsers.HasFlag(args, "NoGpu"),
                 OptionParsers.HasFlag(args, "NoHashcat"),
                 OptionParsers.HasFlag(args, "UseHashcat"),
-                Environment.GetEnvironmentVariable("APTT_GPU") == "0");
+                AppEnvironment.GpuDisabled);
             OnlinePolicy onlinePolicy = OptionPolicies.ResolveOnline(
                 OptionParsers.HasFlag(args, "OnlineLookup"),
                 OptionParsers.HasFlag(args, "NoQuery"),
@@ -337,7 +337,7 @@ namespace ArchivePasswordTestTool
                 SevenZipDllPath = dllPath,
                 DictionaryPaths = dictionaryPaths,
                 ArchiveInputs = archiveInputs,
-                OnlineServiceUrl = Arguments.GetParameter(args, "Api", OnlineService.DefaultServiceUrl).Replace("\"", "").Trim().TrimEnd('/'),
+                OnlineServiceUrl = Arguments.GetParameter(args, "Api", ServiceEndpoints.DefaultOnlineServiceUrl).Replace("\"", "").Trim().TrimEnd('/'),
                 QueryOnline = onlinePolicy.QueryOnline,
                 ReportOnline = onlinePolicy.ReportOnline,
                 RedactPasswords = OptionParsers.HasFlag(args, "RedactPasswords"),
@@ -348,7 +348,7 @@ namespace ArchivePasswordTestTool
                 NoGpu = gpuPolicy.NoGpu,
                 ExtractEnabled = OptionPolicies.ResolveExtractEnabled(
                     OptionParsers.HasFlag(args, "NoExtract"),
-                    Environment.GetEnvironmentVariable("APTT_EXTRACT")),
+                    AppEnvironment.Extract),
                 ExtractRoot = Arguments.GetParameter<string>(args, "X"),
                 ExtractOverwrite = OptionParsers.HasFlag(args, "Overwrite"),
                 StrictMembers = OptionParsers.HasFlag(args, "StrictMembers"),

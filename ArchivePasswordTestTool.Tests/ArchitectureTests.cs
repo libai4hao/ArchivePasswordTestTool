@@ -135,9 +135,8 @@ public sealed class ArchitectureTests
     }
 
     /// <summary>
-    /// CLI 只负责参数解析、配置与启动路由，不直接实现归档探测/执行规划/测密编排/账本。
-    /// 已知遗留：Options 引用 OnlineService.DefaultServiceUrl（默认服务地址常量），
-    /// 不在本守卫范围，待配置体系收敛时处理。
+    /// CLI 只负责参数解析、配置与启动路由，不直接实现归档探测/执行规划/测密编排/账本，
+    /// 也不反向引用在线服务客户端（默认地址等端点配置由 Configuration/ServiceEndpoints 提供）。
     /// </summary>
     [Fact]
     public void CliDoesNotReferenceArchiveOrExecutionBusinessTypes()
@@ -151,6 +150,7 @@ public sealed class ArchitectureTests
             @"\bHashcatBackend\b",
             @"\bHashcatRunner\b",
             @"\bHashcatInstallLocator\b",
+            @"\bOnlineService\b",
             @"\bPlanner\b",
             @"\bLedgerWriter\b",
             @"\bResumePlan\b",
@@ -161,6 +161,44 @@ public sealed class ArchitectureTests
         List<string> violations = ScanDirectories(["Cli"], patterns);
         Assert.True(violations.Count == 0,
             "Cli 直接引用了归档/执行业务类型：\n" + string.Join("\n", violations));
+    }
+
+    /// <summary>
+    /// 环境变量读取必须集中在 Configuration/AppEnvironment.cs：
+    /// 业务模块不能直接调用 <c>Environment.GetEnvironmentVariable</c>，也不能硬编码 APTT_* 变量名。
+    /// 这样变量名与取值语义只有一处，测试里动态改变量仍能保持既有语义。
+    /// </summary>
+    [Fact]
+    public void OnlyConfigurationModuleReadsEnvironmentVariables()
+    {
+        string root = Path.Combine(TestPaths.RepoRoot, "ArchivePasswordTestTool");
+        string allowed = Path.GetFullPath(Path.Combine(root, "Configuration", "AppEnvironment.cs"));
+        string[] patterns =
+        [
+            @"\bEnvironment\.GetEnvironmentVariable",
+            @"""APTT_[A-Z0-9_]+""",
+        ];
+
+        List<string> violations = [];
+        foreach (string file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+        {
+            if (string.Equals(Path.GetFullPath(file), allowed, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string text = ReadSourceWithoutComments(file);
+            foreach (string pattern in patterns)
+            {
+                if (Regex.IsMatch(text, pattern))
+                {
+                    violations.Add($"{Path.GetRelativePath(root, file)} 命中禁止模式 {pattern}");
+                }
+            }
+        }
+
+        Assert.True(violations.Count == 0,
+            "环境变量读取未集中到 Configuration/AppEnvironment.cs：\n" + string.Join("\n", violations));
     }
 
     private static List<string> ScanDirectories(string[] relativeDirs, string[] patterns)

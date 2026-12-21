@@ -77,7 +77,7 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public static int GpuMinPasswordsFor(ArchiveInfo archiveInfo)
         {
-            if (int.TryParse(Environment.GetEnvironmentVariable("APTT_GPU_MIN"), out int value) && value >= 0)
+            if (AppEnvironment.GpuMinPasswords is int value)
             {
                 return value;
             }

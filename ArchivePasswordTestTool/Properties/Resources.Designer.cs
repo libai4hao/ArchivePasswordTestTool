@@ -762,7 +762,7 @@ namespace ArchivePasswordTestTool.Properties
         }
 
         /// <summary>
-        ///   查找类似 Online service is not configured yet (edit OnlineService.DefaultServiceUrl or pass -Api). 的本地化字符串。
+        ///   查找类似 Online service is not configured yet (edit ServiceEndpoints.DefaultOnlineServiceUrl or pass -Api). 的本地化字符串。
         /// </summary>
         public static string OnlineNotConfigured
         {

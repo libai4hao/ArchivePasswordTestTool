@@ -37,7 +37,7 @@ namespace ArchivePasswordTestTool
         private const int TargetBatchesPerWorker = 4;
 
         /// <summary>工作进程数环境变量；<c>internal</c> 供测试引用，避免测试里硬编码字符串</summary>
-        internal const string WorkersEnvVar = "APTT_WORKERS";
+        internal const string WorkersEnvVar = AppEnvironment.WorkersVariable;
 
         /// <summary>
         /// 工作进程"就绪"握手的最长等待：包含进程启动 + 加载 7z.dll + 打开归档。
@@ -78,7 +78,7 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public static int ResolveWorkerCount()
         {
-            if (int.TryParse(Environment.GetEnvironmentVariable(WorkersEnvVar), out var explicitWorkers) && explicitWorkers > 0)
+            if (AppEnvironment.Workers is int explicitWorkers)
             {
                 // 显式进程数同样受 APTT_PARALLELISM 截断：它对用户承诺的是「总并发上限」，
                 // 若这里直接返回，设了 APTT_PARALLELISM=1 仍可能因残留的 APTT_WORKERS 起 8 个进程
@@ -203,7 +203,7 @@ namespace ArchivePasswordTestTool
                 StandardErrorEncoding = System.Text.Encoding.UTF8,
             };
             // 剥离诊断开关：工作进程 stderr 无人读取，ComTrace 输出可能填满管道缓冲导致死锁
-            startInfo.EnvironmentVariables.Remove("APTT_TRACE");
+            startInfo.EnvironmentVariables.Remove(AppEnvironment.TraceVariable);
             startInfo.ArgumentList.Add(WorkerFlag);
             startInfo.ArgumentList.Add("-F");
             startInfo.ArgumentList.Add(archivePath);

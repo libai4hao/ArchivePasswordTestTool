@@ -17,7 +17,7 @@ namespace ArchivePasswordTestTool.Tests.Infrastructure;
 /// </summary>
 internal static class TestEnvironment
 {
-    /// <summary>关闭被测程序的启动更新检查（取值语义见 <c>Upgrade.DisableEnvVar</c>）</summary>
+    /// <summary>关闭被测程序的启动更新检查（读取入口见 <c>AppEnvironment.UpgradeCheckDisabled</c>）</summary>
     private const string DisableUpgradeCheck = "APTT_NO_UPGRADE_CHECK";
 
     [ModuleInitializer]

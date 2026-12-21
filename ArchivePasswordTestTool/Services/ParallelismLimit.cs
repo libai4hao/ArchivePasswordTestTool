@@ -15,13 +15,10 @@ namespace ArchivePasswordTestTool
     /// </summary>
     internal static class ParallelismLimit
     {
-        internal const string EnvVar = "APTT_PARALLELISM";
+        internal const string EnvVar = AppEnvironment.ParallelismVariable;
 
         /// <summary>用户指定的上限；未设置、非法或非正数时返回 <see langword="null"/></summary>
-        internal static int? UserCap =>
-            int.TryParse(Environment.GetEnvironmentVariable(EnvVar), out int value) && value > 0
-                ? value
-                : null;
+        internal static int? UserCap => AppEnvironment.Parallelism;
 
         /// <summary>把上限施加到默认并行度上：只收紧，不放大</summary>
         internal static int Apply(int parallelism) =>
