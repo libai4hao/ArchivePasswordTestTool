@@ -71,22 +71,6 @@ namespace ArchivePasswordTestTool
         }
 
         /// <summary>
-        /// 当前阶段是否允许交给 hashcat。字典型阶段必须同时是<b>单个字典来源</b>——
-        /// hashcat 一次只吃一个字典文件，多字典合并在内存里，交出去会静默漏掉其余来源；
-        /// 掩码阶段不依赖字典来源。显式 <c>-UseHashcat</c> 可绕过规模阈值。
-        /// </summary>
-        internal static bool IsGpuStageEligible(
-            bool wordlistStage,
-            bool maskStage,
-            bool singleDictionarySource,
-            bool explicitGpu,
-            bool thresholdMet)
-        {
-            bool supportedStage = (wordlistStage && singleDictionarySource) || maskStage;
-            return supportedStage && (explicitGpu || thresholdMet);
-        }
-
-        /// <summary>
         /// 当前压缩包启用 GPU 所需的字典行数。默认值按实测回本点设定，
         /// 可被 APTT_GPU_MIN 统一覆盖（0 = 强制小字典也走 GPU）。
         /// </summary>

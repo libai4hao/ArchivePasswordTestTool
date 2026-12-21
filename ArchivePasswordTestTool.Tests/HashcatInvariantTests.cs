@@ -1,4 +1,5 @@
 using System.Globalization;
+using ArchivePasswordTestTool.Core;
 using ArchivePasswordTestTool.Hashcat;
 using ArchivePasswordTestTool.Properties;
 using ArchivePasswordTestTool.Tests.Infrastructure;
@@ -113,28 +114,35 @@ public sealed class HashcatInvariantTests : IDisposable
     [Fact]
     public void F7_UseHashcatSkipsFastFilterSoGpuGoesFirst()
     {
-        string source = ReadSource("Services", "CandidateExecutionService.cs");
-        Assert.Contains("bool skipFastFilter = explicitGpu && gpuCandidate && wordlistStage;", source, StringComparison.Ordinal);
-        Assert.Contains("stage.FastFilterEligible && !skipFastFilter", source, StringComparison.Ordinal);
-        Assert.Contains("DecideGpuDownload", source, StringComparison.Ordinal);
-        Assert.Contains("IsInteractiveTerminal()", source, StringComparison.Ordinal);
+        // 路由规则（何时跳过快筛）在纯策略 ExecutionRouter，执行服务只按路由调用
+        string router = ReadSource("Core", "ExecutionRouter.cs");
+        Assert.Contains("bool skipFastFilter = explicitGpu && gpuCandidate && wordlistStage;", router, StringComparison.Ordinal);
+        Assert.Contains("hasProbe && fastFilterEligible && !skipFastFilter", router, StringComparison.Ordinal);
+
+        string service = ReadSource("Services", "CandidateExecutionService.cs");
+        Assert.Contains("ExecutionRouter.ShouldRunFastFilter(fastProbe is not null, stage.FastFilterEligible, routing.SkipFastFilter)", service, StringComparison.Ordinal);
+
+        // 下载授权交互已移出执行器：仍在同一流程里按规则询问（交互终端 + 显式/同意）
+        string consent = ReadSource("Services", "Execution", "GpuDownloadConsentFlow.cs");
+        Assert.Contains("DecideGpuDownload", consent, StringComparison.Ordinal);
+        Assert.Contains("IsInteractiveTerminal()", consent, StringComparison.Ordinal);
     }
 
     [Fact]
     public void F8_MultipleDictionariesNeverUseGpuEvenWithUseHashcat()
     {
         // 多字典合并在内存里，hashcat 一次只能吃一个文件：字典型阶段必须限定单来源
-        Assert.False(Planner.IsGpuStageEligible(
+        Assert.False(ExecutionRouter.IsGpuStageEligible(
             wordlistStage: true, maskStage: false, singleDictionarySource: false, explicitGpu: true, thresholdMet: true));
-        Assert.True(Planner.IsGpuStageEligible(
+        Assert.True(ExecutionRouter.IsGpuStageEligible(
             wordlistStage: true, maskStage: false, singleDictionarySource: true, explicitGpu: true, thresholdMet: false));
-        Assert.True(Planner.IsGpuStageEligible(
+        Assert.True(ExecutionRouter.IsGpuStageEligible(
             wordlistStage: false, maskStage: true, singleDictionarySource: false, explicitGpu: true, thresholdMet: false));
-        Assert.False(Planner.IsGpuStageEligible(
+        Assert.False(ExecutionRouter.IsGpuStageEligible(
             wordlistStage: true, maskStage: false, singleDictionarySource: true, explicitGpu: false, thresholdMet: false));
 
-        string source = ReadSource("Services", "CandidateExecutionService.cs");
-        Assert.Contains("Planner.IsGpuStageEligible(wordlistStage, maskStage, singleSourceDictionary, explicitGpu, gpuThresholdMet)", source, StringComparison.Ordinal);
+        string source = ReadSource("Core", "ExecutionRouter.cs");
+        Assert.Contains("IsGpuStageEligible(wordlistStage, maskStage, singleSourceDictionary, explicitGpu, gpuThresholdMet)", source, StringComparison.Ordinal);
     }
 
     [Fact]
