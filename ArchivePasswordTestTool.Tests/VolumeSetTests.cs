@@ -239,7 +239,9 @@ public sealed class VolumeSetTests : IDisposable
             timeoutMs: 15_000);
 
         Assert.Equal(1, exitCode);
-        Assert.Contains("huge.7z.002 – huge.7z.999999998", output);
+        // 控制台输出会按窗口宽度折行（CI 与本地宽度可能不同）：去掉空白后再比对区间文本
+        static string Squash(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+        Assert.Contains(Squash("huge.7z.002 – huge.7z.999999998"), Squash(output));
         Assert.True(output.Length < 8192, $"错误输出应保持有界（实际 {output.Length} 字符）");
     }
 }
