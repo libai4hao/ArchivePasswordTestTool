@@ -18,7 +18,7 @@
 
 | 能力 | STATIC | AUTO | ENV | MANUAL（日期+硬件） | PENDING |
 |---|---|---|---|---|---|
-| CPU 测密 / 多进程 / 候选生成 | PASS（`Runner`/`CandidateExecutionService`/`MultiProcess` 路径已核对） | PASS：2026-12-21 本机 Release 主测试 1241 总数 / 1220 通过 / 21 跳过 / 0 失败（2m30s）；Debug 同口径（1241/1220/21/0，3m17s） | 需 7-Zip CLI 生成 `TestData`（本机 `D:\utools\7-Zip\7z.dll`；CI 有 `C:\Program Files\7-Zip\7z.exe`） | — | — |
+| CPU 测密 / 多进程 / 候选生成 | PASS（`Runner`/`CandidateExecutionService`/`MultiProcess` 路径已核对） | PASS：2026-12-21 本机 Release 主测试 1241 总数 / 1220 通过 / 21 跳过 / 0 失败（2m30s）；Debug 同口径（1241/1220/21/0，3m17s） | 需 7-Zip CLI 生成 `TestData`（通过 `APTT_SEVEN_ZIP_EXE` 指定或使用标准安装路径） | — | — |
 | FastFilter（7z Copy / RAR4 / ZipCrypto） | PASS：H1 语义（`RequiredPrefixLength`、短载荷不建探针、`ExhaustedBySignature`、`Inconclusive`、账本 additive 字段、`-Resume` 映射）已核对 | PASS：`FastFilterTests` / `FastFilterEndToEndTests` / `SevenZipStoreProbeTests` / `Rar4FastFilterTests` 在 2026-12-21 Release+Debug 全量中通过；假阴性 zip 默认不确定、`-FallbackFullDecode` 找回、短内容跳过快筛均有用例 | — | 加速比记录（2026-12-21 本机 i5-13400F 16 逻辑核 Debug，2.12.x 早期实测）：7z 256MB 9.9×、RAR4 256MB 7.7×、ZipCrypto ≈1.1×（不是本次 2.12.3 重跑） | 真实 RAR4 `-ma4` 加密样本缺失（本机无 WinRAR；17 个真实 RAR4 均未加密） |
 | 解压安全（staging / 重解析点） | PASS：`QueryReparsePoint` 三态、`FindReparsePointOnPath`/`EnsureDirectoryTree`/`CreateNewFile`/`MergeStaging` 的 `Unknown` 阻断已核对 | PASS：`ExtractionSecurityTests` / `ExtractionTests` / `MemberPathGuardTests` 在 2026-12-21 Release+Debug 全量中通过（含悬空 junction、三态区分、`Unknown` 各落点无副作用） | 需 Windows NTFS + 允许创建 junction/symlink 的本机权限 | — | 同权限并发写者在检查与移动之间替换目标：按 M15-1 决策**不在威胁模型内** |
 | 归档头解析鲁棒性 | PASS：`HeaderParsingRobustnessTests` 覆盖范围与 7z/ZIP/RAR 越界修复已核对 | PASS：2026-12-21 全量通过（固定种子变异语料 + 溢出回归） | — | — | 外部 fuzz 框架/长时 fuzz 不引入 |
