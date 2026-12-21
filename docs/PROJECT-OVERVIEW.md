@@ -1,6 +1,6 @@
 # 项目总览：设计 · 代码地图 · 进度
 
-> 统计基准：2026-12-21，代码快照 `master`（M0–M14 内部重构 + 正确性硬化完成；M13 业务基线 `f71bbd8`），最新发布 `2.12.1-Release`，工作树干净。
+> 统计基准：2026-12-21，代码快照 `master`（M0–M15 内部重构 + 正确性硬化完成并发布 `2.12.2-Release`；M13 业务基线 `f71bbd8`），工作树干净。
 > 更细的维护者说明见 [DEVELOPMENT.md](DEVELOPMENT.md)、[HASHCAT-BACKEND.md](HASHCAT-BACKEND.md)、[ARCHITECTURE.md](ARCHITECTURE.md)、[UPSTREAM-PORT.md](UPSTREAM-PORT.md)；使用方式见 [USER_GUIDE.md](USER_GUIDE.md)。
 
 ## 1. 项目设计
@@ -88,8 +88,8 @@ Program.Main
 
 | 项 | 状态 |
 |---|---|
-| 最新发布 | `2.12.1-Release`（2026-12-20，https://github.com/libai4hao/ArchivePasswordTestTool/releases/tag/2.12.1-Release） |
-| 代码快照 | `master @ 07603cc`，256 次提交；2.12.1 之后完成 M0–M14 内部重构、架构守卫扩展与正确性硬化（不改用户可见行为，详见 3.2） |
+| 最新发布 | `2.12.2-Release`（2026-12-21，https://github.com/libai4hao/ArchivePasswordTestTool/releases/tag/2.12.2-Release） |
+| 代码快照 | `master @ 1a221d9`，2.12.1 之后完成 M0–M15 内部重构、架构守卫扩展与正确性硬化并发布 `2.12.2-Release`（详见 3.2） |
 | 上游关系 | 上游 `dawn-lc/ArchivePasswordTestTool` 2.11.0（`1c1be13`）参考已导出；不 merge 上游，按层移植并核销，详见 `UPSTREAM-PORT.md` |
 | hashcat | 本机已安装 8.1.0 到 `<工具目录>\hashcat-8.1.0`，缓存目录用 junction 指向该处；`-Check` 识别为 cache 8.1.0 |
 
@@ -99,13 +99,14 @@ Program.Main
 |---|---|---|
 | 2.12.1 | 2026-12-20 | 多字典 + `-UseHashcat` 不再绕过 GPU 限制；截断检测瞬时占用异常外抛重试；文档口径统一 |
 | 2.12.0 | 2026-12-20 | 引入 hashcat 后端（8 模式导出、安装/定位/≥8.1.0 门槛、`-UseHashcat`/`-NoHashcat`、掩码 `-a 3`、下载提议、回退语义）；慢速解码预警；退役旧 GPU 实现；上游 2.11 对齐；测试依赖与 actions 升级 |
-| 2.12.x 内部重构（未发布） | 2026-12-21 | M0 基线冻结（golden SHA-256 / CLI 快照 / 重型基准）→ M1 三个 P0（Resume Manifest v2、安全解压 staging、在线显式授权与落盘脱敏）→ M1.5 架构守卫与 `FailureKind` 分类 → M2 Runner 拆分（`Core/StagePipeline`、`CandidateExecutionService`）→ M3 `MultiProcess`/`HashcatRunner`/`Upgrade` 边界拆分 → M4 `Options` 拆分与优先级真值表 → M5 低负载基准 harness → M6 `SevenZipHeaderReader` golden corpus 与按职责拆分 → M7 `CandidateExecutionService` 再分解（`Core/ExecutionRouter` 纯策略、`Services/Execution/*` 后端、`CandidateVerifier`、`GpuDownloadConsentFlow`、`IStageProgress` 进度口）→ M8 格式能力表（`Core/FormatCapabilities` 单一真相源，快筛/导出/截断/范围/proof/多进程/GPU 阈值/默认 effort 分支统一查表，`FormatCapabilitiesTests` 守卫）→ M9 配置口径收敛（`Configuration/AppEnvironment` 集中 `APTT_*`/`CI` 读取、`Configuration/ServiceEndpoints` 提供默认在线地址，`Options` 不再反向引用 `OnlineService`；`ArchitectureTests` 环境变量读取守卫 + `ConfigurationTests` 3 例）→ M10 可观测性与进程树（账本顶层可选 `RunId`、阶段可选 `WorkerFailures`/`RequeuedBatches`/`RequeuedPasswords`，RunLog 头部 `runId=` 与行尾可选异常键值列，保持旧 JSON/TSV 兼容；`MultiProcess` 每个 worker 挂 `KILL_ON_JOB_CLOSE` Windows Job Object；`WorkerJobObjectTests` 与账本/日志/统计测试 7 例）→ M11 构建工具清单（新增 `tools/manifest.json` 固定 7-Zip 26.05 / UPX 5.2.1 / resvg 0.49.0 版本与 SHA-256，`BuildTasks` 默认读清单版本并强制摘要，CI/Release 删除重复版本/摘要 env 与 action inputs 必填、缓存 key 改为 `hashFiles('tools/manifest.json')`，`ToolsManifestTests` 3 例）→ M12 资源上限口径收敛（`Configuration/ResourceLimits` 统一线程/快筛/worker 并发上限、`APTT_GPU_MIN` 覆盖与 GPU 30 秒预算；删除 `Services/ParallelismLimit`；`ResourceLimitsTests` 20 例）→ M13 归档头解析异常输入鲁棒性（固定种子 SplitMix64 变异 7z golden/ZIP/RAR4/RAR5 + 显式溢出回归，`HeaderParsingRobustnessTests` 5 例；修复 7z nextHeaderOffset+Size long 溢出导致流 Position 抛异常，新增安全范围检查） |
+| 2.12.2 | 2026-12-21 | M0–M15 内部重构与正确性硬化（详见 3.4），含 M14 分卷缺失区间化/续跑分卷身份 fail-closed/账本 schema 校验/尝试数口径统一、M15 解析器范围不变量与越界溢出修复/交互终端哈希进度/扩展性基准、P3 在线测试稳定性和 CLI 快照版本归一化；1215 用例，Release 资产 AOT + UPX 5,130,752 字节 | M0 基线冻结（golden SHA-256 / CLI 快照 / 重型基准）→ M1 三个 P0（Resume Manifest v2、安全解压 staging、在线显式授权与落盘脱敏）→ M1.5 架构守卫与 `FailureKind` 分类 → M2 Runner 拆分（`Core/StagePipeline`、`CandidateExecutionService`）→ M3 `MultiProcess`/`HashcatRunner`/`Upgrade` 边界拆分 → M4 `Options` 拆分与优先级真值表 → M5 低负载基准 harness → M6 `SevenZipHeaderReader` golden corpus 与按职责拆分 → M7 `CandidateExecutionService` 再分解（`Core/ExecutionRouter` 纯策略、`Services/Execution/*` 后端、`CandidateVerifier`、`GpuDownloadConsentFlow`、`IStageProgress` 进度口）→ M8 格式能力表（`Core/FormatCapabilities` 单一真相源，快筛/导出/截断/范围/proof/多进程/GPU 阈值/默认 effort 分支统一查表，`FormatCapabilitiesTests` 守卫）→ M9 配置口径收敛（`Configuration/AppEnvironment` 集中 `APTT_*`/`CI` 读取、`Configuration/ServiceEndpoints` 提供默认在线地址，`Options` 不再反向引用 `OnlineService`；`ArchitectureTests` 环境变量读取守卫 + `ConfigurationTests` 3 例）→ M10 可观测性与进程树（账本顶层可选 `RunId`、阶段可选 `WorkerFailures`/`RequeuedBatches`/`RequeuedPasswords`，RunLog 头部 `runId=` 与行尾可选异常键值列，保持旧 JSON/TSV 兼容；`MultiProcess` 每个 worker 挂 `KILL_ON_JOB_CLOSE` Windows Job Object；`WorkerJobObjectTests` 与账本/日志/统计测试 7 例）→ M11 构建工具清单（新增 `tools/manifest.json` 固定 7-Zip 26.05 / UPX 5.2.1 / resvg 0.49.0 版本与 SHA-256，`BuildTasks` 默认读清单版本并强制摘要，CI/Release 删除重复版本/摘要 env 与 action inputs 必填、缓存 key 改为 `hashFiles('tools/manifest.json')`，`ToolsManifestTests` 3 例）→ M12 资源上限口径收敛（`Configuration/ResourceLimits` 统一线程/快筛/worker 并发上限、`APTT_GPU_MIN` 覆盖与 GPU 30 秒预算；删除 `Services/ParallelismLimit`；`ResourceLimitsTests` 20 例）→ M13 归档头解析异常输入鲁棒性（固定种子 SplitMix64 变异 7z golden/ZIP/RAR4/RAR5 + 显式溢出回归，`HeaderParsingRobustnessTests` 5 例；修复 7z nextHeaderOffset+Size long 溢出导致流 Position 抛异常，新增安全范围检查） |
 | 2.7.0 | 2026-12-11 | `-Resume` 阶段级断点续跑 |
 | 2.6.8–2.6.12 | 2026-12-10 ~ 12-11 | 多文件 store 快筛、SFX/前置杂数据截断检测、瞬时重试、`-Json`/`-StrictExitCodes`/`-Check`、输入治理与 `-Scan`、`-Mask` GPU（已被 2.12 取代） |
 
 ### 3.3 验证状态
 
-- CI（`master @ 2313fb3`，run 50804522928）：成功，测试 **1194 通过 / 21 跳过 / 0 失败**（总数 1215）；CLI 行为快照 6 场景 30 文件校验通过（`runId` 归一化），单文件与 Native AOT + UPX 产物均发布并通过真实解密冒烟；无 Node.js 20 弃用警告。
+- CI（`master @ 1a221d9`，run 50809286466）：成功，测试 **1194 通过 / 21 跳过 / 0 失败**（总数 1215）；CLI 行为快照 6 场景 30 文件校验通过（`runId` 与注入版本均归一化），单文件与 Native AOT + UPX 产物均发布并通过真实解密冒烟；无 Node.js 20 弃用警告。
+- Release（tag `2.12.2-Release` @ `1a221d9`，run 50809323061）：成功，GitHub Release 已发布（Latest），资产 `ArchivePasswordTestTool.exe` 5,130,752 字节（Native AOT + UPX）；测试 1194 通过 / 21 跳过 / 0 失败（总数 1215），CLI 快照（注入版本 2.12.2）通过，两种发布形态冒烟通过；无 Node.js 20 弃用警告。
 - 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19 → 架构守卫扩展后 1105/1086/19 → M7 执行层拆分后 1135/1116/19 → M8 格式能力表后 1140/1121/19 → M9 配置口径收敛后 1144/1125/19 → M10 可观测性与进程树后 1151/1132/19 → M11 构建工具清单后 1154/1135/19 → M12 资源上限口径收敛后 1174/1155/19 → M13 归档头解析鲁棒性后 1179/1160/19 → M14 正确性硬化后 1209/1190/19 → M15 解析器范围不变量/哈希进度/扩展性基准后 1215/1194/21；Release 构建 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节（M0 记录；M8 CI 产物 5,012,983 字节）并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验（runId 已归一化为 `<RUNID>`）。
 - 本机真机 hashcat（`APTT_HASHCAT=<工具目录>\hashcat-8.1.0\hashcat.exe`）：真机标定 + Runner + Install 用例通过（12/12）；覆盖 7z、RAR4 头/存储、RAR5、ZipCrypto（stored/deflate/data descriptor/Zip64）、WinZip AES；`-Check` 识别 cache 8.1.0。
 - 测试门控：重型基准 `APTT_HEAVY_TESTS=1`；真实 hashcat 用例 `APTT_HASHCAT`；真实下载安装用例 `APTT_HASHCAT_INSTALL=1`（本轮已在本机通过）。
@@ -114,7 +115,7 @@ Program.Main
 ### 3.4 已完成大项
 
 - 2.12 hashcat 后端全链路（P0 仓库治理 → P1a 导出 → P1b 网络/安装/准备/运行/Backend → P1c Runner/Options/自检接入 → P1d 慢速预估 → P2 2.11 对齐 → P3 发布）。
-- 2.12.x 内部重构 M0–M13：冻结基线（测试/AOT/真机 hashcat/CLI 快照/基准）→ 三项 P0（Resume Manifest v2、安全解压 staging、在线 opt-in 与脱敏）→ 架构守卫与失败分类 → Runner/StagePipeline/CandidateExecutionService 收敛 → MultiProcess/Hashcat/Upgrade 模块边界 → Options 解析与优先级表 → 低负载基准 → SevenZipHeaderReader golden corpus 与拆分 → 执行层再分解（ExecutionRouter 纯策略 + Services/Execution 后端 + 进度口 + 下载交互外移）→ 格式能力表统一（Core/FormatCapabilities 收敛快筛/导出/截断/范围/proof/多进程/GPU 阈值/默认 effort 的格式判断）→ 配置口径收敛（Configuration/AppEnvironment 集中环境变量读取、Configuration/ServiceEndpoints 持有默认在线地址、Options 解除对 OnlineService 反向引用）→ 可观测性与进程树（任务级 RunId、阶段 worker 异常/重投计数可选落账本与 RunLog、worker 进程树 Job Object）→ 构建工具清单（tools/manifest.json 固定版本与摘要，本地/CI/Release 共用）→ 资源上限口径收敛（Configuration/ResourceLimits 统一并发/GPU 预算策略，不引入全局 IResourceGovernor）→ 归档头解析异常输入鲁棒性（固定种子 fuzz 变异与 7z 偏移溢出修复）。
+- 2.12.x 内部重构 M0–M15：冻结基线（测试/AOT/真机 hashcat/CLI 快照/基准）→ 三项 P0（Resume Manifest v2、安全解压 staging、在线 opt-in 与脱敏）→ 架构守卫与失败分类 → Runner/StagePipeline/CandidateExecutionService 收敛 → MultiProcess/Hashcat/Upgrade 模块边界 → Options 解析与优先级表 → 低负载基准 → SevenZipHeaderReader golden corpus 与拆分 → 执行层再分解（ExecutionRouter 纯策略 + Services/Execution 后端 + 进度口 + 下载交互外移）→ 格式能力表统一（Core/FormatCapabilities 收敛快筛/导出/截断/范围/proof/多进程/GPU 阈值/默认 effort 的格式判断）→ 配置口径收敛（Configuration/AppEnvironment 集中环境变量读取、Configuration/ServiceEndpoints 持有默认在线地址、Options 解除对 OnlineService 反向引用）→ 可观测性与进程树（任务级 RunId、阶段 worker 异常/重投计数可选落账本与 RunLog、worker 进程树 Job Object）→ 构建工具清单（tools/manifest.json 固定版本与摘要，本地/CI/Release 共用）→ 资源上限口径收敛（Configuration/ResourceLimits 统一并发/GPU 预算策略，不引入全局 IResourceGovernor）→ 归档头解析异常输入鲁棒性（固定种子 fuzz 变异与 7z 偏移溢出修复）→ 正确性硬化（分卷缺失区间化、续跑分卷枚举完整性 fail-closed 身份、账本 schema 校验、GPU/CPU/FastFilter 尝试数统一）→ 安全与性能验证（解压威胁模型边界、解析器范围不变量与 7z/RAR5/ZIP 缺陷修复、交互终端哈希进度、账本/哈希扩展性基准与决策），最终发布 `2.12.2-Release`。
 - 文档体系：`ARCHITECTURE.md`、`BASELINE.md`、`BENCHMARK.md`、`HASHCAT-BACKEND.md`、`UPSTREAM-PORT.md`、README/USER_GUIDE/DEVELOPMENT/BUILD 同步。
 - 缺陷修复：英文系统 cp1252 字典被误判 GBK；多字典 GPU 静默漏字典；格式探测瞬时失败被吞导致截断检测误判不适用；格式探测签名首字节落在扫描尾部时的越界异常；CI 在线传输假服务端超时抖动。
 
