@@ -757,6 +757,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj
 | `SourceEncodingTests` | 全仓源码文件为 UTF-8 无 BOM |
 | `ConsoleInitializationTests` | 控制台初始化早于更新检查、备用缓冲区进入后首帧前再修字体、退出双路径还原、字体写入读回校验、两种结构声明都在 |
 | `FormatCapabilitiesTests` | 格式能力表（M8）：四种格式 CLSID 映射与未知格式全不支持、快筛探针类型、hashcat 导出模式与 `HashcatModeCatalog.Exportable` 完全一致、截断/范围/proof/多进程资格、GPU 阈值档与默认 effort 规则 |
+| `HeaderParsingRobustnessTests` | 归档头异常输入鲁棒性（M13）：固定种子 SplitMix64 变异 7z golden corpus（含文件入口）、ZIP 中央目录与本地头、RAR4 布局、RAR5 头/加密参数/vint/extra，覆盖截断/位翻转/随机字节/超大字段；显式回归 `nextHeaderOffset + nextHeaderSize` 越过 `long.MaxValue` 的溢出路径 |
 | `ConfigurationTests` | 配置口径（M9）：`AppEnvironment` 变量名与 README 外部契约一致、`PositiveInt`/`NonNegativeInt`/`IsSetToOne` 既有语义（动态读取）、`ServiceEndpoints` 默认占位地址与 `Sync.IsConfigured` 口径 |
 | `FastFilterTests` / `FastFilterEndToEndTests` | 快筛适用边界（AES / 压缩条目 / 未知扩展名 / 非 ASCII 密码一律退回完整解密）、候选上限是保险丝、探针异常退回复核；端到端对照 `APTT_NO_FAST_FILTER`、`-FallbackFullDecode` 与「按签名排除」提示 |
 | `SevenZipStoreProbeTests` / `Rar4FastFilterTests` | 7z 与 RAR4 两档的探针判定与端到端：正确/错误密码、非 Copy 编码与 `-mhe` 一律不适用、多文件 store（含 LZMA 编码头、`-mhc=off` 明文头、首个条目为空流时按下一条目映射）、RAR4 多文件取首个条目、部分加密（明文 + 加密条目，走真实 `ArchiveContext` 断言 `SupportsQuickTest` 且不建探针）、`APTT_NO_FAST_FILTER` 对照、全错字典给出「按签名排除」提示 |

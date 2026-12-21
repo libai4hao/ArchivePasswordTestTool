@@ -49,6 +49,7 @@ dotnet test ArchivePasswordTestTool.Tests\ArchivePasswordTestTool.Tests.csproj -
 - 采集脚本：`build/capture-m0-baseline.ps1`；每次运行先校验 `TestData/Secret.7z` 存在，再计算 SHA-256。
 - **稳定性边界**：`TestData` 不入库，由 `TestDataFixture` 现场生成。7z/ZIP/SFX 夹具由 7z CLI 带随机盐生成，`NotAnArchive.exe`/SFX stub 取自本机 `notepad.exe`，`Payload.bin` 与 `MultiPayload` 使用 `Random.Shared`，因此**重建 TestData 后哈希会变化**；RAR 样本的盐/IV 固定，但内容依赖随机 `Payload.bin`。所以该清单是当前快照的参考记录，适合排查夹具差异，不作为跨机器/跨重建的硬门禁。7z 头解析器的严格 golden 回归已另行采用仓库内自包含的小型 corpus（见下），不依赖该随机夹具清单。
 - **解析器 golden corpus**：`docs/baseline/sevenzip-header-golden.json` 自包含 7 份由 7-Zip 26.05 生成的小型归档（plain、store、header 加密、multi solid/nonsolid/plain、4096 字节前缀的 SFX），内嵌 base64 字节并固定其签名偏移、proof 头长度/SHA-256、sample 区间，以及 store 样本的 `SevenZipStoreLayout` 全字段（含固定 AES 属性）；字节在仓库内固定，不依赖现场重建的 TestData（其盐/IV 与 payload 随机），由 `SevenZipHeaderGoldenTests` 在每次测试时逐字段校验。
+- **解析器异常输入鲁棒性（M13）**：`HeaderParsingRobustnessTests` 用固定种子 SplitMix64 对上述 7z golden corpus、内存构造的最小 ZIP、随机/截断字节与 RAR4/RAR5 头做确定性变异，断言 4 种格式解析入口只返回失败/空结果且字段不越界；不引入外部 fuzz 框架、不使用时间/机器相关的随机种子。
 
 ## 4. CLI 行为快照
 
