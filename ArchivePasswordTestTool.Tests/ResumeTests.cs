@@ -94,6 +94,65 @@ public sealed class ResumeTests : IDisposable
         Assert.Equal(Properties.Resources.ResumeLedgerInvalid, problem);
     }
 
+    /// <summary>
+    /// 语法有效但结构非法的账本（null 集合、null 目标/阶段项、空目标、未知 schema 版本）：
+    /// 必须按「账本无效」降级为新批次，绝不允许异常逃出续跑入口（否则整批任务直接崩溃）。
+    /// </summary>
+    [Theory]
+    [InlineData("""
+        {"schemaVersion":2,"manifest":{"stageCatalogVersion":"stage-catalog-2","candidatePlanFingerprint":"plan-abc","dictionarySetFingerprint":"dict-fp-abc"},"targets":null}
+        """)]
+    [InlineData("""
+        {"schemaVersion":2,"manifest":{"stageCatalogVersion":"stage-catalog-2","candidatePlanFingerprint":"plan-abc","dictionarySetFingerprint":"dict-fp-abc"}}
+        """)]
+    [InlineData("""
+        {"schemaVersion":2,"manifest":{"stageCatalogVersion":"stage-catalog-2","candidatePlanFingerprint":"plan-abc","dictionarySetFingerprint":"dict-fp-abc"},"targets":[]}
+        """)]
+    [InlineData("""
+        {"schemaVersion":2,"manifest":{"stageCatalogVersion":"stage-catalog-2","candidatePlanFingerprint":"plan-abc","dictionarySetFingerprint":"dict-fp-abc"},"targets":[null]}
+        """)]
+    [InlineData("""
+        {"schemaVersion":2,"manifest":{"stageCatalogVersion":"stage-catalog-2","candidatePlanFingerprint":"plan-abc","dictionarySetFingerprint":"dict-fp-abc"},"targets":[{"path":"C:/archives/Secret.7z","status":"found","password":"pw","targetIdentity":"identity-A","stages":null}]}
+        """)]
+    [InlineData("""
+        {"schemaVersion":2,"manifest":{"stageCatalogVersion":"stage-catalog-2","candidatePlanFingerprint":"plan-abc","dictionarySetFingerprint":"dict-fp-abc"},"targets":[{"path":"C:/archives/Secret.7z","status":"not-found","targetIdentity":"identity-A","stages":null}]}
+        """)]
+    [InlineData("""
+        {"schemaVersion":2,"manifest":{"stageCatalogVersion":"stage-catalog-2","candidatePlanFingerprint":"plan-abc","dictionarySetFingerprint":"dict-fp-abc"},"targets":[{"path":"C:/archives/Secret.7z","status":"not-found","targetIdentity":"identity-A","stages":[null]}]}
+        """)]
+    [InlineData("""
+        {"schemaVersion":3,"manifest":{"stageCatalogVersion":"stage-catalog-2","candidatePlanFingerprint":"plan-abc","dictionarySetFingerprint":"dict-fp-abc"},"targets":[{"path":"C:/archives/Secret.7z","status":"found","password":"pw","targetIdentity":"identity-A","stages":[{"name":"wordlist","stageId":"wordlist","status":"Exhausted","attempts":100,"inputFingerprint":"fp-w"}]}]}
+        """)]
+    [InlineData("""
+        {"schemaVersion":-1,"manifest":{"stageCatalogVersion":"stage-catalog-2","candidatePlanFingerprint":"plan-abc","dictionarySetFingerprint":"dict-fp-abc"},"targets":[{"path":"C:/archives/Secret.7z","status":"not-found","stages":[]}]}
+        """)]
+    public void StructurallyBrokenLedgerDegradesInsteadOfThrowing(string json)
+    {
+        File.WriteAllText(LedgerPath, json);
+
+        Exception? exception = Record.Exception(() =>
+        {
+            Assert.False(ResumePlan.TryLoad(LedgerPath, Context, out _, out string problem));
+            Assert.Equal(Properties.Resources.ResumeLedgerInvalid, problem);
+        });
+
+        Assert.Null(exception);
+    }
+
+    /// <summary>旧版无 manifest 账本（schemaVersion 0/1）仍可按历史记录只读加载，但不得跳过任何目标或阶段</summary>
+    [Fact]
+    public void LegacySchemaWithoutManifestLoadsReadOnly()
+    {
+        File.WriteAllText(LedgerPath, """
+            {"schemaVersion":1,"targets":[{"path":"C:/archives/Secret.7z","status":"found","password":"pw","targetIdentity":"identity-A","stages":[]}]}
+            """);
+
+        Assert.True(ResumePlan.TryLoad(LedgerPath, Context, out ResumePlan plan, out _));
+        Assert.True(plan.Legacy);
+        Assert.False(plan.StagesUsable);
+        Assert.False(plan.TryGetFound("C:/archives/Secret.7z", IdentityA, out _));
+    }
+
     [Fact]
     public void LoadCountsFoundTargets()
     {

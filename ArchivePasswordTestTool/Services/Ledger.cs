@@ -27,7 +27,7 @@ namespace ArchivePasswordTestTool
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? RunId { get; set; }
 
-        /// <summary>账本 schema 版本；v2 起带 <see cref="Manifest"/> 与内容级指纹（旧账本缺省为 0，读取时按历史记录处理）</summary>
+        /// <summary>账本 schema 版本；v2 起带 <see cref="Manifest"/> 与内容级指纹。缺字段时默认为当前版本，缺 manifest 的旧账本读取时按历史记录（legacy）处理</summary>
         public int SchemaVersion { get; set; } = ResumeManifest.SchemaVersion;
 
         public string StartedAt { get; set; } = string.Empty;
@@ -176,6 +176,74 @@ namespace ArchivePasswordTestTool
         public int Skipped { get; set; }
         public string Destination { get; set; } = string.Empty;
         public string? Error { get; set; }
+    }
+
+    /// <summary>
+    /// 账本反序列化后的结构校验：JSON 语法有效但结构不合法（null 集合、数组中 null 项、
+    /// 未知的 schema 版本）时给出统一判定，让 <c>-Resume</c> 走「无效账本降级为新批次」，
+    /// 而不是在后续属性访问处抛未捕获异常。
+    /// </summary>
+    internal static class LedgerSchema
+    {
+        /// <summary>可读取的最高 schema 版本；高于它的一律按无效处理（fail-closed，不尝试复用结论）</summary>
+        public const int MaxSupportedVersion = ResumeManifest.SchemaVersion;
+
+        /// <summary>校验根文档、全部目标与阶段数组；失败时 <paramref name="reason"/> 为诊断原因（不直接展示给用户）</summary>
+        public static bool TryValidate(LedgerDocument? document, out string reason)
+        {
+            reason = string.Empty;
+
+            if (document is null)
+            {
+                reason = "document is null";
+                return false;
+            }
+
+            if (document.SchemaVersion < 0 || document.SchemaVersion > MaxSupportedVersion)
+            {
+                reason = $"unsupported schemaVersion {document.SchemaVersion}";
+                return false;
+            }
+
+            if (document.Targets is null)
+            {
+                reason = "targets is null";
+                return false;
+            }
+
+            if (document.Targets.Count == 0)
+            {
+                reason = "targets is empty";
+                return false;
+            }
+
+            for (int i = 0; i < document.Targets.Count; i++)
+            {
+                LedgerTarget? target = document.Targets[i];
+                if (target is null)
+                {
+                    reason = $"targets[{i}] is null";
+                    return false;
+                }
+
+                if (target.Stages is null)
+                {
+                    reason = $"targets[{i}].stages is null";
+                    return false;
+                }
+
+                for (int j = 0; j < target.Stages.Count; j++)
+                {
+                    if (target.Stages[j] is null)
+                    {
+                        reason = $"targets[{i}].stages[{j}] is null";
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
     }
 
     /// <summary>

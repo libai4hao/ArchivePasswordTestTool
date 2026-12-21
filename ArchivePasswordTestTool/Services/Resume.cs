@@ -298,7 +298,7 @@ namespace ArchivePasswordTestTool
                 return false;
             }
 
-            if (document is null || document.Targets.Count == 0)
+            if (!LedgerSchema.TryValidate(document, out _))
             {
                 problem = Properties.Resources.ResumeLedgerInvalid;
                 return false;
@@ -306,7 +306,7 @@ namespace ArchivePasswordTestTool
 
             // 路径大小写不敏感（Windows 同一文件可能以不同大小写出现在命令行里）
             var targets = new Dictionary<string, LedgerTarget>(StringComparer.OrdinalIgnoreCase);
-            foreach (LedgerTarget target in document.Targets)
+            foreach (LedgerTarget target in document!.Targets)
             {
                 if (!string.IsNullOrEmpty(target.Path))
                 {

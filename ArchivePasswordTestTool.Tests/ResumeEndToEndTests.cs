@@ -51,6 +51,26 @@ public sealed class ResumeEndToEndTests(TestDataFixture fx, ITestOutputHelper ou
 
     private static int StageCount(JsonElement target) => target.GetProperty("stages").GetArrayLength();
 
+    /// <summary>账本结构损坏（targets: null）时 -Resume 必须降级为新批次并照常测出密码，而不是崩溃</summary>
+    [Fact]
+    public void StructurallyBrokenLedgerDegradesAndStillFinds()
+    {
+        string archive = fx.Archive("Secret.7z");
+        Directory.CreateDirectory(Workspace);
+        File.WriteAllText(LedgerPath, """
+            {"schemaVersion":2,"manifest":{"stageCatalogVersion":"stage-catalog-2","candidatePlanFingerprint":"x"},"targets":null}
+            """);
+
+        var (exitCode, output) = RunTool(
+            $"-D \"{fx.Dict("DictOK.txt")}\" -F \"{archive}\" -Json \"{LedgerPath}\" -Resume -NoQuery -NoExtract");
+
+        Assert.Equal(0, exitCode);
+        JsonElement target = ReadTarget(archive);
+        Assert.Equal("found", target.GetProperty("status").GetString());
+        Assert.Equal(TestDataFixture.CorrectPassword, target.GetProperty("password").GetString());
+        Assert.DoesNotContain("NullReferenceException", output, StringComparison.Ordinal);
+    }
+
     /// <summary>已找到的目标：第二次带 -Resume 不再测，账本标 resumed 且密码原样保留</summary>
     [Fact]
     public void FoundTargetIsSkippedOnResume()
