@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using ArchivePasswordTestTool.Core;
 
 namespace ArchivePasswordTestTool
 {
@@ -41,24 +42,20 @@ namespace ArchivePasswordTestTool
             try
             {
                 (Guid format, long offset) = ArchiveFormatDetector.DetectArchiveFormat(path);
-                if (format == Guid.Empty)
+                FormatCapability capability = FormatCapabilities.For(format);
+                if (capability.Format == ArchiveFormat.Unknown || !capability.SupportsRangeExtent)
                 {
                     return false;
                 }
 
                 start = offset;
 
-                if (format == SevenZipGuids.CLSID_CFormat7z)
+                return capability.Format switch
                 {
-                    return TryGet7zEnd(path, start, out end);
-                }
-
-                if (format == SevenZipGuids.CLSID_CFormatZip)
-                {
-                    return TryGetZipEnd(path, start, out end);
-                }
-
-                return false;
+                    ArchiveFormat.SevenZip => TryGet7zEnd(path, start, out end),
+                    ArchiveFormat.Zip => TryGetZipEnd(path, start, out end),
+                    _ => false,
+                };
             }
             catch (Exception)
             {

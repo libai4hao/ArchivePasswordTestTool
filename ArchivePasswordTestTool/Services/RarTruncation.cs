@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using ArchivePasswordTestTool.Core;
 
 namespace ArchivePasswordTestTool
 {
@@ -110,8 +111,9 @@ namespace ArchivePasswordTestTool
 
                 // 归档起点由格式探测给出：普通包为 0，SFX/前置杂数据为扫描到的位置
                 (Guid format, long startOffset) = ArchiveFormatDetector.DetectArchiveFormatChecked(volumes[0]);
+                FormatCapability capability = FormatCapabilities.For(format);
 
-                if (format == SevenZipGuids.CLSID_CFormatRar5)
+                if (capability.SupportsTruncationCheck && capability.Format == ArchiveFormat.Rar5)
                 {
                     if (startOffset + Rar5Signature.Length > reader.Length)
                     {
@@ -122,7 +124,7 @@ namespace ArchivePasswordTestTool
                     return (result, result.Applies ? $"rar5@{startOffset}" : $"rar5-walk-default len={reader.Length}");
                 }
 
-                if (format == SevenZipGuids.CLSID_CFormatRar)
+                if (capability.SupportsTruncationCheck && capability.Format == ArchiveFormat.Rar4)
                 {
                     if (startOffset + Rar4Signature.Length > reader.Length)
                     {

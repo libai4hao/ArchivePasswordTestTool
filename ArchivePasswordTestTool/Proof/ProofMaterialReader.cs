@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using ArchivePasswordTestTool.Core;
 
 namespace ArchivePasswordTestTool.Proof
 {
@@ -64,15 +65,20 @@ namespace ArchivePasswordTestTool.Proof
                     return null;
                 }
 
-                return formatType == SevenZipGuids.CLSID_CFormat7z
-                    ? ReadSevenZip(stream, signatureOffset)
-                    : formatType == SevenZipGuids.CLSID_CFormatRar
-                        ? ReadRar4(stream, signatureOffset)
-                        : formatType == SevenZipGuids.CLSID_CFormatRar5
-                            ? ReadRar5(stream, signatureOffset)
-                            : formatType == SevenZipGuids.CLSID_CFormatZip
-                                ? ReadZip(stream, signatureOffset)
-                                : null;
+                FormatCapability capability = FormatCapabilities.For(formatType);
+                if (!capability.SupportsProofMaterial)
+                {
+                    return null;
+                }
+
+                return capability.Format switch
+                {
+                    ArchiveFormat.SevenZip => ReadSevenZip(stream, signatureOffset),
+                    ArchiveFormat.Rar4 => ReadRar4(stream, signatureOffset),
+                    ArchiveFormat.Rar5 => ReadRar5(stream, signatureOffset),
+                    ArchiveFormat.Zip => ReadZip(stream, signatureOffset),
+                    _ => null,
+                };
             }
             catch (Exception)
             {

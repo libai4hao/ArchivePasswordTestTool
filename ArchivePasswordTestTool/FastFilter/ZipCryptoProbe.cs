@@ -1,4 +1,5 @@
 using System.Text;
+using ArchivePasswordTestTool.Core;
 
 namespace ArchivePasswordTestTool
 {
@@ -50,7 +51,7 @@ namespace ArchivePasswordTestTool
         /// </summary>
         public static ZipCryptoProbe? TryCreate(string archivePath, ArchiveInfo info)
         {
-            if (info.Type != SevenZipGuids.CLSID_CFormatZip || !info.IsEncrypted || info.IsHeaderEncryption)
+            if (FormatCapabilities.For(info.Type).FastFilter != FastFilterKind.ZipCrypto || !info.IsEncrypted || info.IsHeaderEncryption)
             {
                 return null;
             }

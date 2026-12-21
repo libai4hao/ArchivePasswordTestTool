@@ -147,7 +147,7 @@ namespace ArchivePasswordTestTool
             // 格式可加速但字典低于阈值：整包只提示一次，避免用户误以为 GPU 坏了
             // （掩码阶段不比「字典行数」，不打印这句话，否则会把键空间说成字典）
             if (!options.HashcatDisabled && wordlistStage && !routing.ExplicitGpu
-                && singleSourceDictionary && IsHashcatFormat(info) && dictionary is not null
+                && singleSourceDictionary && FormatCapabilities.For(info.Type).SupportsHashcatExport && dictionary is not null
                 && dictionary.WordCount < Planner.GpuMinPasswordsFor(info) && !gpuBelowThresholdNoted)
             {
                 Ui.WriteNote(string.Format(Resources.GpuBelowThreshold, dictionary.WordCount, Planner.GpuMinPasswordsFor(info)));
@@ -215,12 +215,5 @@ namespace ArchivePasswordTestTool
             StageStatus status = ExecutionRouter.ResolveStageStatus(found is not null, timedOut);
             return new StageOutcome(stage.Name, status, tested + testedOffset, watch.Elapsed, found, engine, stage.StageId, stage.InputFingerprint);
         }
-
-        /// <summary>归档能否走 hashcat 导出（8 模式格式集；是否真有可验证流由导出器判定）</summary>
-        private static bool IsHashcatFormat(ArchiveInfo info) =>
-            info.Type == SevenZipGuids.CLSID_CFormat7z
-            || info.Type == SevenZipGuids.CLSID_CFormatZip
-            || info.Type == SevenZipGuids.CLSID_CFormatRar
-            || info.Type == SevenZipGuids.CLSID_CFormatRar5;
     }
 }

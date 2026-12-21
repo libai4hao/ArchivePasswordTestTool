@@ -1,3 +1,5 @@
+using ArchivePasswordTestTool.Core;
+
 namespace ArchivePasswordTestTool
 {
     /// <summary>
@@ -28,15 +30,15 @@ namespace ArchivePasswordTestTool
     {
         public static IPasswordProbe? TryCreate(string archivePath, ArchiveInfo info)
         {
-            // 探测都只读文件头部（最多几 KB）；顺序尝试，先匹配的返回。
-            // 格式不匹配的实现会在第一次 Guid 比较时就返回，开销可忽略。
-            // 三者的适用格式互斥，顺序不影响正确性。
-            //
-            // 三档顺序：7z（Copy 编码的加密流）→ RAR4（无任何校验字段）→ ZipCrypto（1 字节校验）。
-            // 缺失的形态一律返回 null，退回完整解密——快速路径只是加速，不是必需依赖。
-            return (IPasswordProbe?)SevenZipStoreProbe.TryCreate(archivePath, info)
-                ?? (IPasswordProbe?)Rar4StoreProbe.TryCreate(archivePath, info)
-                ?? ZipCryptoProbe.TryCreate(archivePath, info);
+            // 按格式能力表分派到对应探针：各格式的探针互斥，缺失的形态一律返回 null，
+            // 退回完整解密——快速路径只是加速，不是必需依赖。
+            return FormatCapabilities.For(info.Type).FastFilter switch
+            {
+                FastFilterKind.SevenZipStore => (IPasswordProbe?)SevenZipStoreProbe.TryCreate(archivePath, info),
+                FastFilterKind.Rar4Store => Rar4StoreProbe.TryCreate(archivePath, info),
+                FastFilterKind.ZipCrypto => ZipCryptoProbe.TryCreate(archivePath, info),
+                _ => null,
+            };
         }
     }
 }

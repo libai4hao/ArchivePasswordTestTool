@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using ArchivePasswordTestTool.Core;
 
 namespace ArchivePasswordTestTool
 {
@@ -24,8 +25,8 @@ namespace ArchivePasswordTestTool
         // 阈值 = 实测回本点 × 约 3 倍余量（回本点 = hashcat 固定启动开销 ÷ (1/CPU速度 - 1/GPU速度)）。
         // 绝对值随机器与压缩包类型差异很大，实测表见 docs/USER_GUIDE.md「GPU 加速」一节；
         // 这里只固化取整后的结果，不写死某一台机器的速度数字，避免文档与代码给出互相矛盾的量级。
-        public const int GpuMinPasswords7z = 25_000;
-        public const int GpuMinPasswordsZip = 500_000;
+        public const int GpuMinPasswords7z = FormatCapabilities.GpuMinPasswords7z;
+        public const int GpuMinPasswordsZip = FormatCapabilities.GpuMinPasswordsZip;
 
         public (ExecutionMode Mode, int WorkerCount, int ThreadParallelism, int DisplayParallelism) Plan(
             string dllPath,
@@ -48,7 +49,7 @@ namespace ArchivePasswordTestTool
             }
 
             int workerProcessCount = MultiProcess.ResolveWorkerCount();
-            bool useMultiProcess = archiveInfo.Type == SevenZipGuids.CLSID_CFormat7z
+            bool useMultiProcess = FormatCapabilities.For(archiveInfo.Type).SupportsMultiProcess
                 && dictionaryCount >= MultiProcess.MinPasswordsForMultiProcess
                 && workerProcessCount > 1;
 
@@ -81,9 +82,7 @@ namespace ArchivePasswordTestTool
                 return value;
             }
 
-            return archiveInfo.Type == SevenZipGuids.CLSID_CFormatZip
-                ? GpuMinPasswordsZip
-                : GpuMinPasswords7z;
+            return FormatCapabilities.For(archiveInfo.Type).GpuMinPasswords;
         }
 
         /// <summary>从池中取出一个上下文；池空时按需新建</summary>

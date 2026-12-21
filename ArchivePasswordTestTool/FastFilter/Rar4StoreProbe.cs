@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using ArchivePasswordTestTool.Core;
 
 namespace ArchivePasswordTestTool
 {
@@ -67,7 +68,7 @@ namespace ArchivePasswordTestTool
         public static Rar4StoreProbe? TryCreate(string archivePath, ArchiveInfo info)
         {
             // 只处理 RAR4：RAR5 的 PswCheck 由 7-Zip 自己快速判错，不需要这套机制
-            if (info.Type != SevenZipGuids.CLSID_CFormatRar)
+            if (FormatCapabilities.For(info.Type).FastFilter != FastFilterKind.Rar4Store)
             {
                 return null;
             }

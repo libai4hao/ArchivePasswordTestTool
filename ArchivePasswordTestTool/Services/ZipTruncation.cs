@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using ArchivePasswordTestTool.Core;
 
 namespace ArchivePasswordTestTool
 {
@@ -81,7 +82,8 @@ namespace ArchivePasswordTestTool
                 }
 
                 (Guid format, long startOffset) = ArchiveFormatDetector.DetectArchiveFormatChecked(volumes[0]);
-                if (format != SevenZipGuids.CLSID_CFormatZip)
+                FormatCapability capability = FormatCapabilities.For(format);
+                if (!capability.SupportsTruncationCheck || capability.Format != ArchiveFormat.Zip)
                 {
                     return default;
                 }

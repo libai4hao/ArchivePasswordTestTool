@@ -1,4 +1,5 @@
 using ArchivePasswordTestTool.Candidates;
+using ArchivePasswordTestTool.Core;
 
 namespace ArchivePasswordTestTool
 {
@@ -95,7 +96,7 @@ namespace ArchivePasswordTestTool
         /// <summary>按格式取默认档（v3 §4.3.3）：ZipCrypto=standard；ZIP AES=standard(&lt;50万)/quick；7z/RAR=quick</summary>
         public static Effort DefaultEffort(ArchiveInfo info, string archivePath, long dictionaryCount)
         {
-            if (info.Type == SevenZipGuids.CLSID_CFormatZip)
+            if (FormatCapabilities.For(info.Type).DefaultEffort == DefaultEffortRule.Zip)
             {
                 bool aes = ZipAesHashReader.TryRead(archivePath, out _, out _);
                 if (aes)

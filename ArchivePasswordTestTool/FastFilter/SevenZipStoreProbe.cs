@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using ArchivePasswordTestTool.Core;
 
 namespace ArchivePasswordTestTool
 {
@@ -81,7 +82,7 @@ namespace ArchivePasswordTestTool
         public static SevenZipStoreProbe? TryCreate(string archivePath, ArchiveInfo info)
         {
             // 只处理 7z：RAR5 有 PswCheck、ZipCrypto 有独立探测器，都不需要这套机制
-            if (info.Type != SevenZipGuids.CLSID_CFormat7z)
+            if (FormatCapabilities.For(info.Type).FastFilter != FastFilterKind.SevenZipStore)
             {
                 return null;
             }

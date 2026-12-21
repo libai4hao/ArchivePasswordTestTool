@@ -1,3 +1,5 @@
+using ArchivePasswordTestTool.Core;
+
 namespace ArchivePasswordTestTool.Hashcat
 {
     /// <summary>
@@ -44,29 +46,29 @@ namespace ArchivePasswordTestTool.Hashcat
                         "归档起始偏移无效。");
                 }
 
-                if (info.Type == SevenZipGuids.CLSID_CFormatRar5)
+                FormatCapability capability = FormatCapabilities.For(info.Type);
+                if (!capability.SupportsHashcatExport)
                 {
-                    return Rar5HashExporter.TryExport(stream, info.SignatureOffset);
+                    return HashcatExport.Unsupported(
+                        HashcatUnsupportedReason.FormatNotImplemented,
+                        $"格式「{info.Format}」还没有 hash 导出器（当前支持 7z、RAR4、RAR5、ZIP）。");
                 }
 
-                if (info.Type == SevenZipGuids.CLSID_CFormatRar)
+                switch (capability.Format)
                 {
-                    return Rar4HashExporter.TryExport(stream, info.SignatureOffset);
+                    case ArchiveFormat.SevenZip:
+                        return SevenZipHashExporter.TryExport(stream, info.SignatureOffset);
+                    case ArchiveFormat.Zip:
+                        return ZipHashExporter.TryExport(stream, info.SignatureOffset);
+                    case ArchiveFormat.Rar4:
+                        return Rar4HashExporter.TryExport(stream, info.SignatureOffset);
+                    case ArchiveFormat.Rar5:
+                        return Rar5HashExporter.TryExport(stream, info.SignatureOffset);
+                    default:
+                        return HashcatExport.Unsupported(
+                            HashcatUnsupportedReason.FormatNotImplemented,
+                            $"格式「{info.Format}」还没有 hash 导出器（当前支持 7z、RAR4、RAR5、ZIP）。");
                 }
-
-                if (info.Type == SevenZipGuids.CLSID_CFormat7z)
-                {
-                    return SevenZipHashExporter.TryExport(stream, info.SignatureOffset);
-                }
-
-                if (info.Type == SevenZipGuids.CLSID_CFormatZip)
-                {
-                    return ZipHashExporter.TryExport(stream, info.SignatureOffset);
-                }
-
-                return HashcatExport.Unsupported(
-                    HashcatUnsupportedReason.FormatNotImplemented,
-                    $"格式「{info.Format}」还没有 hash 导出器（当前支持 7z、RAR4、RAR5、ZIP）。");
             }
             catch (Exception ex)
             {
