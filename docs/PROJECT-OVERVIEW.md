@@ -89,7 +89,7 @@ Program.Main
 | 项 | 状态 |
 |---|---|
 | 最新发布 | `2.12.2-Release`（2026-12-21，https://github.com/libai4hao/ArchivePasswordTestTool/releases/tag/2.12.2-Release） |
-| 代码快照 | `master @ 8139744`：在 `e348e77` 基础上完成 2.12.3（Correctness & Security Hardening，详见 3.2/3.4）并已推送；2.12.2-Release 为最近已发布版本（commit `1a221d9`） |
+| 代码快照 | `master @ ac4d6dc`：在 `e348e77` 基础上完成 2.12.3（Correctness & Security Hardening，详见 3.2/3.4）、回填 CI 结果与真机 hashcat/账本节流后基准复测；2.12.2-Release 为最近已发布版本（commit `1a221d9`） |
 | 上游关系 | 上游 `dawn-lc/ArchivePasswordTestTool` 2.11.0（`1c1be13`）参考已导出；不 merge 上游，按层移植并核销，详见 `UPSTREAM-PORT.md` |
 | hashcat | 本机已安装 8.1.0 到 `<工具目录>\hashcat-8.1.0`，缓存目录用 junction 指向该处；`-Check` 识别为 cache 8.1.0 |
 
@@ -108,7 +108,7 @@ Program.Main
 
 > 各类证据的来源与口径（STATIC / AUTO / ENV / MANUAL / PENDING）以 [VERIFICATION.md](VERIFICATION.md) 为单一真相源；本节只留版本节点摘要。
 
-- 2.12.3（2026-12-21）：本机 Release 主测试 **1241 总数 / 1220 通过 / 21 跳过 / 0 失败**（2m30s），Debug 同口径（3m17s）；`ProofServer.Tests` **27/27 通过**；CLI 行为基线 6 场景 30 文件通过。GitHub CI（`master @ 8139744`，run 50832878044）：成功，主测试 **1220 通过 / 21 跳过 / 0 失败**（总数 1241），`ProofServer.Tests` **27/27**，locked-mode restore 与 CLI 快照通过，单文件 13,766,762 字节 / Native AOT + UPX 5,135,360 字节（开发版 v0.0.0）均发布并通过真实解密冒烟，**无 Node.js 20 弃用警告**；`2.12.3-Release` tag 与 GitHub Release 尚未创建。
+- 2.12.3（2026-12-21）：本机 Release 主测试 **1241 总数 / 1220 通过 / 21 跳过 / 0 失败**（2m30s），Debug 同口径（3m17s）；`ProofServer.Tests` **27/27 通过**；CLI 行为基线 6 场景 30 文件通过。GitHub CI（`master @ 8139744`，run 50832878044；最新 `ac4d6dc`，run 50836302225 复核通过）：成功，主测试 **1220 通过 / 21 跳过 / 0 失败**（总数 1241），`ProofServer.Tests` **27/27**，locked-mode restore 与 CLI 快照通过，单文件 13,766,762 字节 / Native AOT + UPX 5,135,360 字节（开发版 v0.0.0）均发布并通过真实解密冒烟，**无 Node.js 20 弃用警告**；真机 hashcat 12/12 与账本节流后基准已复测（MANUAL/重型，见 VERIFICATION.md）；`2.12.3-Release` tag 与 GitHub Release 尚未创建。
 - CI（`master @ 1a221d9`，run 50809286466）：成功，测试 **1194 通过 / 21 跳过 / 0 失败**（总数 1215）；CLI 行为快照 6 场景 30 文件校验通过（`runId` 与注入版本均归一化），单文件与 Native AOT + UPX 产物均发布并通过真实解密冒烟；无 Node.js 20 弃用警告。（2.12.2 历史记录）
 - Release（tag `2.12.2-Release` @ `1a221d9`，run 50809323061）：成功，GitHub Release 已发布（Latest），资产 `ArchivePasswordTestTool.exe` 5,130,752 字节（Native AOT + UPX）；测试 1194 通过 / 21 跳过 / 0 失败（总数 1215），CLI 快照（注入版本 2.12.2）通过，两种发布形态冒烟通过；无 Node.js 20 弃用警告。
 - 重构基线（M0）：本机 957/938/19 → 各里程碑完成后 1103/1084/19 → 架构守卫扩展后 1105/1086/19 → M7 执行层拆分后 1135/1116/19 → M8 格式能力表后 1140/1121/19 → M9 配置口径收敛后 1144/1125/19 → M10 可观测性与进程树后 1151/1132/19 → M11 构建工具清单后 1154/1135/19 → M12 资源上限口径收敛后 1174/1155/19 → M13 归档头解析鲁棒性后 1179/1160/19 → M14 正确性硬化后 1209/1190/19 → M15 解析器范围不变量/哈希进度/扩展性基准后 1215/1194/21；Release 构建 0 警告 0 错误；Native AOT + UPX 单文件 5,077,504 字节（M0 记录；M8 CI 产物 5,012,983 字节）并通过 `-Check` 冒烟；CLI 行为快照 6 场景 30 文件在 CI 持续校验（runId 已归一化为 `<RUNID>`）。
