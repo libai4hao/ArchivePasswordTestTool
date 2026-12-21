@@ -327,7 +327,9 @@ namespace ArchivePasswordTestTool
                     && resume.TryGetTarget(archivePath, out LedgerTarget oldFound)
                     && oldFound.Status == "found")
                 {
-                    Ui.WriteWarning(Resources.ResumeIdentityMismatch);
+                    Ui.WriteWarning(identity is null
+                    ? Resources.ResumeIdentityUnavailable
+                    : Resources.ResumeIdentityMismatch);
                 }
 
                 // 上次「未找到」且任务级/归档身份/阶段输入指纹全部一致：已完成阶段不再重跑

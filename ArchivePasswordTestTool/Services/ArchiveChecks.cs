@@ -28,6 +28,13 @@ namespace ArchivePasswordTestTool
                     string.Format(Resources.ArchiveVolumesMissing, string.Join(", ", missingVolumes)));
             }
 
+            // 无法枚举目录或无法确认卷集合完整：不能当作完整放行（检查失败 ≠ 安全）
+            if (!VolumeSet.TryCollectPaths(archivePath, out _, out _))
+            {
+                throw new InvalidOperationException(
+                    string.Format(Resources.ArchiveVolumeEnumerationFailed, archivePath));
+            }
+
             // 7z：明文起始头能算出应有总长，直接比对
             ArchiveTruncation.Result truncation = ArchiveTruncation.Inspect(archivePath);
             if (truncation.IsTruncated)

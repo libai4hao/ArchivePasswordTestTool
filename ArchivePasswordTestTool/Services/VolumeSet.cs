@@ -4,6 +4,28 @@ using System.Text.RegularExpressions;
 namespace ArchivePasswordTestTool
 {
     /// <summary>
+    /// 卷集合完整性状态（续跑身份与前置检查共用）。
+    /// <para>
+    /// 只有 <see cref="NotVolumeSet"/> 与 <see cref="Complete"/> 才允许据此计算归档身份；
+    /// <see cref="Incomplete"/> 与 <see cref="Unknown"/> 必须按 fail-closed 处理。
+    /// </para>
+    /// </summary>
+    internal enum VolumeCollectionState
+    {
+        /// <summary>不是可识别的分卷命名（单文件）</summary>
+        NotVolumeSet,
+
+        /// <summary>分卷命名、目录枚举成功，且卷号从首卷起连续（尾卷无法从文件名证明，与既有能力边界一致）</summary>
+        Complete,
+
+        /// <summary>分卷命名、目录枚举成功，但卷号序列存在内部缺口</summary>
+        Incomplete,
+
+        /// <summary>无法确认：路径不可用或目录枚举失败（权限/IO 错误）</summary>
+        Unknown,
+    }
+
+    /// <summary>
     /// 分卷命名规则与完整性检查：只看文件名，不读内容。
     /// <para>
     /// 为什么必须检查：缺中间某一卷时，7-Zip 对每个候选密码都报「数据错误/密码错误」，
@@ -220,6 +242,11 @@ namespace ArchivePasswordTestTool
         /// 语义对齐上游 <c>TryCollect</c> + <c>Resolve</c>：
         /// 数字分卷取从首卷起的连续前缀（遇缺停；非首卷/单卷退回）；RAR <c>.partN.rar</c> 收集同族全部已有分卷（按卷号升序）；
         /// 都不是时返回 <c>[firstPath]</c>（文件不存在则为空）。
+        /// <para>
+        /// 这是<b>宽松视图</b>：枚举异常时退化为「能拿到多少算多少」（导出失败由执行层回退 CPU）。
+        /// 续跑归档身份必须使用 <see cref="TryCollectPaths(string, out IReadOnlyList{string}, out VolumeCollectionState)"/>
+        /// 的完整性契约，不得复用本方法的异常回退结果。
+        /// </para>
         /// </summary>
         internal static IReadOnlyList<string> CollectPaths(string firstPath)
         {
@@ -248,6 +275,104 @@ namespace ArchivePasswordTestTool
             catch (Exception)
             {
                 return File.Exists(firstPath) ? [firstPath] : [];
+            }
+        }
+
+        /// <summary>
+        /// 带完整性状态的卷路径收集（续跑归档身份与前置检查的 fail-closed 契约）。
+        /// <para>
+        /// 返回值：<c>true</c> 仅当状态为 <see cref="VolumeCollectionState.NotVolumeSet"/> 或
+        /// <see cref="VolumeCollectionState.Complete"/>（<paramref name="paths"/> 可作为完整身份输入）；
+        /// <c>false</c> 时状态为 <see cref="VolumeCollectionState.Incomplete"/>（存在内部缺口，
+        /// <paramref name="paths"/> 仍给出排序后的现存卷，便于诊断）或
+        /// <see cref="VolumeCollectionState.Unknown"/>（目录枚举失败/路径不可用，无法确认）。
+        /// </para>
+        /// </summary>
+        internal static bool TryCollectPaths(
+            string firstPath, out IReadOnlyList<string> paths, out VolumeCollectionState state) =>
+            TryCollectPaths(firstPath, Directory.EnumerateFiles, out paths, out state);
+
+        /// <summary>同上；<paramref name="enumerateFiles"/> 仅供测试注入目录枚举失败</summary>
+        internal static bool TryCollectPaths(
+            string firstPath,
+            Func<string, IEnumerable<string>> enumerateFiles,
+            out IReadOnlyList<string> paths,
+            out VolumeCollectionState state)
+        {
+            paths = [];
+            state = VolumeCollectionState.Unknown;
+
+            try
+            {
+                if (!TryDescribe(firstPath, out Naming naming))
+                {
+                    // File.Exists 的 false 同时覆盖「不存在」与「无法判断」：两者都不给身份（返回 false + Unknown）
+                    if (!File.Exists(firstPath))
+                    {
+                        return false;
+                    }
+
+                    paths = [firstPath];
+                    state = VolumeCollectionState.NotVolumeSet;
+                    return true;
+                }
+
+                HashSet<int> present;
+                try
+                {
+                    present = CollectPresent(naming, enumerateFiles);
+                }
+                catch (Exception)
+                {
+                    // 枚举失败不能退化成「只有首卷」：无法确认集合完整，明确返回 Unknown
+                    state = VolumeCollectionState.Unknown;
+                    return false;
+                }
+
+                if (present.Count == 0)
+                {
+                    state = VolumeCollectionState.Unknown;
+                    return false;
+                }
+
+                var sorted = new List<int>(present);
+                sorted.Sort();
+
+                var sequence = new List<string>(sorted.Count);
+                int expected = naming.First;
+                bool contiguous = true;
+
+                foreach (int number in sorted)
+                {
+                    if (number < naming.First)
+                    {
+                        continue;
+                    }
+
+                    if (number != expected)
+                    {
+                        contiguous = false;
+                    }
+
+                    sequence.Add(naming.PathOf(number));
+                    expected = number + 1;
+                }
+
+                if (sequence.Count == 0)
+                {
+                    state = VolumeCollectionState.Unknown;
+                    return false;
+                }
+
+                paths = sequence;
+                state = contiguous ? VolumeCollectionState.Complete : VolumeCollectionState.Incomplete;
+                return contiguous;
+            }
+            catch (Exception)
+            {
+                paths = [];
+                state = VolumeCollectionState.Unknown;
+                return false;
             }
         }
 
@@ -323,11 +448,15 @@ namespace ArchivePasswordTestTool
         /// （<c>.001</c> 的序列里 <c>.1000</c> 是第 1000 卷），按位宽比会把它漏掉。
         /// </para>
         /// </summary>
-        private static HashSet<int> CollectPresent(Naming naming)
+        private static HashSet<int> CollectPresent(Naming naming) =>
+            CollectPresent(naming, Directory.EnumerateFiles);
+
+        /// <summary>同上；目录枚举委托仅供 <see cref="TryCollectPaths(string, Func{string, IEnumerable{string}}, out IReadOnlyList{string}, out VolumeCollectionState)"/> 的测试注入</summary>
+        private static HashSet<int> CollectPresent(Naming naming, Func<string, IEnumerable<string>> enumerateFiles)
         {
             var present = new HashSet<int>();
 
-            foreach (string path in Directory.EnumerateFiles(naming.Directory))
+            foreach (string path in enumerateFiles(naming.Directory))
             {
                 string fileName = Path.GetFileName(path);
 

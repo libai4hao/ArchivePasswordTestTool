@@ -100,6 +100,15 @@ namespace ArchivePasswordTestTool.Properties
             }
         }
 
+        /// <summary>查找对应 resx 键 ArchiveVolumeEnumerationFailed 的本地化字符串。</summary>
+        public static string ArchiveVolumeEnumerationFailed
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ArchiveVolumeEnumerationFailed", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 Archive appears truncated — expected {0} bytes, found {1} 的本地化字符串。
         /// </summary>
@@ -1833,6 +1842,15 @@ namespace ArchivePasswordTestTool.Properties
             get
             {
                 return EmbeddedResourceManager.GetString("ResumeLedgerChanged", resourceCulture);
+            }
+        }
+
+        /// <summary>查找对应 resx 键 ResumeIdentityUnavailable 的本地化字符串。</summary>
+        public static string ResumeIdentityUnavailable
+        {
+            get
+            {
+                return EmbeddedResourceManager.GetString("ResumeIdentityUnavailable", resourceCulture);
             }
         }
 

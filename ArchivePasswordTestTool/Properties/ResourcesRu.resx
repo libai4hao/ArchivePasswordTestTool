@@ -148,6 +148,9 @@
   <data name="ArchiveVolumesMissing" xml:space="preserve">
     <value>Набор томов неполон — отсутствует: {0}</value>
   </data>
+  <data name="ArchiveVolumeEnumerationFailed" xml:space="preserve">
+    <value>Не удалось подтвердить целостность архива (каталог томов недоступен или набор томов неполон): {0}</value>
+  </data>
   <data name="ArchiveTruncated" xml:space="preserve">
     <value>Архив, вероятно, обрезан — ожидалось байт: {0}, найдено: {1}</value>
   </data>
@@ -635,6 +638,9 @@
   </data>
   <data name="ResumeLedgerChanged" xml:space="preserve">
     <value>План кандидатов, содержимое словарей или каталог этапов отличаются от журнала: пропускаются только найденные цели с совпадающей идентичностью архива, все этапы выполняются заново.</value>
+  </data>
+  <data name="ResumeIdentityUnavailable" xml:space="preserve">
+    <value>Не удалось подтвердить идентичность архива (файл или каталог томов недоступен для чтения): прежний результат не используется.</value>
   </data>
   <data name="ResumeIdentityMismatch" xml:space="preserve">
     <value>Содержимое архива отличается от журнала (файл заменён или изменён набор томов): прежний результат не используется.</value>

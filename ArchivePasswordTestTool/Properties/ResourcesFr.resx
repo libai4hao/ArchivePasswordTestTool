@@ -148,6 +148,9 @@ Veuillez d'abord télécharger et installer 7-Zip.</value>
   <data name="ArchiveVolumesMissing" xml:space="preserve">
     <value>Ensemble de volumes incomplet — fichier(s) manquant(s) : {0}</value>
   </data>
+  <data name="ArchiveVolumeEnumerationFailed" xml:space="preserve">
+    <value>Impossible de confirmer l'intégrité de l'archive (dossier des volumes illisible ou ensemble de volumes incomplet) : {0}</value>
+  </data>
   <data name="ArchiveTruncated" xml:space="preserve">
     <value>Archive probablement tronquée — attendu {0} octets, trouvé {1}</value>
   </data>
@@ -635,6 +638,9 @@ Vous pouvez aussi le télécharger manuellement depuis la page des versions.</va
   </data>
   <data name="ResumeLedgerChanged" xml:space="preserve">
     <value>Le plan de candidats, le contenu des dictionnaires ou le catalogue d'étapes diffèrent du journal ; seules les cibles déjà trouvées avec une identité d'archive identique sont ignorées et toutes les étapes sont rejouées.</value>
+  </data>
+  <data name="ResumeIdentityUnavailable" xml:space="preserve">
+    <value>Impossible de confirmer l'identité de l'archive (fichier ou dossier des volumes illisible) ; le résultat précédent n'est pas réutilisé.</value>
   </data>
   <data name="ResumeIdentityMismatch" xml:space="preserve">
     <value>Le contenu de l'archive diffère du journal (fichier remplacé ou ensemble de volumes modifié) ; le résultat précédent n'est pas réutilisé.</value>

@@ -192,12 +192,16 @@ namespace ArchivePasswordTestTool
     /// </summary>
     internal sealed record ArchiveIdentity(string Fingerprint, IReadOnlyList<LedgerVolume> Volumes)
     {
-        public static ArchiveIdentity? TryCompute(string archivePath)
+        public static ArchiveIdentity? TryCompute(string archivePath) =>
+            TryCompute(archivePath, Directory.EnumerateFiles);
+
+        /// <summary>允许测试注入目录枚举委托：枚举失败必须 fail-closed（返回 null），不得退化为只凭首卷算身份</summary>
+        internal static ArchiveIdentity? TryCompute(string archivePath, Func<string, IEnumerable<string>> enumerateFiles)
         {
             try
             {
-                IReadOnlyList<string> paths = VolumeSet.CollectPaths(archivePath);
-                if (paths.Count == 0)
+                if (!VolumeSet.TryCollectPaths(archivePath, enumerateFiles, out IReadOnlyList<string> paths, out _)
+                    || paths.Count == 0)
                 {
                     return null;
                 }

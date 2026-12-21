@@ -148,6 +148,9 @@ Please download and install 7-Zip first.</value>
   <data name="ArchiveVolumesMissing" xml:space="preserve">
     <value>Incomplete volume set — missing: {0}</value>
   </data>
+  <data name="ArchiveVolumeEnumerationFailed" xml:space="preserve">
+    <value>Cannot confirm archive completeness (volume directory unreadable or volume set incomplete): {0}</value>
+  </data>
   <data name="ArchiveTruncated" xml:space="preserve">
     <value>Archive appears truncated — expected {0} bytes, found {1}</value>
   </data>
@@ -635,6 +638,9 @@ You can also download it manually from the releases page.</value>
   </data>
   <data name="ResumeLedgerChanged" xml:space="preserve">
     <value>Candidate plan, dictionary contents or stage catalog differ from the ledger; only already-found targets with a matching archive identity are skipped and every stage runs again.</value>
+  </data>
+  <data name="ResumeIdentityUnavailable" xml:space="preserve">
+    <value>Archive identity could not be confirmed (file or volume directory unreadable); the previous result is not reused.</value>
   </data>
   <data name="ResumeIdentityMismatch" xml:space="preserve">
     <value>Archive content differs from the ledger (file replaced or volume set changed); the previous result is not reused.</value>

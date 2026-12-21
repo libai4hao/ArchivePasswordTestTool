@@ -148,6 +148,9 @@
   <data name="ArchiveVolumesMissing" xml:space="preserve">
     <value>分割アーカイブが不完全です。不足しているファイル: {0}</value>
   </data>
+  <data name="ArchiveVolumeEnumerationFailed" xml:space="preserve">
+    <value>アーカイブの完全性を確認できません（分割ディレクトリを列挙できないか、ボリュームセットが不完全です）: {0}</value>
+  </data>
   <data name="ArchiveTruncated" xml:space="preserve">
     <value>アーカイブが切り詰められている可能性があります（想定 {0} バイト、実際 {1} バイト）</value>
   </data>
@@ -635,6 +638,9 @@
   </data>
   <data name="ResumeLedgerChanged" xml:space="preserve">
     <value>候補計画・辞書の内容・ステージカタログが台帳と一致しません。アーカイブ同一性が一致する検出済み項目のみスキップし、全ステージを再実行します。</value>
+  </data>
+  <data name="ResumeIdentityUnavailable" xml:space="preserve">
+    <value>アーカイブの同一性を確認できません（ファイルまたは分割ボリュームのディレクトリが読み取れません）。以前の結果は再利用しません。</value>
   </data>
   <data name="ResumeIdentityMismatch" xml:space="preserve">
     <value>アーカイブの内容が台帳と一致しません（ファイル置換または分割ボリュームの変更）。以前の結果は再利用しません。</value>

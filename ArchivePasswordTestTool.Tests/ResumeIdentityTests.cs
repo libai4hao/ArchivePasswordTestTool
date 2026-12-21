@@ -97,6 +97,41 @@ public sealed class ResumeIdentityTests : IDisposable
         Assert.Null(ArchiveIdentity.TryCompute(Path.Combine(_dir, "missing.7z")));
     }
 
+    /// <summary>
+    /// 目录枚举失败时不能只凭首卷算出一个「看似有效」的身份：必须返回 null，
+    /// 让续跑侧 fail-closed（重跑而不是跳过）。
+    /// </summary>
+    [Fact]
+    public void DirectoryEnumerationFailureHasNoIdentity()
+    {
+        string first = Write("Fault.7z.001", [1, 2, 3, 4]);
+        Write("Fault.7z.002", [5, 6, 7, 8]);
+
+        ArchiveIdentity? identity = ArchiveIdentity.TryCompute(
+            first, _ => throw new UnauthorizedAccessException("directory listing denied"));
+
+        Assert.Null(identity);
+    }
+
+    /// <summary>分卷序列存在内部缺口（.001 + .003）说明集合不完整，不生成身份</summary>
+    [Fact]
+    public void InternalVolumeGapHasNoIdentity()
+    {
+        string first = Write("Gap.7z.001", [1, 2, 3, 4]);
+        Write("Gap.7z.003", [5, 6, 7, 8]);
+
+        Assert.Null(ArchiveIdentity.TryCompute(first));
+    }
+
+    [Fact]
+    public void RarInternalPartGapHasNoIdentity()
+    {
+        string first = Write("Gap.part1.rar", [1, 2, 3, 4]);
+        Write("Gap.part3.rar", [5, 6, 7, 8]);
+
+        Assert.Null(ArchiveIdentity.TryCompute(first));
+    }
+
     // ---- 字典内容摘要：同样长度/时间只改内容也要变 ----
 
     [Fact]
